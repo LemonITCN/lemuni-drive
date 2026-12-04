@@ -294,7 +294,7 @@ export struct RemotesView {
         PageHeader({
           title: t('nav.remotes'),
           showBack: !app.wide && app.fromMore,
-          onBack: () => app.go(PageId.MORE),
+          onBack: () => app.go(PageId.SETTINGS_HOME),
           actions: (): void => this.actions()
         })
         if (this.loading) {

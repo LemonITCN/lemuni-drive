@@ -386,7 +386,7 @@ export struct ServerView {
           title: t('nav.server'),
           subtitle: app.managing !== null ? app.managing.name : '',
           showBack: !app.wide && app.fromMore,
-          onBack: () => app.go(PageId.MORE)
+          onBack: () => app.go(PageId.SETTINGS_HOME)
         })
         if (this.loading) {
           Column() {

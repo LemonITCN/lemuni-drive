@@ -1,4 +1,4 @@
-import { DriverAuth, Field } from './Types';
+import { DriverAuth, DriverInfo, Field, FieldOption } from './Types';
 
 /**
  * 驱动配置表单（vfs.DriverInfo.Fields）的纯逻辑，与 Web 的 lib/driverForm.ts 同一套规则：
@@ -8,8 +8,13 @@ import { DriverAuth, Field } from './Types';
  * 密钥字段只写不读（§12.3）：接口返回 {"set": true} 表示已设置，输入框留空；修改时留空表示保持原值；
  * 改了标记 endpoint 的字段（端点 / 主机）时，全部可见密钥字段必须重新输入。
  *
- * 客户端能内嵌官方登录页，所以登录方式不做过滤（Web 才需要隐藏 webview_modes）。
+ * 表单里不画 from_auth 字段（Cookie、令牌、账号名都由登录流程写入，docs/drivers.md §3.3）；
+ * 登录方式下拉右边是登录按钮（文字随方式变化）与登录状态（docs/desktop.md §6.1.1）。
+ * 本端能内嵌官方登录页（ArkWeb），所以 webview_modes 照常显示（没有内嵌浏览器的端才隐藏）。
  */
+
+/** 本端是否能内嵌官方登录页（与请求头 X-Lemuni-Client-Caps: webview 一致）。 */
+export const CLIENT_WEBVIEW: boolean = true;
 
 export type FormValues = Record<string, string>;
 
@@ -254,4 +259,78 @@ export function isWebViewMode(auth: DriverAuth | null | undefined, mode: string)
     return false;
   }
   return auth.webview_modes.includes(mode);
+}
+
+/** 表单里要画的字段：可见且不是 from_auth（由登录流程写入的字段一律不画输入框）。 */
+export function formFields(fields: Field[], values: FormValues): Field[] {
+  return visibleFields(fields, values).filter((f: Field) => f.from_auth !== true);
+}
+
+/** 字段说明（中文界面用 help，英文界面用 help_en，缺一种时用另一种）；没有说明返回空串（不显示「i」）。 */
+export function helpOf(f: Field, english: boolean): string {
+  const zh = (f.help ?? '').trim();
+  const en = (f.help_en ?? '').trim();
+  if (english) {
+    return en.length > 0 ? en : zh;
+  }
+  return zh.length > 0 ? zh : en;
+}
+
+/** 登录方式下拉里要显示的选项：本端没有内嵌浏览器时去掉 webview_modes。 */
+export function modeOptions(f: Field, auth: DriverAuth | null | undefined, webview: boolean): FieldOption[] {
+  const opts = f.options ?? [];
+  if (webview || auth === null || auth === undefined || auth.mode_field !== f.key) {
+    return opts;
+  }
+  return opts.filter((o: FieldOption) => !isWebViewMode(auth, o.value));
+}
+
+/** 当前选中的登录方式（没有 mode_field 时取唯一的方式）。 */
+export function currentMode(auth: DriverAuth | null | undefined, fields: Field[], values: FormValues): string {
+  if (auth === null || auth === undefined) {
+    return '';
+  }
+  const mf = auth.mode_field ?? '';
+  if (mf.length === 0) {
+    const modes = auth.modes ?? [];
+    return modes.length === 1 ? modes[0] : '';
+  }
+  return valueOf(fields, values, mf);
+}
+
+/**
+ * 登录按钮的动作种类（决定按钮文字）：webview 打开官方登录页、qrcode 扫码登录、cookie 粘贴 Cookie、
+ * token 粘贴令牌、device 设备码授权、authorize 授权（授权码等其他方式）。
+ * 按登录方式的值判断（各驱动的方式名是约定的：*qrcode*、paste_cookie、paste_token、*device*）。
+ */
+export function loginAction(auth: DriverAuth | null | undefined, mode: string): string {
+  if (isWebViewMode(auth, mode)) {
+    return 'webview';
+  }
+  const m = mode.toLowerCase();
+  if (m.includes('qrcode') || m.includes('qr_') || m.endsWith('_qr') || m === 'qr' || m.includes('scan')) {
+    return 'qrcode';
+  }
+  if (m.includes('cookie')) {
+    return 'cookie';
+  }
+  if (m.includes('token')) {
+    return 'token';
+  }
+  if (m.includes('device')) {
+    return 'device';
+  }
+  return 'authorize';
+}
+
+/** 已保存配置里的账号显示名（DriverInfo.account_field 对应的值），没有返回空串。 */
+export function savedAccount(d: DriverInfo | null | undefined, config: Record<string, Object> | undefined): string {
+  if (d === null || d === undefined || config === undefined) {
+    return '';
+  }
+  const k = d.account_field ?? '';
+  if (k.length === 0 || config[k] === undefined || isSecretSet(config[k])) {
+    return '';
+  }
+  return valueText(config[k]).trim();
 }

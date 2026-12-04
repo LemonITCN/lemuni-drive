@@ -65,7 +65,7 @@ export struct AboutView {
       PageHeader({
         title: t('nav.about'),
         showBack: !app.wide && app.fromMore,
-        onBack: () => app.go(PageId.MORE)
+        onBack: () => app.go(PageId.SETTINGS_HOME)
       })
       Scroll() {
         Column({ space: 16 }) {

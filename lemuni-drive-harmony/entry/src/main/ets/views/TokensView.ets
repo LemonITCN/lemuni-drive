@@ -467,7 +467,7 @@ export struct TokensView {
           title: t('nav.tokens'),
           subtitle: this.mcpURL().length > 0 ? t('tokens.endpoint', this.mcpURL()) : '',
           showBack: !app.wide && app.fromMore,
-          onBack: () => app.go(PageId.MORE),
+          onBack: () => app.go(PageId.SETTINGS_HOME),
           actions: (): void => this.actions()
         })
         if (this.loading) {

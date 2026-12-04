@@ -183,7 +183,7 @@ export struct TransfersView {
       PageHeader({
         title: t('nav.transfers'),
         showBack: !app.wide && app.fromMore,
-        onBack: () => app.go(PageId.MORE),
+        onBack: () => app.go(PageId.SETTINGS_HOME),
         actions: (): void => this.actions()
       })
       Row() {

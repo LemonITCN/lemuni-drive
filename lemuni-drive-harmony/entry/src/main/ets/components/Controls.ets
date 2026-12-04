@@ -291,6 +291,78 @@ export struct EmptyState {
   }
 }
 
+/**
+ * 字段说明的「i」：点一下弹出气泡显示说明，再点或点空白处关闭。没有说明时调用方不要放这个控件。
+ */
+@ComponentV2
+export struct InfoTip {
+  @Param @Require text: string;
+  @Param title: string = '';
+  @Local open: boolean = false;
+
+  @Builder
+  bubble() {
+    Column({ space: 6 }) {
+      if (this.title.length > 0) {
+        Text(this.title).fontSize(Type.footnote).fontWeight(FontWeight.Medium).fontColor(theme.c.text)
+      }
+      Text(this.text).fontSize(Type.footnote).fontColor(theme.c.text2).lineHeight(19)
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .constraintSize({ maxWidth: 320 })
+  }
+
+  build() {
+    Stack() {
+      Icon({ d: Icons.info, iconSize: 15, color: this.open ? theme.c.accent : theme.c.text3, weight: 1.8 })
+    }
+    .width(26)
+    .height(26)
+    .borderRadius(13)
+    .accessibilityText(this.title.length > 0 ? this.title : 'info')
+    .onClick(() => {
+      this.open = !this.open;
+    })
+    .bindPopup(this.open, {
+      builder: this.bubble,
+      placement: Placement.Bottom,
+      popupColor: theme.c.surface,
+      backgroundBlurStyle: BlurStyle.NONE,
+      enableArrow: true,
+      autoCancel: true,
+      radius: 12,
+      shadow: { radius: 16, color: theme.c.shadow, offsetY: 4 },
+      onStateChange: (e) => {
+        if (!e.isVisible) {
+          this.open = false;
+        }
+      }
+    })
+  }
+}
+
+/** 表单字段标签：名称、必填星号、有说明时的「i」。 */
+@ComponentV2
+export struct FieldLabel {
+  @Param @Require label: string;
+  @Param required: boolean = false;
+  @Param help: string = '';
+
+  build() {
+    Row({ space: 2 }) {
+      Text(this.label).fontSize(Type.footnote).fontColor(theme.c.text2).fontWeight(FontWeight.Medium).flexShrink(1)
+      if (this.required) {
+        Text('*').fontSize(Type.footnote).fontColor(theme.c.danger)
+      }
+      if (this.help.length > 0) {
+        InfoTip({ text: this.help, title: this.label }).margin({ left: 2 })
+      }
+    }
+    .height(26)
+  }
+}
+
 /** 带标签的输入框（表单）。 */
 @ComponentV2
 export struct Field2 {
@@ -304,16 +376,13 @@ export struct Field2 {
   @Param error: string = '';
   @Param required: boolean = false;
   @Param numeric: boolean = false;
+  /** 说明放进标签旁的「i」气泡（不在输入框下面铺小字） */
+  @Param tip: boolean = false;
   @Event onChange: (v: string) => void = () => {};
 
   build() {
     Column({ space: 6 }) {
-      Row({ space: 2 }) {
-        Text(this.label).fontSize(Type.footnote).fontColor(theme.c.text2).fontWeight(FontWeight.Medium)
-        if (this.required) {
-          Text('*').fontSize(Type.footnote).fontColor(theme.c.danger)
-        }
-      }
+      FieldLabel({ label: this.label, required: this.required, help: this.tip ? this.help : '' })
       if (this.multiline) {
         TextArea({ text: this.value, placeholder: this.placeholder })
           .fontSize(Type.callout)
@@ -338,7 +407,7 @@ export struct Field2 {
       }
       if (this.error.length > 0) {
         Text(this.error).fontSize(Type.caption).fontColor(theme.c.danger)
-      } else if (this.help.length > 0) {
+      } else if (!this.tip && this.help.length > 0) {
         Text(this.help).fontSize(Type.caption).fontColor(theme.c.text3).maxLines(6)
       }
     }
@@ -354,13 +423,20 @@ export struct SwitchRow {
   @Param help: string = '';
   @Param value: boolean = false;
   @Param disabled: boolean = false;
+  /** 说明放进标签旁的「i」气泡 */
+  @Param tip: boolean = false;
   @Event onChange: (v: boolean) => void = () => {};
 
   build() {
     Row({ space: 12 }) {
       Column({ space: 2 }) {
-        Text(this.label).fontSize(Type.callout).fontColor(theme.c.text)
-        if (this.help.length > 0) {
+        Row({ space: 4 }) {
+          Text(this.label).fontSize(Type.callout).fontColor(theme.c.text).flexShrink(1)
+          if (this.tip && this.help.length > 0) {
+            InfoTip({ text: this.help, title: this.label })
+          }
+        }
+        if (!this.tip && this.help.length > 0) {
           Text(this.help).fontSize(Type.caption).fontColor(theme.c.text3).maxLines(4)
         }
       }

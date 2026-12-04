@@ -1,72 +1,37 @@
-import { app, PageId } from '../model/AppModel';
+import { app, MenuItem, PageId } from '../model/AppModel';
+import { files } from '../model/FilesModel';
 import { transfers } from '../model/Transfers';
 import { t } from '../core/I18n';
+import { Remote, StorageInfo } from '../core/Types';
 import { theme, Type, Metrics } from '../theme/Theme';
 import { Icons } from '../theme/Icons';
 import { Icon } from '../components/Icon';
+import { IconBtn } from '../components/Controls';
 import { FilesView } from './files/FilesView';
 import { TransfersView } from './TransfersView';
 import { TrashView } from './TrashView';
 import { StoragesView } from './storages/StoragesView';
+import { StorageRequestHost, storageMenuItems } from './storages/StorageRequests';
 import { RemotesView } from './RemotesView';
 import { TokensView } from './TokensView';
 import { ServerView } from './ServerView';
 import { SettingsView } from './SettingsView';
 import { AboutView } from './AboutView';
-import { MoreView } from './MoreView';
-
-class NavItem {
-  section: string;
-  label: string;
-  icon: string;
-
-  constructor(section: string, label: string, icon: string) {
-    this.section = section;
-    this.label = label;
-    this.icon = icon;
-  }
-}
-
-class NavGroup {
-  title: string;
-  items: NavItem[];
-
-  constructor(title: string, items: NavItem[]) {
-    this.title = title;
-    this.items = items;
-  }
-}
-
-/** 侧栏分组（与桌面端、Web 的导航一一对应；手机端没有挂载、账号、审计、定时任务）。 */
-export function navGroups(): NavGroup[] {
-  const storage: NavItem[] = [new NavItem(PageId.STORAGES, t('nav.storages'), Icons.drive)];
-  if (app.managing === null) {
-    storage.push(new NavItem(PageId.REMOTES, t('nav.remotes'), Icons.server));
-  }
-  return [
-    new NavGroup(t('nav.groupFiles'), [
-      new NavItem(PageId.FILES, t('nav.files'), Icons.folder),
-      new NavItem(PageId.TRANSFERS, t('nav.transfers'), Icons.transfer),
-      new NavItem(PageId.TRASH, t('nav.trash'), Icons.trash),
-    ]),
-    new NavGroup(t('nav.groupStorage'), storage),
-    new NavGroup(t('nav.groupManage'), [
-      new NavItem(PageId.TOKENS, t('nav.tokens'), Icons.key),
-      new NavItem(PageId.SERVER, t('nav.server'), Icons.globe),
-      new NavItem(PageId.SETTINGS, t('nav.settings'), Icons.settings),
-    ]),
-  ];
-}
+import { MoreView, settingsItems, SettingsItem } from './MoreView';
 
 /**
- * 主界面。手机（窄窗口）：内容 + 底部标签栏（文件、传输、存储、更多）；
- * 折叠屏展开 / 平板（宽度 ≥ 600vp）：左侧栏 + 右侧内容，窗口尺寸变化（折叠、分屏、旋转）时自动切换。
+ * 主界面（docs/desktop.md §6.1）：只用来「用」存储；「管」存储的功能都在设置里。
+ * - 手机（宽度 < 600vp，含折叠屏折叠）：内容 + 底部标签栏（文件、传输、回收站、设置），设置首页列出各分类。
+ * - 折叠屏展开 / 平板（≥ 600vp）：左侧栏（位置：全部文件、每个存储与远程服务器、添加存储；文件：传输、回收站；
+ *   底部：当前身份与齿轮）+ 右侧内容。点齿轮进入设置，侧栏换成设置分类列表，左上角返回主界面。
+ * 窗口尺寸变化（折叠、分屏、旋转）时自动切换。
  */
 @ComponentV2
 export struct Shell {
   aboutToAppear(): void {
     transfers.listen();
     transfers.loadTasks();
+    app.loadDrivers().catch(() => {});
   }
 
   @Builder
@@ -123,7 +88,33 @@ export struct Shell {
   }
 
   @Builder
-  sidebar() {
+  groupTitle(text: string) {
+    Text(text)
+      .fontSize(Type.caption)
+      .fontColor(theme.c.text3)
+      .padding({ left: 12, top: 14, bottom: 4 })
+      .width('100%')
+  }
+
+  private localStorages(): StorageInfo[] {
+    return app.storages.filter((s: StorageInfo) => (s.remote_id ?? 0) === 0);
+  }
+
+  /** 文件页当前所在的存储或远程服务器（侧栏高亮）；在根目录时为空。 */
+  private currentTop(): string {
+    if (app.section !== PageId.FILES) {
+      return '';
+    }
+    const p = files.path;
+    if (p === '/' || p.length === 0) {
+      return '';
+    }
+    const i = p.indexOf('/', 1);
+    return i < 0 ? p.substring(1) : p.substring(1, i);
+  }
+
+  @Builder
+  mainSidebar() {
     Column() {
       Row({ space: 10 }) {
         Image($r('app.media.app_icon')).width(28).height(28).borderRadius(7)
@@ -134,28 +125,91 @@ export struct Shell {
       this.managingBanner()
       Scroll() {
         Column() {
-          ForEach(navGroups(), (g: NavGroup) => {
-            Text(g.title)
-              .fontSize(Type.caption)
-              .fontColor(theme.c.text3)
-              .padding({ left: 12, top: 14, bottom: 4 })
-              .width('100%')
-            ForEach(g.items, (it: NavItem) => {
-              SideItem({ item: it, selected: app.section === it.section })
-            }, (it: NavItem) => it.section)
-          }, (g: NavGroup) => g.title)
+          this.groupTitle(t('nav.groupPlaces'))
+          SideItem({
+            icon: Icons.home, label: t('nav.allFiles'),
+            selected: app.section === PageId.FILES && this.currentTop().length === 0,
+            onTap: () => app.openFiles('/')
+          })
+          ForEach(this.localStorages(), (s: StorageInfo) => {
+            SideItem({
+              icon: Icons.drive, label: s.name, status: s.status ?? 'ok',
+              selected: this.currentTop() === s.name,
+              onTap: () => app.openFiles('/' + s.name),
+              onMore: () => app.showMenu(s.name, storageMenuItems(s))
+            })
+          }, (s: StorageInfo) => s.id + ':' + s.name + ':' + (s.status ?? ''))
+          ForEach(app.remotes, (r: Remote) => {
+            SideItem({
+              icon: Icons.server, label: r.name, status: r.status ?? 'ok',
+              selected: this.currentTop() === r.name,
+              onTap: () => app.openFiles('/' + r.name),
+              onMore: () => app.showMenu(r.name, [
+                new MenuItem(t('files.open'), Icons.folder, () => app.openFiles('/' + r.name)),
+                new MenuItem(t('storages.manageInSettings'), Icons.settings, () => app.openSettings(PageId.REMOTES)),
+              ])
+            })
+          }, (r: Remote) => 'r' + r.id + ':' + r.name + ':' + (r.status ?? ''))
+          SideItem({
+            icon: Icons.plus, label: t('nav.addStorage'), muted: true,
+            onTap: () => app.requestStorage('add')
+          })
+          this.groupTitle(t('nav.groupFiles'))
+          SideItem({
+            icon: Icons.transfer, label: t('nav.transfers'), badge: transfers.activeCount,
+            selected: app.section === PageId.TRANSFERS, onTap: () => app.go(PageId.TRANSFERS)
+          })
+          SideItem({
+            icon: Icons.trash, label: t('nav.trash'),
+            selected: app.section === PageId.TRASH, onTap: () => app.go(PageId.TRASH)
+          })
         }
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
       Divider().strokeWidth(0.5).color(theme.c.border)
-      SideItem({ item: new NavItem(PageId.ABOUT, t('nav.about'), Icons.info), selected: app.section === PageId.ABOUT })
-      Text(app.managing === null ? t('shell.localOwner') : t('shell.remoteOwner', app.managing.username ?? ''))
-        .fontSize(Type.caption)
-        .fontColor(theme.c.text3)
-        .padding({ left: 12, top: 6, bottom: 4 })
-        .width('100%')
+      Row({ space: 4 }) {
+        Icon({ d: app.managing === null ? Icons.user : Icons.server, iconSize: 17, color: theme.c.text3 })
+        Text(app.managing === null ? t('shell.localOwner') : t('shell.remoteOwner', app.managing.username ?? ''))
+          .fontSize(Type.footnote)
+          .fontColor(theme.c.text2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+          .margin({ left: 6 })
+        IconBtn({ icon: Icons.settings, label: t('nav.settings'), onTap: () => app.openSettings(PageId.SETTINGS) })
+      }
+      .width('100%')
+      .padding({ left: 12, top: 6 })
+    }
+    .width(app.bp === 'lg' ? Metrics.sidebarWidth : 216)
+    .height('100%')
+    .padding({ left: 8, right: 8, bottom: 8 })
+    .backgroundColor(theme.c.surface)
+  }
+
+  @Builder
+  settingsSidebar() {
+    Column() {
+      Row({ space: 2 }) {
+        IconBtn({ icon: Icons.chevronLeft, label: t('common.back'), onTap: () => app.closeSettings() })
+        Text(t('nav.settings')).fontSize(Type.headline).fontWeight(FontWeight.Bold).fontColor(theme.c.text)
+      }
+      .width('100%')
+      .padding({ top: 8, bottom: 8 })
+      this.managingBanner()
+      Scroll() {
+        Column() {
+          ForEach(settingsItems(), (it: SettingsItem) => {
+            SideItem({ icon: it.icon, label: it.label, selected: app.section === it.page, onTap: () => app.go(it.page) })
+          }, (it: SettingsItem) => it.page)
+        }
+        .padding({ top: 6 })
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
     }
     .width(app.bp === 'lg' ? Metrics.sidebarWidth : 216)
     .height('100%')
@@ -168,8 +222,8 @@ export struct Shell {
     Row() {
       TabItem({ section: PageId.FILES, label: t('nav.files'), icon: Icons.folder })
       TabItem({ section: PageId.TRANSFERS, label: t('nav.transfers'), icon: Icons.transfer })
-      TabItem({ section: PageId.STORAGES, label: t('nav.storages'), icon: Icons.drive })
-      TabItem({ section: PageId.MORE, label: t('nav.more'), icon: Icons.menu })
+      TabItem({ section: PageId.TRASH, label: t('nav.trash'), icon: Icons.trash })
+      TabItem({ section: PageId.SETTINGS_HOME, label: t('nav.settings'), icon: Icons.settings })
     }
     .width('100%')
     .height(Metrics.tabBarHeight)
@@ -178,52 +232,83 @@ export struct Shell {
   }
 
   build() {
-    if (app.wide) {
-      Row() {
-        this.sidebar()
-        Divider().vertical(true).strokeWidth(0.5).color(theme.c.border)
-        Column() {
-          this.content()
+    Stack() {
+      if (app.wide) {
+        Row() {
+          if (app.inSettings) {
+            this.settingsSidebar()
+          } else {
+            this.mainSidebar()
+          }
+          Divider().vertical(true).strokeWidth(0.5).color(theme.c.border)
+          Column() {
+            this.content()
+          }
+          .layoutWeight(1)
+          .height('100%')
         }
-        .layoutWeight(1)
+        .width('100%')
+        .height('100%')
+      } else {
+        Column() {
+          this.managingBanner()
+          Column() {
+            this.content()
+          }
+          .layoutWeight(1)
+          .width('100%')
+          this.tabBar()
+        }
+        .width('100%')
         .height('100%')
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(theme.c.background)
-    } else {
-      Column() {
-        this.managingBanner()
-        Column() {
-          this.content()
-        }
-        .layoutWeight(1)
-        .width('100%')
-        this.tabBar()
+      if (app.storageReq !== null) {
+        StorageRequestHost()
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(theme.c.background)
     }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(theme.c.background)
   }
 }
 
+/** 侧栏一项：图标、名称、状态标记（需要重新登录 / 出错）、徽标；长按或右键弹出操作菜单。 */
 @ComponentV2
 struct SideItem {
-  @Param @Require item: NavItem;
+  @Param @Require icon: string;
+  @Param @Require label: string;
   @Param selected: boolean = false;
+  @Param status: string = 'ok';
+  @Param badge: number = 0;
+  @Param muted: boolean = false;
+  @Event onTap: () => void = () => {};
+  @Event onMore: (() => void) | undefined = undefined;
+
+  private statusColor(): ResourceColor {
+    return this.status === 'auth_expired' ? theme.c.warning : theme.c.danger;
+  }
+
+  private showStatus(): boolean {
+    return this.status !== 'ok' && this.status !== 'disabled' && this.status.length > 0;
+  }
 
   build() {
     Row({ space: 12 }) {
-      Icon({ d: this.item.icon, iconSize: 19, color: this.selected ? theme.c.accent : theme.c.text2 })
-      Text(this.item.label)
+      Icon({ d: this.icon, iconSize: 19,
+        color: this.selected ? theme.c.accent : (this.muted ? theme.c.text3 : theme.c.text2) })
+      Text(this.label)
         .fontSize(Type.callout)
         .fontWeight(this.selected ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.selected ? theme.c.accent : theme.c.text)
+        .fontColor(this.selected ? theme.c.accent : (this.muted ? theme.c.text2 : theme.c.text))
         .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      if (this.item.section === PageId.TRANSFERS && transfers.activeCount > 0) {
-        Text(String(transfers.activeCount))
+      if (this.showStatus()) {
+        Icon({ d: Icons.warning, iconSize: 15, color: this.statusColor() })
+          .accessibilityText(t('status.' + this.status))
+      }
+      if (this.badge > 0) {
+        Text(String(this.badge))
           .fontSize(Type.caption)
           .fontColor(theme.c.onAccent)
           .padding({ left: 6, right: 6 })
@@ -237,7 +322,17 @@ struct SideItem {
     .padding({ left: 12, right: 10 })
     .borderRadius(9)
     .backgroundColor(this.selected ? theme.c.selected : Color.Transparent)
-    .onClick(() => app.go(this.item.section))
+    .onClick(() => this.onTap())
+    .gesture(LongPressGesture().onAction(() => {
+      if (this.onMore !== undefined) {
+        this.onMore();
+      }
+    }))
+    .onMouse((e: MouseEvent) => {
+      if (e.button === MouseButton.Right && e.action === MouseAction.Release && this.onMore !== undefined) {
+        this.onMore();
+      }
+    })
   }
 }
 
@@ -248,10 +343,10 @@ struct TabItem {
   @Param @Require icon: string;
 
   private isSelected(): boolean {
-    if (this.section === PageId.MORE) {
-      return app.section === PageId.MORE || app.fromMore;
+    if (this.section === PageId.SETTINGS_HOME) {
+      return app.inSettings;
     }
-    return app.section === this.section && !app.fromMore;
+    return app.section === this.section;
   }
 
   build() {
@@ -267,6 +362,9 @@ struct TabItem {
             .borderRadius(8)
             .backgroundColor(theme.c.danger)
             .offset({ x: 10, y: -5 })
+        }
+        if (this.section === PageId.SETTINGS_HOME && app.storages.some((s: StorageInfo) => s.status === 'auth_expired')) {
+          Circle().width(8).height(8).fill(theme.c.warning).offset({ x: 4, y: -2 })
         }
       }
       Text(this.label)
