@@ -245,8 +245,15 @@ impl FilesPage {
 
     fn layout_tab(&self, tab: &Rc<Tab>, ratio: f64) {
         let ps = tab.panes.borrow();
-        tab.paned.set_start_child(ps.first().map(|p| &p.root));
-        tab.paned.set_end_child(ps.get(1).map(|p| &p.root));
+        let want_start: Option<gtk::Widget> = ps.first().map(|p| p.root.clone().upcast());
+        let want_end: Option<gtk::Widget> = ps.get(1).map(|p| p.root.clone().upcast());
+        // 取消分屏时留下的可能是右边那个窗格：先把两边都摘下来再放，避免同一个控件有两个父控件
+        if tab.paned.start_child() != want_start || tab.paned.end_child() != want_end {
+            tab.paned.set_start_child(None::<&gtk::Widget>);
+            tab.paned.set_end_child(None::<&gtk::Widget>);
+            tab.paned.set_start_child(want_start.as_ref());
+            tab.paned.set_end_child(want_end.as_ref());
+        }
         let split = ps.len() > 1;
         for (i, p) in ps.iter().enumerate() {
             p.set_split_active(split);
