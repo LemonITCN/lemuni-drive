@@ -265,9 +265,71 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  client-android:
+    name: 安卓 App（正式签名 APK 与 AAB）
+    needs: ci
+    runs-on: ubuntu-24.04
+    env:
+      LEMUNI_ANDROID_KEYSTORE_BASE64: ${{ secrets.LEMUNI_ANDROID_KEYSTORE_BASE64 }}
+      LEMUNI_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.LEMUNI_ANDROID_KEYSTORE_PASSWORD }}
+      LEMUNI_ANDROID_KEY_ALIAS: ${{ secrets.LEMUNI_ANDROID_KEY_ALIAS }}
+      LEMUNI_ANDROID_KEY_PASSWORD: ${{ secrets.LEMUNI_ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/mobile/go.sum
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 检查签名 Secrets
+        run: |
+          if [ -z "$LEMUNI_ANDROID_KEYSTORE_BASE64" ] || [ -z "$LEMUNI_ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$LEMUNI_ANDROID_KEY_ALIAS" ]; then
+            echo "::error::发布版本必须用正式证书签名（检查 Secrets LEMUNI_ANDROID_KEYSTORE_BASE64 / _PASSWORD / _ALIAS / _KEY_PASSWORD）"
+            exit 1
+          fi
+      - name: 内核绑定层 AAR（版本号取标签）
+        run: LMD_VERSION="$GITHUB_REF_NAME" scripts/build-mobile-android.sh
+      - name: 正式签名的 APK 与 AAB
+        working-directory: lemuni-drive-android
+        run: |
+          export LEMUNI_ANDROID_VERSION_NAME="${GITHUB_REF_NAME#v}"
+          # versionCode 必须逐版递增：用本工作流的运行序号
+          export LEMUNI_ANDROID_VERSION_CODE="$((GITHUB_RUN_NUMBER + 100))"
+          ./gradlew --no-daemon --max-workers=4 --console=plain :app:assembleRelease :app:bundleRelease
+          rm -rf app/build/tmp/signing
+      - name: 核对并改名
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          APK=lemuni-drive-android/app/build/outputs/apk/release/app-release.apk
+          AAB=lemuni-drive-android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$APK" && test -s "$AAB"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          # 正式签名证书永不更换：指纹不符直接失败（证书 SHA-256，公开信息）
+          grep -qi "certificate SHA-256 digest: 52534dc715ac3e50698e886de24241c633a193012540d7f8132fab32c76072e5" "$RUNNER_TEMP/certs.txt" \
+            || { echo "::error::APK 签名证书指纹与 LemuniDrive 正式证书不符"; exit 1; }
+          # 不能是调试证书
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then echo "::error::APK 用的是调试证书"; exit 1; fi
+          "$BT/aapt2" dump badging "$APK" | grep -q "versionName='${V}'"
+          "$BT/aapt2" dump badging "$APK" | grep -q "package: name='cn.lemonit.lemunidrive'"
+          for abi in arm64-v8a armeabi-v7a x86_64; do unzip -l "$APK" | grep -q "lib/${abi}/libgojni.so"; done
+          mkdir -p dist
+          cp "$APK" "dist/LemuniDrive-${V}-android.apk"
+          cp "$AAB" "dist/LemuniDrive-${V}-android.aab"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-android
+          path: dist/LemuniDrive-*-android.*
+          if-no-files-found: error
+          retention-days: 5
+
   release:
     name: 打包、签名并发布 Release
-    needs: [packages, macos-sign, client-macos, client-windows]
+    needs: [packages, macos-sign, client-macos, client-windows, client-android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -297,6 +359,11 @@ jobs:
         with:
           name: release-client-windows
           path: dist
+      - name: 安卓 APK 与 AAB
+        uses: actions/download-artifact@v8
+        with:
+          name: client-android
+          path: dist
       - name: 打包与 SHA256SUMS（无头版各包 + macOS 客户端 DMG）
         run: |
           scripts/build.sh --package-only --version "$GITHUB_REF_NAME" all
@@ -308,6 +375,8 @@ jobs:
           wf=(LemuniDrive-"$V"-windows-*-setup.exe LemuniDrive-"$V"-windows-*-portable.zip)
           [ ${#wf[@]} -eq 4 ] || { echo "::error::Windows 客户端产物数量不对：${wf[*]}"; exit 1; }
           sha256sum "${wf[@]}" >> SHA256SUMS
+          test -s "LemuniDrive-${V}-android.apk" && test -s "LemuniDrive-${V}-android.aab"
+          sha256sum "LemuniDrive-${V}-android.apk" "LemuniDrive-${V}-android.aab" >> SHA256SUMS
           LC_ALL=C sort -k2 -o SHA256SUMS SHA256SUMS
           cat SHA256SUMS
       - name: 发布签名（Ed25519，私钥必须与程序内置公钥匹配）
@@ -363,7 +432,7 @@ jobs:
             echo "校验：\`sha256sum -c SHA256SUMS\`；SHA256SUMS.sig 是 Ed25519 签名，程序在线升级（\`lemuni-drive update\`）会自动验证。"
           } > "$RUNNER_TEMP/notes.md"
           shopt -s nullglob
-          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/LemuniDrive-"$V"-macos-universal.dmg dist/LemuniDrive-"$V"-windows-*-setup.exe dist/LemuniDrive-"$V"-windows-*-portable.zip dist/SHA256SUMS dist/SHA256SUMS.sig)
+          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/LemuniDrive-"$V"-macos-universal.dmg dist/LemuniDrive-"$V"-windows-*-setup.exe dist/LemuniDrive-"$V"-windows-*-portable.zip dist/LemuniDrive-"$V"-android.apk dist/LemuniDrive-"$V"-android.aab dist/SHA256SUMS dist/SHA256SUMS.sig)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "LemuniDrive $V" --notes-file "$RUNNER_TEMP/notes.md"
@@ -465,6 +534,6 @@ jobs:
   #                    --fp-sign（或环境变量 MACOS_FP_SIGN_IDENTITY），证书另用 Secrets 导入（docs/desktop.md §9.2）。
   # client-windows:    已加入（上面的 client-windows 作业）；代码签名证书就绪后在这里给 exe 与安装包签名。
   # client-linux:      已加入（见上面的 client-linux 作业；包在 ci.yml 的 client-linux 作业里编好并自测）。
-  # client-android:    ubuntu-24.04；lemuni-drive-android → APK + AAB（ANDROID_KEYSTORE_* Secrets）。
+  # client-android:    已加入（上面的 client-android 作业，正式签名并核对证书指纹）。
   # client-ios:        macos-26；lemuni-drive-ios → TestFlight（APPLE_* Secrets）。
   # client-harmony:    lemuni-drive-harmony → .app（HARMONY_* Secrets）。
