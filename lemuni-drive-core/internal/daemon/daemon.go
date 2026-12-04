@@ -74,7 +74,8 @@ type Options struct {
 	// 进程内嵌入模式下在接口层就绪后回调，调用方经 c.API.LocalHandler() 直接调用接口。
 	Ready func(c *Core)
 	// ExtraSockets 是数据目录以外另外监听的本机控制通道（Unix socket 的绝对路径，daemon --extra-socket）。
-	// 与主通道同一套接口、同样核对对端 UID；用于 macOS File Provider 扩展连 App Group 容器里的 socket（docs/desktop.md §9.2）。
+	// 与主通道同一套接口、同样核对对端 UID。macOS File Provider 扩展已改为直接连数据目录里的主 socket（扩展 entitlements 的
+	// sbpl 例外，docs/desktop.md §9.2），桌面端默认不再传它；保留给开发与特殊部署用。
 	// 某个额外通道监听失败只记警告，不影响守护进程启动。
 	ExtraSockets []string
 	// Embedded 进程内嵌入模式（手机端绑定层，spec §14.3）：不监听本机控制通道、不处理退出信号、

@@ -221,11 +221,10 @@ final class FmtTests: XCTestCase {
     }
 
     func testExtensionSocketArgs() {
-        XCTAssertEqual(DaemonPaths.extensionSocketPath(group: "group.cn.lemonit.lemunidrive", home: "/Users/a"),
-                       "/Users/a/Library/Group Containers/group.cn.lemonit.lemunidrive/daemon.sock")
-        XCTAssertEqual(DaemonPaths.extensionSocketPath(env: ["LEMUNI_EXTRA_SOCKET": "/tmp/x.sock"]), "/tmp/x.sock")
-        XCTAssertNil(DaemonPaths.extensionSocketPath(env: ["LEMUNI_EXTRA_SOCKET": ""]))
-        XCTAssertNil(DaemonPaths.extensionSocketPath(bundle: Bundle(for: KitTests.self), env: [:]), "没有 LemuniDriveAppGroup 时不监听额外 socket")
+        // 默认不让守护进程另开 socket（扩展直接连数据目录里的 daemon.sock）；只有开发时用 LEMUNI_EXTRA_SOCKET 指定
+        XCTAssertNil(DaemonPaths.extraSocketOverride(env: [:]))
+        XCTAssertNil(DaemonPaths.extraSocketOverride(env: ["LEMUNI_EXTRA_SOCKET": ""]))
+        XCTAssertEqual(DaemonPaths.extraSocketOverride(env: ["LEMUNI_EXTRA_SOCKET": "/tmp/x.sock"]), "/tmp/x.sock")
         XCTAssertEqual(DaemonControl.daemonArgs(dataDir: "/d", extraSockets: ["/g/daemon.sock", ""]),
                        ["daemon", "--detach", "--data", "/d", "--extra-socket", "/g/daemon.sock"])
         XCTAssertEqual(DaemonControl.daemonArgs(dataDir: "/d"), ["daemon", "--detach", "--data", "/d"])

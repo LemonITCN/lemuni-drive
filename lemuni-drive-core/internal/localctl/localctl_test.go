@@ -220,3 +220,34 @@ func TestListenPathExtraSocket(t *testing.T) {
 		t.Fatal("父目录是符号链接时应拒绝")
 	}
 }
+
+func TestListenPathGroupContainer(t *testing.T) {
+	for in, want := range map[string]string{
+		"/Users/a/Library/Group Containers/T.cn.x/daemon.sock":     "/Users/a/Library/Group Containers/T.cn.x",
+		"/Users/a/Library/Group Containers/T.cn.x/sub/daemon.sock": "/Users/a/Library/Group Containers/T.cn.x",
+		"/Users/a/Library/Group Containers/daemon.sock":            "",
+		"/tmp/x/daemon.sock": "",
+	} {
+		if got := inGroupContainer(in); got != want {
+			t.Errorf("inGroupContainer(%q) = %q，应为 %q", in, got, want)
+		}
+	}
+	// 组容器不存在时不代为创建（自己建出的是系统不认的残缺容器）
+	base := shortDir(t).Root
+	g := base + "/Library/Group Containers/T.x"
+	if _, err := ListenPath(g+"/d.sock", nil); err == nil || !strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("组容器不存在时应拒绝：%v", err)
+	}
+	if _, err := os.Stat(g); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("不应创建组容器目录")
+	}
+	// 已存在（这里是普通目录，模拟系统建好的容器）时照常监听
+	if err := os.MkdirAll(g, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := ListenPath(g+"/d.sock", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ln.Close()
+}

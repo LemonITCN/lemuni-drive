@@ -14,12 +14,6 @@ public enum DaemonPaths {
     public static func consoleLog(dataDir: String) -> String { dataDir + "/logs/daemon-console.log" }
     public static func logsDir(dataDir: String) -> String { dataDir + "/logs" }
 
-    /// 用户真实的家目录（与沙盒无关；主程序不在沙盒里，这里与 NSHomeDirectory() 相同）。
-    static var realHome: String {
-        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir { return String(cString: dir) }
-        return NSHomeDirectory()
-    }
-
     /// App Group：打包时 scripts/build-macos.sh 写进主程序 Info.plist 的 LemuniDriveAppGroup（与扩展一致；
     /// 自签 / 临时签名为 group.cn.lemonit.lemunidrive，苹果证书为 <团队 ID>.cn.lemonit.lemunidrive）。没有扩展时为 nil。
     public static func appGroup(bundle: Bundle = .main) -> String? {
@@ -28,17 +22,13 @@ public enum DaemonPaths {
         return t.isEmpty ? nil : t
     }
 
-    /// File Provider 扩展连的 socket：~/Library/Group Containers/<App Group>/daemon.sock（docs/desktop.md §9.2）。
-    /// 守护进程用 daemon --extra-socket 另外监听它。环境变量 LEMUNI_EXTRA_SOCKET 可覆盖（开发用；设为空串表示不要）。
-    public static func extensionSocketPath(bundle: Bundle = .main, env: [String: String] = ProcessInfo.processInfo.environment,
-                                           home: String? = nil) -> String? {
-        if let e = env["LEMUNI_EXTRA_SOCKET"] { return e.isEmpty ? nil : (e as NSString).expandingTildeInPath }
-        guard let g = appGroup(bundle: bundle) else { return nil }
-        return extensionSocketPath(group: g, home: home ?? realHome)
-    }
-
-    public static func extensionSocketPath(group: String, home: String) -> String {
-        (home as NSString).appendingPathComponent("Library/Group Containers/\(group)/daemon.sock")
+    /// 守护进程另外监听的 socket（daemon --extra-socket）：只在开发时用环境变量 LEMUNI_EXTRA_SOCKET 指定，默认不要。
+    /// File Provider 扩展直接连数据目录里的 daemon.sock（扩展 entitlements 的 sbpl 例外只放行这一个 socket），
+    /// 不再让守护进程在 App Group 容器里另开 socket：macOS 15 起组容器受「App 数据」保护，没有描述文件时只有创建容器的程序
+    /// （及它拉起的子进程）能写，fileproviderd 先建出的容器、开机自启的守护进程都会 bind 失败（docs/desktop.md §9.2）。
+    public static func extraSocketOverride(env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        guard let e = env["LEMUNI_EXTRA_SOCKET"], !e.isEmpty else { return nil }
+        return (e as NSString).expandingTildeInPath
     }
 
     /// 内核：环境变量 LEMUNI_CORE，否则安装包里的 Contents/Helpers/lemuni-drive-core。

@@ -249,10 +249,15 @@ final class MappingTests: XCTestCase {
     }
 
     func testSocketCandidates() {
-        let c = FPEnvironment.socketCandidates(environment: ["LEMUNI_FP_SOCKET": "/tmp/x.sock", "LEMUNI_DATA_DIR": "/data"], group: "group.t")
-        XCTAssertEqual(c.first, "/tmp/x.sock")
-        XCTAssertTrue(c[1].hasSuffix("/Library/Group Containers/group.t/daemon.sock"))
-        XCTAssertEqual(c.last, "/data/daemon.sock")
+        // 顺序：LEMUNI_FP_SOCKET → 数据目录（LEMUNI_DATA_DIR 优先）→ 组容器（兼容 --extra-socket）
+        let c = FPEnvironment.socketCandidates(environment: ["LEMUNI_FP_SOCKET": "/tmp/x.sock", "LEMUNI_DATA_DIR": "/data"], group: "group.t",
+                                               home: "/Users/a")
+        XCTAssertEqual(c, ["/tmp/x.sock", "/data/daemon.sock", "/Users/a/Library/Group Containers/group.t/daemon.sock"])
+        // 扩展（没有环境变量）：家目录 + Info.plist 的 LemuniDriveDataDir，与 entitlements 里 sbpl 放行的路径一致
+        let e = FPEnvironment.socketCandidates(environment: [:], group: "T.g", dataDir: "Library/Application Support/LemuniDriveFPTest", home: "/Users/a")
+        XCTAssertEqual(e, ["/Users/a/Library/Application Support/LemuniDriveFPTest/daemon.sock", "/Users/a/Library/Group Containers/T.g/daemon.sock"])
+        // 单元测试进程没有 LemuniDriveDataDir：用默认数据目录
+        XCTAssertEqual(FPEnvironment.dataDirRelative, "Library/Application Support/LemuniDrive")
         // 都不存在时返回第一个候选
         XCTAssertEqual(FPEnvironment.resolveSocket(candidates: ["/nonexistent/a.sock", "/nonexistent/b.sock"]), "/nonexistent/a.sock")
     }
