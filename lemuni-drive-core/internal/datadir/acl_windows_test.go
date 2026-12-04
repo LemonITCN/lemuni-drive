@@ -46,6 +46,9 @@ func TestEnsureSetsProtectedDACL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 系统输出 SDDL 时会把一些众所周知的 SID 写成缩写（例如 GitHub 运行器的内置管理员账号写成 LA），
+	// 期望值也交给系统转一遍，比较的是同一种写法
+	sid = sddlTrustee(t, sid)
 	root := sddlOf(t, d.Root)
 	if !strings.Contains(root, "D:P") || !strings.Contains(root, "(A;OICI;FA;;;"+sid+")") || !strings.Contains(root, "(A;OICI;FA;;;SY)") {
 		t.Fatalf("数据目录 DACL 不对：%s", root)
@@ -75,4 +78,20 @@ func TestEnsureSetsProtectedDACL(t *testing.T) {
 	if err := d.Ensure(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sddlTrustee 返回系统在 SDDL 里对这个 SID 的写法（可能是 LA、BA 这类缩写）。
+func sddlTrustee(t *testing.T, sid string) string {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString("D:(A;;FA;;;" + sid + ")")
+	if err != nil {
+		t.Fatalf("解析 SID %s：%v", sid, err)
+	}
+	str := sd.String()
+	i := strings.LastIndex(str, ";")
+	j := strings.LastIndex(str, ")")
+	if i < 0 || j < i {
+		t.Fatalf("意外的 SDDL：%s", str)
+	}
+	return str[i+1 : j]
 }
