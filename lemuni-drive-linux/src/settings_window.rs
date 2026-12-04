@@ -1,6 +1,6 @@
 //! 设置窗口（docs/desktop.md §6.1，2026-12-04 用户拍板：管理功能收进设置）：主窗口只用来「用」存储，
 //! 「管」存储的功能都在这里。左侧分类列表、右侧内容，标题栏放当前分类的操作按钮。分类依次：
-//! 通用、存储、挂载、远程服务器、对外服务、账号与授权、MCP 令牌、审计、高级、关于（按身份显示）。
+//! 通用、外观、存储、挂载、远程服务器、对外服务、账号与授权、MCP 令牌、审计、高级、关于（按身份显示）。
 //! 「管理服务器」模式下顶部显示服务器名与「返回本机」，各页数据改经远程代理取得。
 
 use std::cell::{Cell, RefCell};
@@ -16,7 +16,7 @@ use crate::state;
 use crate::ui;
 
 /// 全部分类（显示顺序）。
-pub const IDS: [&str; 10] = ["general", "storages", "mounts", "remotes", "server", "users", "tokens", "audit", "advanced", "about"];
+pub const IDS: [&str; 11] = ["general", "appearance", "storages", "mounts", "remotes", "server", "users", "tokens", "audit", "advanced", "about"];
 
 thread_local! {
     static SW: RefCell<Option<Rc<SettingsWindow>>> = const { RefCell::new(None) };
@@ -44,6 +44,7 @@ fn visible(id: &str) -> bool {
 fn icon(id: &str) -> &'static str {
     match id {
         "general" => "preferences-system-symbolic",
+        "appearance" => "preferences-desktop-appearance-symbolic",
         "storages" => "drive-harddisk-symbolic",
         "mounts" => "media-removable-symbolic",
         "remotes" => "network-workgroup-symbolic",
@@ -58,7 +59,7 @@ fn icon(id: &str) -> &'static str {
 
 pub fn title(id: &str) -> String {
     match id {
-        "general" | "server" | "advanced" => tr(&format!("settings.tab.{id}")),
+        "general" | "appearance" | "server" | "advanced" => tr(&format!("settings.tab.{id}")),
         _ => tr(&format!("nav.{id}")),
     }
 }
@@ -165,6 +166,7 @@ impl SettingsWindow {
             return p.clone();
         }
         let p: Rc<dyn Page> = match id {
+            "appearance" => pages::appearance::AppearancePage::new(),
             "storages" => pages::storages::StoragesPage::new(),
             "mounts" => pages::mounts::MountsPage::new(),
             "remotes" => pages::remotes::RemotesPage::new(),

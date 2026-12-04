@@ -2,10 +2,13 @@
 //! 加载（`reload`）、搜索（只有文件页）。加载失败就地显示错误与「重试」，不弹对话框（§6.3）。
 
 pub mod about;
+pub mod appearance;
 pub mod audit;
+pub mod cards;
 pub mod files;
 pub mod jobs;
 pub mod mounts;
+pub mod pane;
 pub mod remotes;
 pub mod settings;
 pub mod storages;
@@ -43,10 +46,15 @@ pub trait Page {
         Vec::new()
     }
     fn reload(self: Rc<Self>);
-    fn searchable(&self) -> bool {
-        false
+    /// 加载完成（自测等它）。
+    fn is_ready(&self) -> bool {
+        self.base().ready()
     }
-    fn search(self: Rc<Self>, _q: String) {}
+    /// 加载失败时的原因（自测记进报告）。
+    fn error_text(&self) -> Option<String> {
+        let st = self.base().state();
+        st.is_error().then(|| st.error_text())
+    }
     /// 文件页的导航（其他页忽略）。
     fn navigate(self: Rc<Self>, _path: String) {}
     fn as_files(self: Rc<Self>) -> Option<Rc<files::FilesPage>> {
@@ -126,9 +134,6 @@ impl PageBase {
         }
     }
 
-    pub fn hide_state(&self) {
-        self.0.state.hide();
-    }
 }
 
 /// 执行一个操作：失败时弹出错误；成功后回调（一般是刷新）。

@@ -17,6 +17,7 @@
 
 mod app;
 mod boot;
+mod clip;
 mod login;
 mod pages;
 mod preview;

@@ -31,6 +31,9 @@ pub struct State {
     pub mounts: Vec<Value>,
     pub drivers: Vec<Value>,
     pub selftest: bool,
+    /// 侧栏存储卡片的容量（GET /quota）与账号型存储的桶数，按存储名；第二项是取得的时间
+    pub quotas: std::collections::HashMap<String, (Value, i64)>,
+    pub buckets: std::collections::HashMap<String, (usize, i64)>,
     stream: Option<EventStream>,
 }
 
@@ -71,6 +74,8 @@ pub fn init(data_dir: PathBuf, selftest: bool) {
             mounts: Vec::new(),
             drivers: Vec::new(),
             selftest,
+            quotas: Default::default(),
+            buckets: Default::default(),
             stream: None,
         })
     });
@@ -306,7 +311,88 @@ pub async fn refresh_root() {
     if let Ok(r) = api::get("/fs/list", vec![("path", Some("/".into()))]).await {
         with_mut(|s| s.root_entries = r.items());
         emit_changed();
+        glib::spawn_future_local(refresh_extras(false));
     }
+}
+
+/// 根目录里的一项（存储或远程服务器）。
+pub fn root_entry(name: &str) -> Option<Value> {
+    with(|s| s.root_entries.iter().find(|e| e.s("name") == name).cloned())
+}
+
+/// 根目录下全部名字（存储与远程服务器），按根目录顺序。
+pub fn root_names() -> Vec<String> {
+    with(|s| s.root_entries.iter().map(|e| e.s("name")).collect())
+}
+
+/// 这个统一路径所在的存储是否账号型（第一层是存储桶）。
+pub fn is_account_storage(name: &str) -> bool {
+    root_entry(name).is_some_and(|e| lemuni_kit::browse::is_account_driver(&e.s("driver")))
+}
+
+pub fn quota_of(name: &str) -> Option<Value> {
+    with(|s| s.quotas.get(name).map(|(v, _)| v.clone()))
+}
+
+pub fn bucket_count(name: &str) -> Option<usize> {
+    with(|s| s.buckets.get(name).map(|(n, _)| *n))
+}
+
+/// 侧栏卡片要的额外信息：每个可用存储的容量、账号型存储的桶数（一分钟内取过的不重取；force 时全部重取）。
+pub async fn refresh_extras(force: bool) {
+    let now = lemuni_kit::fmt::now();
+    let list: Vec<Value> = with(|s| s.root_entries.clone());
+    let mut changed = false;
+    for e in list {
+        if e.s("kind") != "storage" || matches!(e.s("status").as_str(), "auth_expired" | "needs_login" | "error" | "disabled") {
+            continue;
+        }
+        let name = e.s("name");
+        if lemuni_kit::browse::is_account_driver(&e.s("driver")) {
+            let fresh = with(|s| s.buckets.get(&name).is_some_and(|(_, t)| now - t < 60));
+            if fresh && !force {
+                continue;
+            }
+            if let Ok(r) = api::get("/fs/list", vec![("path", Some(format!("/{name}"))), ("limit", Some("1000".into()))]).await {
+                let n = r.items().len();
+                with_mut(|s| s.buckets.insert(name.clone(), (n, now)));
+                changed = true;
+            }
+            continue;
+        }
+        let fresh = with(|s| s.quotas.get(&name).is_some_and(|(_, t)| now - t < 60));
+        if fresh && !force {
+            continue;
+        }
+        let q = api::get("/quota", vec![("path", Some(format!("/{name}")))]).await.unwrap_or(Value::Null);
+        with_mut(|s| s.quotas.insert(name.clone(), (q, now)));
+        changed = true;
+    }
+    if changed {
+        emit_changed();
+    }
+}
+
+/// 每个存储上次打开的目录（docs/design.md §4：点侧栏的存储回到这里，不是根目录）。
+pub fn last_dir(storage: &str) -> String {
+    let root = format!("/{storage}");
+    lemuni_kit::prefs::get("last_dir")
+        .and_then(|v| v.get(storage).and_then(|p| p.as_str()).map(String::from))
+        .filter(|p| *p == root || p.starts_with(&format!("{root}/")))
+        .unwrap_or(root)
+}
+
+pub fn set_last_dir(path: &str) {
+    let top = lemuni_kit::browse::storage_of(path);
+    if top.is_empty() {
+        return;
+    }
+    let mut m = lemuni_kit::prefs::get("last_dir").and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    if m.get(&top).and_then(|v| v.as_str()) == Some(path) {
+        return;
+    }
+    m.insert(top, Value::String(path.to_string()));
+    lemuni_kit::prefs::set("last_dir", Value::Object(m));
 }
 
 pub async fn refresh_running() {
