@@ -187,7 +187,8 @@ func TestReadAhead(t *testing.T) {
 	h.ReadAt(buf, tbs/2) // 顺序读到块尾，应预取第 1 块
 	waitFor(t, 2*time.Second, "预读下一块", func() bool { return fs.OpenCalls.Load() >= 2 })
 	n0 := fs.OpenCalls.Load()
-	h.ReadAt(buf, tbs)
+	// 从第 1 块中间非顺序地读：顺序读会正常地再预读第 2 块，计数会变，和「第 1 块不再下载」无关
+	h.ReadAt(buf[:tbs/4], tbs+1)
 	if fs.OpenCalls.Load() != n0 {
 		t.Fatal("预读过的块不应再下载")
 	}
@@ -281,9 +282,8 @@ func TestWriteBackAfterCloseDelay(t *testing.T) {
 		a, _ := c.Stat(bg, "/dir/new.bin")
 		return !a.Dirty && !a.Uploading
 	})
-	if _, ok := events.Load("upload.done"); !ok {
-		t.Fatal("应收到 upload.done 事件")
-	}
+	// 状态先更新、事件随后发出，等事件到达
+	waitFor(t, time.Second, "收到 upload.done 事件", func() bool { _, ok := events.Load("upload.done"); return ok })
 	// 上传后读取走缓存，不访问远端
 	n0 := fs.OpenCalls.Load()
 	if got := readAll(t, c, "/dir/new.bin"); !bytes.Equal(got, data) {

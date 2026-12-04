@@ -117,6 +117,7 @@ type Service struct {
 	locks   map[string]*sync.Mutex // 每个 (根, 目录) 一把锁，同一目录的扫描串行
 
 	dirtyMu sync.Mutex
+	flushMu sync.Mutex // flushDirty 串行：Changes 会等后台正在进行的扫描写完变更日志再查询
 	dirty   map[int64]map[string]bool
 	kick    chan struct{}
 
@@ -307,7 +308,15 @@ PRAGMA user_version = 1;
 
 // Start 启动后台循环：订阅 fs.changed、按 Debounce 扫描变更目录、定期全量比对与清理。
 func (s *Service) Start() {
-	if s.opt.Events != nil {
+	// Events 为 nil 表示不跟踪写操作（只靠定期比对与客户端列目录），同步钩子也不挂
+	if h, ok := s.opt.FS.(interface{ OnChange(func(string)) }); ok && s.opt.Events != nil {
+		// 同步钩子：写操作返回前就记为脏目录，紧接着的 Changes 一定能看到（见 engine.OnChange）
+		h.OnChange(func(dir string) {
+			if !s.closed() {
+				s.MarkChanged(dir)
+			}
+		})
+	} else if s.opt.Events != nil {
 		ch := s.opt.Events.Subscribe(s.ctx, s.opt.Principal)
 		s.wg.Add(1)
 		go func() {
@@ -1018,6 +1027,8 @@ func (s *Service) MarkChanged(dir string) {
 
 // flushDirty 扫描记为有变化的目录；rootID 非 0 时只处理这个根。
 func (s *Service) flushDirty(ctx context.Context, rootID int64) {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
 	s.dirtyMu.Lock()
 	work := map[int64][]string{}
 	for id, m := range s.dirty {

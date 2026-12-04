@@ -8,6 +8,8 @@ export const router = createRouter({
     { path: '/setup', name: 'setup', component: () => import('@/views/auth/SetupView.vue'), meta: { public: true } },
     { path: '/login', name: 'login', component: () => import('@/views/auth/LoginView.vue'), meta: { public: true } },
     { path: '/totp-setup', name: 'totp-setup', component: () => import('@/views/auth/TotpSetupView.vue'), meta: { public: true } },
+    // MCP OAuth 授权页：需要登录（含两步验证），但不在主界面框架里
+    { path: '/connect/authorize', name: 'oauth-consent', component: () => import('@/views/auth/OAuthConsentView.vue') },
     {
       path: '/',
       component: () => import('@/views/AppShell.vue'),

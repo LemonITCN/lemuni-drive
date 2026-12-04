@@ -7,15 +7,17 @@
 - **开放给 AI**：完整的 MCP（55 个工具），按令牌精确授权（哪些存储、哪些目录、读 / 写 / 删 / 管理），所有操作留审计。
 - **自己的服务器**：任何一端都能打开「对外服务」，提供 Web 界面、远程管理与远程 MCP；账号强制两步验证（Google Authenticator 等 6 位验证码）。
 - **客户端模式**：添加一台 LemuniDrive 服务器，它上面的全部存储自动出现在本机，经服务器中转；可以和本机直连的存储混用。
-- **全平台**：Linux / macOS / Windows / FreeBSD 无头版（命令行 + 交互式菜单 + 后台服务 + 自升级）已可用；macOS、Windows、Linux 图形客户端与 Android、iOS、HarmonyOS 按 [docs/spec.md §20](docs/spec.md) 分期推进。
+- **全平台**：Linux / macOS / Windows / FreeBSD 无头版（命令行 + 交互式菜单 + 后台服务 + 自升级）已可用；macOS 原生客户端（第二期）已可构建；Windows、Linux 图形客户端与 Android、iOS、HarmonyOS 按 [docs/spec.md §20](docs/spec.md) 分期推进。
 
-设计文档：[docs/spec.md](docs/spec.md)；存储驱动契约：[docs/drivers.md](docs/drivers.md)，各驱动说明在 [docs/drivers/](docs/drivers/)。
+设计文档：[docs/spec.md](docs/spec.md)，原生客户端契约 [docs/desktop.md](docs/desktop.md)；存储驱动契约：[docs/drivers.md](docs/drivers.md)，各驱动说明在 [docs/drivers/](docs/drivers/)。
 
 ## 当前状态
 
 第一期（无头版）：Go 内核、9 个驱动（local、s3、oss、cos、baidu、aliyundrive、webdav、sftp、lemuni）、守护进程、命令行与交互式菜单、开机自启、自升级、挂载与缓存、对外服务 + Web 界面、账号 / 授权 / 两步验证 / 审计、MCP、定时任务、远程服务器、CI 与 Release。
 
-尚未完成的部分（详见 spec 中标注「尚未实现」的条目）：MCP 的 OAuth 2.1、各图形客户端与手机端、Windows 系统级占位文件（cfapi 内核骨架已在，未真机验证）。百度网盘、阿里云盘只在模拟服务上测试过，真实账号的行为以 `scripts/manual/` 手测为准。
+第二期（macOS 客户端）：Swift + AppKit 原生界面，功能与 Web 界面逐页对应；内核作为常驻后台服务随安装包提供，界面退出后挂载、传输与定时任务照常运行；File Provider 扩展（Finder 里按需下载的系统级占位）已编入安装包，但守护进程的扩展专用通道尚未实现、系统能否加载自签名扩展尚未在真机确认（docs/desktop.md §9.2）。
+
+尚未完成的部分（详见 spec 中标注「尚未实现」的条目）：Windows / Linux 图形客户端与手机端、客户端在线整包升级、Windows 系统级占位文件（cfapi 内核骨架已在，未真机验证）。百度网盘、阿里云盘只在模拟服务上测试过，真实账号的行为以 `scripts/manual/` 手测为准。
 
 ## 安装
 
@@ -30,6 +32,24 @@ sudo install lemuni-drive-*-linux-amd64/lemuni-drive /usr/local/bin/
 ```
 
 以后用 `lemuni-drive update` 在线升级：只接受版本号更大的正式版，并用编进程序的 Ed25519 公钥校验 `SHA256SUMS.sig`。
+
+### macOS 客户端
+
+下载 `LemuniDrive-<版本>-macos-universal.dmg`（macOS 13 起，Apple 芯片与 Intel 通用），打开后把 LemuniDrive 拖到「应用程序」。
+
+安装包用本项目自己的 20 年代码签名证书「LemuniDrive Code Signing」签名，没有经过苹果公证，所以第一次打开时系统会提示「无法验证开发者」：
+
+- 在「应用程序」里**右键**（或按住 Control 点按）LemuniDrive，选「打开」，再在对话框里点「打开」；或者
+- 先正常双击一次，再到「系统设置 → 隐私与安全性」底部点「仍要打开」。
+
+只需要做一次。以后同一张证书签名的新版本覆盖安装后，系统授权（登录项、防火墙等）保持不变。可以用下面的命令核对签名：
+
+```sh
+codesign --verify --deep --strict --verbose=2 /Applications/LemuniDrive.app
+codesign -d --verbose=2 /Applications/LemuniDrive.app 2>&1 | grep Authority   # Authority=LemuniDrive Code Signing
+```
+
+客户端第一次启动时拉起后台服务（`LemuniDrive.app/Contents/Helpers/lemuni-drive-core`，就是无头版内核）；关闭窗口后程序留在菜单栏，退出界面不会停止后台服务。「设置 → 通用」可以安装命令行工具 `lemuni-drive`（指向包内内核）。
 
 ### Docker
 
@@ -53,6 +73,15 @@ docker compose logs lemuni-drive | grep 初始化令牌
 scripts/build.sh                      # 构建前端并编译本机版本 → dist/lemuni-drive
 scripts/build.sh --package all        # 全部平台的发布包与 SHA256SUMS → dist/
 scripts/smoke.sh dist/lemuni-drive    # 冒烟测试
+```
+
+macOS 客户端需要 Xcode 26（Swift 6.2）与 Go，输出 `dist/macos/LemuniDrive.app` 与 `dist/LemuniDrive-<版本>-macos-universal.dmg`：
+
+```sh
+pip install dmgbuild                  # 可选：DMG 窗口背景与图标布局；没有时 DMG 只含程序与「应用程序」快捷方式
+scripts/build-macos.sh                # 临时签名，本机开发用
+scripts/build-macos.sh --selftest     # 另外离屏渲染全部页面（中英文、深浅色）→ dist/macos/selftest/
+scripts/build-macos.sh --sign "LemuniDrive Code Signing" --keychain <临时钥匙串>   # 与发布相同的签名
 ```
 
 ## 快速开始
@@ -145,6 +174,12 @@ claude mcp add --transport http lemuni-drive https://drive.example.com/mcp \
 ```
 
 `lemuni-drive token create` 与 Web 界面会直接生成 Claude Code、Cursor、Codex、VS Code 等客户端的配置片段。
+
+只支持 OAuth 的客户端（或者不想手动粘贴令牌）可以只填地址：客户端会自动发现授权服务器、打开浏览器，在 LemuniDrive 的授权页用账号登录（含两步验证）后勾选授权范围（与 MCP 令牌相同）。授权在「我的 → MCP 令牌」里标为 OAuth，可随时吊销。
+
+```sh
+claude mcp add --transport http lemuni-drive https://drive.example.com/mcp
+```
 
 工具覆盖存储管理与扫码登录、文件读写编辑追加、搜索、直链与分享、本机文件桥（`upload_from_host` / `download_to_host` / `upload_from_url`）、跨存储传输任务、回收站、定时任务、挂载、审计，例如：
 

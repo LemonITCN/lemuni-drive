@@ -86,7 +86,7 @@ func (s *Server) mcpHandler(local bool) http.Handler {
 		m, err := s.mcpIdentity(r, local)
 		if err != nil {
 			if e := apierr.From(err); e.Code == apierr.CodeUnauthorized {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="lemuni-drive"`)
+				w.Header().Set("WWW-Authenticate", s.mcpAuthenticate(r, local))
 			}
 			s.fail(w, r, err)
 			return
@@ -109,7 +109,7 @@ func (s *Server) mcpIdentity(r *http.Request, local bool) (*MCPIdentity, error) 
 	}
 	if raw == "" {
 		if !local {
-			return nil, apierr.New(apierr.CodeUnauthorized, "需要 MCP 令牌（Authorization: Bearer lmd_…）")
+			return nil, apierr.New(apierr.CodeUnauthorized, "需要 MCP 令牌（Authorization: Bearer lmd_…）或 OAuth 访问令牌")
 		}
 		if err := s.tok.Allow(0); err != nil {
 			return nil, err

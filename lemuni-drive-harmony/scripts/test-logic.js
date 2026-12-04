@@ -1,0 +1,243 @@
+#!/usr/bin/env node
+// 纯逻辑单元测试（不需要设备与模拟器）：用 DevEco 自带的 TypeScript 把 core/ 里不依赖界面的 .ets
+// （DriverForm、WebLogin、Format 的路径与类型判断）转成 JS，在 Node 里跑断言。
+//   node scripts/test-logic.js        （scripts/test.sh 会用 DevEco 自带的 node 调用）
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+const assert = require('assert/strict');
+
+const ROOT = path.resolve(__dirname, '..');
+const ETS = path.join(ROOT, 'entry', 'src', 'main', 'ets');
+const DEVECO = process.env.DEVECO_HOME || '/Applications/DevEco-Studio.app/Contents';
+const TS_CANDIDATES = [
+  process.env.TS_PATH,
+  path.join(DEVECO, 'sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript'),
+  'typescript',
+].filter(Boolean);
+let ts = null;
+for (const c of TS_CANDIDATES) {
+  try {
+    ts = require(c);
+    break;
+  } catch (e) {
+    // 试下一个
+  }
+}
+if (!ts) {
+  console.error('找不到 TypeScript（设置 TS_PATH 或 DEVECO_HOME）');
+  process.exit(2);
+}
+
+// ---- 把 .ets 转成 CommonJS 放进临时目录；系统模块换成桩 ----
+const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'lmd-harmony-test-'));
+process.on('exit', () => fs.rmSync(OUT, { recursive: true, force: true }));
+
+const STUBS = {
+  '@kit.ArkTS': 'exports.url = { URL: { parseURL: (s) => new URL(s) } };',
+  '@kit.LocalizationKit': 'exports.i18n = { System: { getSystemLanguage: () => "zh-Hans" } };',
+};
+fs.mkdirSync(path.join(OUT, 'stubs'));
+for (const [name, code] of Object.entries(STUBS)) {
+  fs.writeFileSync(path.join(OUT, 'stubs', name + '.js'), code);
+}
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (req, parent, ...rest) {
+  if (STUBS[req] !== undefined) {
+    return path.join(OUT, 'stubs', req + '.js');
+  }
+  return resolve.call(this, req, parent, ...rest);
+};
+// 状态管理装饰器在测试里不需要
+global.ObservedV2 = (c) => c;
+global.Trace = () => undefined;
+
+function compile(rel) {
+  const src = fs.readFileSync(path.join(ETS, rel), 'utf-8');
+  const out = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, experimentalDecorators: true },
+    fileName: rel.replace(/\.ets$/, '.ts'),
+  });
+  const dst = path.join(OUT, rel.replace(/\.ets$/, '.js'));
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.writeFileSync(dst, out.outputText);
+}
+['core/DriverForm.ets', 'core/WebLogin.ets', 'core/Format.ets', 'core/I18n.ets', 'core/Strings.ets', 'core/Types.ets',
+  'theme/Icons.ets'].forEach(compile);
+const req = (rel) => require(path.join(OUT, rel));
+const DF = req('core/DriverForm.js');
+const WL = req('core/WebLogin.js');
+const FM = req('core/Format.js');
+
+// ---- 用例 ----
+let passed = 0;
+const failed = [];
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+  } catch (e) {
+    failed.push(name + '：' + (e && e.message));
+  }
+}
+
+const fields = [
+  { key: 'login_mode', label: '登录方式', type: 'select', default: 'web_qrcode',
+    options: [{ value: 'web_qrcode', label: '扫码' }, { value: 'web_login', label: '官方登录页' }, { value: 'paste_cookie', label: '粘贴' }] },
+  { key: 'cookie', label: 'Cookie', type: 'textarea', secret: true, from_auth: true, show_if: { login_mode: ['web_qrcode', 'web_login', 'paste_cookie'] } },
+  { key: 'endpoint', label: '端点', type: 'text', required: true, endpoint: true },
+  { key: 'secret_key', label: '密钥', type: 'password', secret: true, required: true },
+  { key: 'part_mb', label: '分片', type: 'number' },
+  { key: 'path_style', label: '路径风格', type: 'bool' },
+  { key: 'region', label: '区域', type: 'text', show_if: { path_style: true } },
+];
+
+test('默认值：select 取 default，bool 为 false', () => {
+  const v = DF.initialValues(fields);
+  assert.equal(v.login_mode, 'web_qrcode');
+  assert.equal(v.path_style, 'false');
+  assert.equal(v.secret_key, '');
+});
+
+test('show_if 支持数组与布尔', () => {
+  const v = DF.initialValues(fields);
+  assert.ok(DF.fieldVisible(fields[1], v, fields));
+  assert.ok(!DF.fieldVisible(fields[6], v, fields));
+  v.path_style = 'true';
+  assert.ok(DF.fieldVisible(fields[6], v, fields));
+});
+
+test('编辑时密钥留空且已设置：不提交也不报错', () => {
+  const original = { endpoint: 'https://a.example.com', secret_key: { set: true }, login_mode: 'web_qrcode' };
+  const v = DF.initialValues(fields, original);
+  assert.equal(v.secret_key, '');
+  const r = DF.buildConfig(fields, v, 'edit', original, false);
+  assert.equal(r.errorCount, 0, JSON.stringify(r.errors));
+  assert.equal(r.config.secret_key, undefined);
+});
+
+test('改了端点必须重填密钥', () => {
+  const original = { endpoint: 'https://a.example.com', secret_key: { set: true } };
+  const v = DF.initialValues(fields, original);
+  v.endpoint = 'https://b.example.com';
+  assert.ok(DF.endpointChanged(fields, v, original));
+  const r = DF.buildConfig(fields, v, 'edit', original, false);
+  assert.equal(r.errors.secret_key, 'reenter');
+});
+
+test('新建：必填、数字校验与类型转换', () => {
+  const v = DF.initialValues(fields);
+  v.part_mb = 'abc';
+  let r = DF.buildConfig(fields, v, 'create', undefined, false);
+  assert.equal(r.errors.endpoint, 'required');
+  assert.equal(r.errors.secret_key, 'required');
+  assert.equal(r.errors.part_mb, 'number');
+  v.endpoint = ' https://s3.example.com ';
+  v.secret_key = 'k';
+  v.part_mb = '16';
+  r = DF.buildConfig(fields, v, 'create', undefined, false);
+  assert.equal(r.errorCount, 0);
+  assert.equal(r.config.endpoint, 'https://s3.example.com');
+  assert.equal(r.config.part_mb, 16);
+  assert.equal(r.config.path_style, false);
+  assert.equal(r.config.cookie, undefined, '由登录得到的字段不提交');
+});
+
+test('编辑只提交改过的字段', () => {
+  const original = { endpoint: 'https://a.example.com', secret_key: { set: true }, part_mb: 8, path_style: false };
+  const v = DF.initialValues(fields, original);
+  v.part_mb = '32';
+  const r = DF.buildConfig(fields, v, 'edit', original, false);
+  assert.deepEqual(Object.keys(r.config), ['part_mb']);
+});
+
+test('登录方式与是否需要交互授权', () => {
+  const auth = { modes: ['web_qrcode', 'web_login', 'paste_cookie'], mode_field: 'login_mode', webview_modes: ['web_login'] };
+  const v = DF.initialValues(fields);
+  assert.ok(DF.needsInteractiveAuth(auth, fields, v));
+  assert.ok(DF.isWebViewMode(auth, 'web_login'));
+  assert.ok(!DF.isWebViewMode(auth, 'web_qrcode'));
+  assert.ok(!DF.needsInteractiveAuth({ modes: ['open'], mode_field: 'login_mode' }, fields, v));
+  const pre = DF.authPrefill(fields, v);
+  assert.equal(pre.login_mode, 'web_qrcode');
+  assert.equal(pre.cookie, undefined);
+});
+
+test('WebLogin：域名匹配含子域名、不含相似域名', () => {
+  assert.ok(WL.domainMatches('.baidu.com', 'baidu.com'));
+  assert.ok(WL.domainMatches('pan.baidu.com', 'baidu.com'));
+  assert.ok(!WL.domainMatches('evilbaidu.com', 'baidu.com'));
+  assert.ok(!WL.domainMatches('', 'baidu.com'));
+});
+
+test('WebLogin：解析 Cookie 头并丢弃非法项', () => {
+  const c = WL.parseCookieHeader('BDUSS=abc; STOKEN=x y; =bad; PTOKEN=123', 'https://pan.baidu.com/disk/home');
+  assert.deepEqual(c.map((x) => x.name), ['BDUSS', 'PTOKEN']);
+  assert.equal(c[0].domain, 'pan.baidu.com');
+  assert.equal(c[0].secure, true);
+});
+
+test('WebLogin：成功判定、收集与读取地址', () => {
+  const spec = {
+    url: 'https://passport.baidu.com/v2/?login',
+    success_cookies: [{ domain: 'baidu.com', name: 'BDUSS' }],
+    cookie_domains: ['baidu.com'],
+  };
+  assert.ok(WL.specValid(spec));
+  assert.ok(!WL.specValid({ url: 'javascript:alert(1)', success_js: 'x' }));
+  const urls = WL.cookieURLs(spec);
+  assert.deepEqual(urls, ['https://baidu.com/']);
+  const cookies = WL.parseCookieHeader('BDUSS=abc; other=1', 'https://baidu.com/').concat(
+    WL.parseCookieHeader('BDUSS=new', 'https://baidu.com/'),
+    WL.parseCookieHeader('foreign=1', 'https://example.com/'));
+  assert.ok(WL.cookiesSatisfied(spec.success_cookies, cookies));
+  assert.ok(!WL.cookiesSatisfied(spec.success_cookies, WL.parseCookieHeader('BDUSS=', 'https://baidu.com/')));
+  const got = WL.collect(cookies, spec.cookie_domains);
+  assert.deepEqual(got.map((x) => x.name + '=' + x.value), ['BDUSS=new', 'other=1']);
+  assert.deepEqual(WL.collect(cookies, []), []);
+});
+
+test('WebLogin：超时取 timeout_sec 与 expires_at 较早者', () => {
+  const start = Date.parse('2026-12-04T00:00:00Z');
+  assert.equal(WL.deadline({ timeout_sec: 60 }, '', start), start + 60000);
+  assert.equal(WL.deadline({ timeout_sec: 600 }, '2026-12-04T00:01:00Z', start), start + 60000);
+  assert.equal(WL.deadline({}, '', start), start + 15 * 60000);
+  assert.equal(WL.scriptResult('  ok '), 'ok');
+  assert.equal(WL.scriptResult('null'), '');
+});
+
+test('Format：路径与名称', () => {
+  assert.equal(FM.joinPath('/', 'a'), '/a');
+  assert.equal(FM.joinPath('/a/', 'b'), '/a/b');
+  assert.equal(FM.parentPath('/a/b'), '/a');
+  assert.equal(FM.parentPath('/a'), '/');
+  assert.equal(FM.baseName('/a/b.txt'), 'b.txt');
+  assert.deepEqual(FM.crumbs('/oss/x').map((c) => c.path), ['/', '/oss', '/oss/x']);
+  assert.ok(FM.validStorageName('百度网盘_1'));
+  assert.ok(!FM.validStorageName('a/b'));
+  assert.ok(!FM.validStorageName('..'));
+  assert.ok(FM.validFileName('报告 (1).pdf'));
+  assert.ok(!FM.validFileName('a/b'));
+});
+
+test('Format：大小、轮询间隔、预览方式', () => {
+  assert.equal(FM.formatSize(1536), '1.50 KB');
+  assert.equal(FM.formatSize(-1), '—');
+  assert.equal(FM.pollDelayMs(2e9), 2000);
+  assert.equal(FM.pollDelayMs(3), 3000);
+  assert.equal(FM.pollDelayMs(50000), 10000);
+  assert.equal(FM.previewKind({ name: 'a.PNG', path: '/a.PNG', is_dir: false }), 'image');
+  assert.equal(FM.previewKind({ name: 'a.svg', path: '/a.svg', is_dir: false }), 'text', 'SVG 按文本显示');
+  assert.equal(FM.previewKind({ name: 'a.html', path: '/a.html', is_dir: false }), 'text', 'HTML 按文本显示');
+  assert.equal(FM.previewKind({ name: 'a.docx', path: '/a.docx', is_dir: false }), 'system');
+  assert.equal(FM.previewKind({ name: 'd', path: '/d', is_dir: true }), 'none');
+});
+
+if (failed.length > 0) {
+  console.error(failed.join('\n'));
+  console.error('失败 ' + failed.length + ' 个，通过 ' + passed + ' 个');
+  process.exit(1);
+}
+console.log('纯逻辑测试通过：' + passed + ' 个');

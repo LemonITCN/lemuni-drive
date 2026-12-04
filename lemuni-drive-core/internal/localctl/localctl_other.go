@@ -18,3 +18,5 @@ func address(datadir.Dir) (string, error) { return "", errUnsupported }
 func listen(datadir.Dir, *slog.Logger) (*Listener, error) { return nil, errUnsupported }
 
 func dial(context.Context, datadir.Dir) (net.Conn, error) { return nil, errUnsupported }
+
+func listenPath(string, *slog.Logger) (*Listener, error) { return nil, errUnsupported }

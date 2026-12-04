@@ -182,6 +182,13 @@ func (s *Store) CreateOAuthClient(ctx context.Context, c *OAuthClient) error {
 	return err
 }
 
+// CountOAuthClients 返回已注册的客户端数量（注册接口据此限制总数）。
+func (s *Store) CountOAuthClients(ctx context.Context) (int, error) {
+	var n int
+	err := s.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_clients`).Scan(&n)
+	return n, err
+}
+
 // OAuthClientByID 读客户端。
 func (s *Store) OAuthClientByID(ctx context.Context, id string) (*OAuthClient, error) {
 	var c OAuthClient
@@ -287,12 +294,20 @@ func (s *Store) RevokeOAuthByCode(ctx context.Context, codeID string) error {
 	return err
 }
 
-// CleanupOAuth 清理过期授权码与过期一天以上的令牌。
+// UnusedOAuthClientTTL 是动态注册后从没完成过授权的客户端的保留时间（注册接口公开，防止垃圾注册堆积）。
+const UnusedOAuthClientTTL = 7 * 24 * time.Hour
+
+// CleanupOAuth 清理过期授权码、过期一天以上的令牌，以及注册 7 天仍没有任何授权的客户端。
 func (s *Store) CleanupOAuth(ctx context.Context, now time.Time) error {
 	n := ms(now)
 	if _, err := s.Exec(ctx, `DELETE FROM oauth_codes WHERE expires_at < ?`, n); err != nil {
 		return err
 	}
-	_, err := s.Exec(ctx, `DELETE FROM oauth_tokens WHERE expires_at < ?`, n-int64(24*time.Hour/time.Millisecond))
+	if _, err := s.Exec(ctx, `DELETE FROM oauth_tokens WHERE expires_at < ?`, n-int64(24*time.Hour/time.Millisecond)); err != nil {
+		return err
+	}
+	_, err := s.Exec(ctx, `DELETE FROM oauth_clients WHERE created_at < ?
+		AND id NOT IN (SELECT client_id FROM mcp_tokens WHERE kind = 'oauth')
+		AND id NOT IN (SELECT client_id FROM oauth_codes)`, n-int64(UnusedOAuthClientTTL/time.Millisecond))
 	return err
 }

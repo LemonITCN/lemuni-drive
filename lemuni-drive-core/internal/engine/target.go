@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
 )
@@ -318,11 +319,18 @@ func (t *Target) need(p Perm) error {
 	return nil
 }
 
+// hostBridgeDisabled 为 true 时本进程内的本机文件桥对所有身份关闭。
+var hostBridgeDisabled atomic.Bool
+
+// DisableHostBridge 关闭本进程内的本机文件桥（接口 /host/*、MCP host_* 工具、本机路径的传输任务与定时任务一律拒绝），
+// 不可恢复。手机端绑定层在启动内核前调用（spec §14.3）。
+func DisableHostBridge() { hostBridgeDisabled.Store(true) }
+
 // HostAllowed 判断身份能否使用本机文件桥：账号本身必须是本机所有者或管理员（本机文件属于守护进程所在机器，
 // 普通账号无论令牌怎么写都不能碰）；以令牌行事时，令牌还必须授予了 host 路径。
 // 具体路径的授权由调用方用 tokens.HostPerm 判断。接口层在创建令牌与构造 MCP 身份时也会拦，这里是最后一道。
 func (p *Principal) HostAllowed() bool {
-	if p == nil || !(p.LocalOwner || p.IsAdmin) {
+	if p == nil || hostBridgeDisabled.Load() || !(p.LocalOwner || p.IsAdmin) {
 		return false
 	}
 	if p.Token != nil {

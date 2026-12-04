@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LemuniDrive.app 的 Info.plist 模板：scripts/build-macos.sh 把 __SHORT__（数字版本）、__VERSION__（完整版本，与内核一致）、__BUILD__（构建号）换成实际值。 -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
+	<key>CFBundleAllowMixedLocalizations</key>
+	<true/>
+	<key>CFBundleDisplayName</key>
+	<string>LemuniDrive</string>
+	<key>CFBundleName</key>
+	<string>LemuniDrive</string>
+	<key>CFBundleExecutable</key>
+	<string>LemuniDrive</string>
+	<key>CFBundleIdentifier</key>
+	<string>cn.lemonit.lemunidrive</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__SHORT__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<!-- 完整版本号（含 -dev 等后缀）：握手时告诉守护进程，与内核版本比对（docs/desktop.md §4.3） -->
+	<key>LemuniDriveVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© LemonIT · MIT License</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>LemuniDrive uploads and downloads the files you choose.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>LemuniDrive uploads and downloads the files you choose.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>LemuniDrive uploads and downloads the files you choose.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>LemuniDrive uploads and downloads the files you choose.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>LemuniDrive uploads and downloads the files you choose.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>LemuniDrive connects to storages and LemuniDrive servers on your local network.</string>
+</dict>
+</plist>

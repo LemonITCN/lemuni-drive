@@ -111,14 +111,15 @@ func (d Dir) TrashMetaPath() string  { return d.Path(TrashMetaDir) }
 func (d Dir) LogsPath() string       { return d.Path(LogsDir) }
 
 // Ensure 创建数据目录及全部子目录，权限一律 0700（已存在的目录也收紧到 0700）。
-// Windows 上权限位不起作用，目录位于用户自己的 %LOCALAPPDATA% 下，由系统 ACL 保护。
+// Windows 上权限位不起作用：给数据目录设受保护的显式 DACL（用户模式为当前用户 + SYSTEM，
+// 系统服务模式为 SYSTEM + Administrators，向下继承），并收紧已存在的主密钥、数据库、初始化令牌等文件（见 acl.go）。
 func (d Dir) Ensure() error {
 	for _, p := range []string{d.Root, d.SnapshotsPath(), d.CachePath(), d.SpoolPath(), d.TrashMetaPath(), d.LogsPath()} {
 		if err := EnsureDir(p); err != nil {
 			return err
 		}
 	}
-	return nil
+	return d.secureTree()
 }
 
 // EnsureDir 创建目录（0700）并把已有目录的权限收紧到 0700。

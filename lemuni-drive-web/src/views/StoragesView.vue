@@ -74,7 +74,7 @@ const ed = reactive({
   authSession: '',
 })
 const loginOpen = ref(false)
-const loginFor = ref<{ id: number | null; driver?: string; config?: Record<string, unknown> }>({ id: null })
+const loginFor = ref<{ id: number | null; driver?: string; config?: Record<string, unknown>; webviewSaved?: string; storage?: StorageInfo }>({ id: null })
 
 function openAdd() {
   Object.assign(ed, { open: true, step: 'driver', editing: null, driver: null, name: '', readOnly: false, hiddenAI: false, disabled: false, values: {}, errors: {}, nameErr: '', err: '', authSession: '' })
@@ -111,10 +111,20 @@ const needAuth = computed(() => !!ed.driver && needsInteractiveAuth(ed.driver.au
 const webviewOnly = computed(() => !!ed.driver?.auth?.mode_field && isWebViewMode(ed.driver.auth, ed.values[ed.driver.auth.mode_field]))
 const reenter = computed(() => !!ed.editing && !!ed.driver && endpointChanged(formFields.value, ed.values, ed.editing.config))
 
+// 已保存的登录方式需要内嵌浏览器（如 web_login）：Web 界面不能重新登录，给专门提示（重新登录总是用已保存的配置）。
+function savedWebview(s: StorageInfo): string {
+  const d = st.driver(s.driver)
+  return d && isWebViewMode(d.auth, modeOf(d, s.config)) ? s.name : ''
+}
 function startLogin() {
   if (!ed.driver) return
-  loginFor.value = ed.editing ? { id: ed.editing.id } : { id: null, driver: ed.driver.id, config: authPrefill(formFields.value, ed.values) }
+  loginFor.value = ed.editing ? { id: ed.editing.id, webviewSaved: savedWebview(ed.editing) } : { id: null, driver: ed.driver.id, config: authPrefill(formFields.value, ed.values) }
   loginOpen.value = true
+}
+function onSwitchMode() {
+  // 从列表进来时打开编辑表单；已经在编辑表单里时关掉对话框即可
+  const s = loginFor.value.storage
+  if (s && !ed.open) openEdit(s)
 }
 function onLoginDone(sessionId: string) {
   if (ed.editing) {
@@ -171,7 +181,7 @@ async function test(s: StorageInfo) {
   }
 }
 function relogin(s: StorageInfo) {
-  loginFor.value = { id: s.id }
+  loginFor.value = { id: s.id, webviewSaved: savedWebview(s), storage: s }
   loginOpen.value = true
 }
 async function remove(s: StorageInfo) {
@@ -321,7 +331,7 @@ watch(() => route.query, () => st.items.length && handleQuery())
       </template>
     </Modal>
 
-    <StorageLoginDialog v-model:open="loginOpen" :storage-id="loginFor.id" :driver="loginFor.driver" :config="loginFor.config" @done="onLoginDone" />
+    <StorageLoginDialog v-model:open="loginOpen" :storage-id="loginFor.id" :driver="loginFor.driver" :config="loginFor.config" :webview-saved="loginFor.webviewSaved" @done="onLoginDone" @switch-mode="onSwitchMode" />
   </div>
 </template>
 
