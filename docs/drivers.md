@@ -108,6 +108,13 @@ macOS 客户端的实现（`lemuni-drive-macos`，2026-12-04）：
 
 各驱动的地址、判定条件与查证情况见 `docs/drivers/baidu.md` §1.2、`docs/drivers/aliyundrive.md`「登录」一节。
 
+### 3.3 表单字段规则（2026-12-04 用户实测后定）
+
+- 每个字段都必须有 `help` 与 `help_en`，写清楚是什么、去哪里拿、默认值的含义；select 的每个选项的区别写在 `help` 里（`vfstest` 外另有注册表测试强制检查）。
+- `show_if` 必须精确：某个登录方式用不到的字段在该方式下不显示。
+- `from_auth` 字段（Cookie、令牌、过期时间、账号名等）不在表单里显示为输入框：由登录流程写入。粘贴 Cookie / 令牌是独立的登录方式，粘贴框在登录步骤（`input`）里，不在表单里。
+- 有账号概念的驱动声明 `DriverInfo.AccountField`（一个 `from_auth` 的非密钥字段，如 `username` / `nickname` / `email`），登录结果必须填它；引擎在 `done` 步骤里回填 `AuthStep.Account`，界面显示「已登录：<账号>」。驱动拿不到账号名时不声明这个字段，界面只显示「已登录」，也不要留一个永远为空的账号字段。
+
 ## 4. 各驱动
 
 见 `docs/drivers/` 目录。

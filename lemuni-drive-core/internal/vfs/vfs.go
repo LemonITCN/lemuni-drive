@@ -275,7 +275,10 @@ type AuthStep struct {
 	Fields    []Field `json:"fields,omitempty"`
 	Message   string  `json:"message,omitempty"`
 	// Status 补充状态：waiting_scan / scanned / confirmed 等，供界面显示「已扫码，请在手机上确认」。
-	Status    string    `json:"status,omitempty"`
+	Status string `json:"status,omitempty"`
+	// Account 是登录成功（Kind=done）时的账号显示名（取自 DriverInfo.AccountField 对应的结果字段，由引擎填写），
+	// 界面显示「已登录：<Account>」；驱动给不出时为空，界面只显示「已登录」。
+	Account   string    `json:"account,omitempty"`
 	ExpiresAt time.Time `json:"expires_at,omitempty"`
 	// PollAfter 建议的下次轮询间隔。
 	PollAfter time.Duration `json:"poll_after,omitempty"`
@@ -374,6 +377,9 @@ type DriverInfo struct {
 	Icon string `json:"icon"`
 	// Hidden 不出现在「添加存储」列表里（如 lemuni 由「添加服务器」产生）。
 	Hidden bool `json:"hidden,omitempty"`
+	// AccountField 是存放账号显示名的配置键（标记 FromAuth 的非密钥字段，如百度 username、阿里云盘 nickname）。
+	// 所有界面都不把 FromAuth 字段画成输入框，而是在登录按钮旁边显示「已登录：<账号>」（docs/drivers.md §3.3）。
+	AccountField string `json:"account_field,omitempty"`
 }
 
 // Config 是一个存储实例的配置（已解密），值为 JSON 解出的 string / float64 / bool。
