@@ -301,7 +301,7 @@ window.lmd-main headerbar {{ background: {win}; box-shadow: none; border-bottom:
 button.suggested-action {{ background: {acc}; color: #FFFFFF; border-color: transparent; box-shadow: none; text-shadow: none; }}
 button.suggested-action:hover {{ background: {acc_hover}; }}
 button.suggested-action label {{ color: #FFFFFF; }}
-scale trough highlight {{ background: {acc}; border-color: {acc}; }}
+scale > trough > highlight, scale.horizontal > trough > highlight, scale highlight {{ background-color: {acc}; background-image: none; border-color: {acc}; }}
 check:checked, radio:checked {{ background: {acc}; border-color: {acc}; color: #FFFFFF; }}
 switch:checked {{ background: {acc}; border-color: {acc}; }}
 progressbar progress {{ background: {acc}; border-color: {acc}; }}

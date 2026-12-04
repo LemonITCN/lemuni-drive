@@ -260,11 +260,19 @@ impl FilesPage {
         if split {
             let paned = tab.paned.clone();
             let r = ratio.clamp(0.2, 0.8);
-            glib::idle_add_local_once(move || {
+            // 等新窗格排好版（宽度有了）再按比例放分隔条，最多等 1 秒
+            let tries = Cell::new(0);
+            glib::timeout_add_local(Duration::from_millis(50), move || {
                 let w = paned.width();
-                if w > 0 {
+                tries.set(tries.get() + 1);
+                if w > 0 && paned.end_child().is_some_and(|c| c.width() > 0) {
                     paned.set_position((w as f64 * r) as i32);
+                    return glib::ControlFlow::Break;
                 }
+                if tries.get() > 20 {
+                    return glib::ControlFlow::Break;
+                }
+                glib::ControlFlow::Continue
             });
         }
     }

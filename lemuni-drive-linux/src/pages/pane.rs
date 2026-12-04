@@ -216,7 +216,7 @@ impl Pane {
         let grid_scroll = gtk::ScrolledWindow::builder().child(&grid).vexpand(true).hexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
 
         // ---- 顶栏 ----
-        let bar = ui::hbox(6);
+        let bar = ui::hbox(4);
         bar.add_css_class("lmd-pane-bar");
         let back_btn = ui::icon_button("go-previous-symbolic", &tr("files.back"), || {});
         let fwd_btn = ui::icon_button("go-next-symbolic", &tr("files.forward"), || {});
@@ -348,7 +348,7 @@ impl Pane {
         root.append(&status_bar);
         root.set_hexpand(true);
         root.set_vexpand(true);
-        root.set_size_request(320, -1);
+        root.set_size_request(280, -1);
 
         let p = Rc::new(Pane {
             root,
@@ -797,6 +797,8 @@ impl Pane {
         self.guard.set(true);
         self.split.set(on);
         self.size_box.set_visible(self.view.borrow().view == "cards" && !on);
+        // 分屏时搜索框收窄，两个窗格的顶栏都放得下
+        self.search.set_width_chars(if on { 5 } else { 10 });
         self.split_btn.set_active(on);
         self.split_btn.set_tooltip_text(Some(&format!("{} (Ctrl+\\)", if on { tr("browse.unsplit") } else { tr("browse.split") })));
         self.guard.set(false);
