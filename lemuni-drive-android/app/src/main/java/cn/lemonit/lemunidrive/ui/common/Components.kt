@@ -168,6 +168,7 @@ fun SecretField(
     isError: Boolean = false,
     supporting: String? = null,
     numeric: Boolean = false,
+    info: (@Composable () -> Unit)? = null,
 ) {
     var show by remember { mutableStateOf(false) }
     OutlinedTextField(
@@ -177,8 +178,11 @@ fun SecretField(
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.NumberPassword else KeyboardType.Password, autoCorrectEnabled = false),
         trailingIcon = {
-            IconButton(onClick = { show = !show }) {
-                Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                info?.invoke()
+                IconButton(onClick = { show = !show }) {
+                    Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
+                }
             }
         },
     )

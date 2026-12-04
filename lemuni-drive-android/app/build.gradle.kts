@@ -15,12 +15,14 @@ val repoRoot = rootProject.projectDir.resolve("..").normalize()
 val coreAar = (findProperty("lemuni.coreAar") as String?)?.let { file(it) }
     ?: repoRoot.resolve("dist/mobile/android/LemuniDriveCore.aar")
 
-// 正式签名（release.yml 推 v* 标签时）：只从环境变量读，本机没有时用调试签名。
+// 正式签名（release.yml 推 v* 标签时）：只从环境变量读。没有正式密钥时 release 构建直接失败，绝不回退调试签名
+// （发布包换签名后用户无法覆盖升级）；本机开发只构建 debug。
 //   LEMUNI_ANDROID_KEYSTORE_BASE64（keystore 的 base64）、LEMUNI_ANDROID_KEYSTORE_PASSWORD、
 //   LEMUNI_ANDROID_KEY_ALIAS、LEMUNI_ANDROID_KEY_PASSWORD（缺省同 keystore 口令）
 data class ReleaseKey(val file: File, val storePassword: String, val alias: String, val keyPassword: String)
 val releaseKey: ReleaseKey? = run {
     val b64 = System.getenv("LEMUNI_ANDROID_KEYSTORE_BASE64")?.trim()?.takeIf { it.isNotEmpty() } ?: return@run null
+    if (System.getenv("LEMUNI_ANDROID_KEYSTORE_PASSWORD").isNullOrEmpty() || System.getenv("LEMUNI_ANDROID_KEY_ALIAS").isNullOrEmpty()) return@run null
     val out = layout.buildDirectory.file("tmp/signing/release.keystore").get().asFile
     out.parentFile.mkdirs()
     out.writeBytes(Base64.getMimeDecoder().decode(b64))
@@ -62,7 +64,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -100,6 +102,18 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+// 要打 release 包（APK / AAB）却没有正式签名密钥时直接失败
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { t ->
+        t.project == project && Regex("^(assemble|bundle|package|sign)Release.*").matches(t.name)
+    }
+    if (wantsRelease && releaseKey == null) {
+        throw GradleException(
+            "发布版本必须用正式证书签名：缺少 LEMUNI_ANDROID_KEYSTORE_BASE64 / LEMUNI_ANDROID_KEYSTORE_PASSWORD / LEMUNI_ANDROID_KEY_ALIAS",
+        )
     }
 }
 

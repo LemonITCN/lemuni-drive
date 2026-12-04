@@ -62,10 +62,11 @@ import java.time.Instant
 /**
  * 交互授权（扫码、设备码、粘贴 Cookie / 令牌、内嵌官方登录页，vfs.Authenticator）：
  * 按 AuthStep 渲染并按 poll_after 轮询；webview 步骤打开 [WebLoginDialog]，判定成功后提交一次。
- * 已保存的存储给 storageId，新存储给 driver 与登录前的配置（如登录方式）；成功时回调 onDone(session)。
+ * 粘贴类方式（Cookie、令牌）在 input 步骤里粘贴；input 步骤带 url 时提供「打开授权页」。
+ * 已保存的存储给 storageId，新存储给 driver 与登录前的配置（如登录方式）；成功时回调 onDone(session, 账号显示名)。
  */
 @Composable
-fun LoginDialog(storageId: Long?, driver: String?, config: Map<String, Any?>?, title: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+fun LoginDialog(storageId: Long?, driver: String?, config: Map<String, Any?>?, title: String, onDismiss: () -> Unit, onDone: (session: String, account: String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf("") }
@@ -89,7 +90,7 @@ fun LoginDialog(storageId: Long?, driver: String?, config: Map<String, Any?>?, t
                 val spec = WebLogin.Spec.from(s.raw)
                 if (spec.isValid) webview = spec else error = ctx.getString(R.string.login_webview_invalid)
             }
-            "done" -> onDone(session)
+            "done" -> onDone(session, s.account)
         }
     }
 
@@ -174,6 +175,10 @@ fun LoginDialog(storageId: Long?, driver: String?, config: Map<String, Any?>?, t
                     }
                     s.kind == "input" -> {
                         if (s.message.isNotEmpty()) Text(s.message, style = MaterialTheme.typography.bodySmall)
+                        if (WebLogin.webUrl(s.url) != null) OutlinedButton(onClick = { openUrl(ctx, s.url) }) {
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.login_open_auth_page), modifier = Modifier.padding(start = 8.dp))
+                        }
                         DriverFormView(s.fields, inputs, emptyMap(), { k, v -> inputs[k] = v }, hideFromAuth = false)
                     }
                     s.kind == "webview" -> {

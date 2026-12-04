@@ -53,7 +53,6 @@ import cn.lemonit.lemunidrive.ui.common.ErrorState
 import cn.lemonit.lemunidrive.ui.common.FormColumn
 import cn.lemonit.lemunidrive.ui.common.InfoTip
 import cn.lemonit.lemunidrive.ui.common.Loading
-import cn.lemonit.lemunidrive.ui.common.SectionHeader
 import cn.lemonit.lemunidrive.ui.common.act
 import cn.lemonit.lemunidrive.ui.common.errorText
 import cn.lemonit.lemunidrive.ui.common.io
@@ -62,10 +61,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
-/** 设置：内核设置（回收站保留天数、并发、日志级别、时区、是否允许账号添加存储）与本 App 的缓存、语言。 */
+/** 设置 → 高级：内核设置（回收站保留天数、并发、日志级别、时区、是否允许账号添加存储）。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
+fun AdvancedSettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JsonObject?>(null) }
@@ -76,7 +75,6 @@ fun SettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
     var timezone by remember { mutableStateOf("") }
     var logLevel by remember { mutableStateOf("info") }
     var allowUser by remember { mutableStateOf(true) }
-    var cacheSize by remember { mutableLongStateOf(-1L) }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(key) {
@@ -92,12 +90,11 @@ fun SettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
         } catch (e: Throwable) {
             error = errorText(e)
         }
-        cacheSize = withContext(Dispatchers.IO) { FileCache.size(ctx) }
     }
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(stringResource(R.string.nav_settings)) },
+            title = { Text(stringResource(R.string.settings_advanced)) },
             navigationIcon = { navigationIcon?.invoke() },
             actions = { IconButton(onClick = { key++ }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.common_refresh)) } },
         )
@@ -106,7 +103,6 @@ fun SettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
             data == null && error != null -> ErrorState(error!!, { key++ }, Modifier.padding(pad))
             data == null -> Loading(Modifier.padding(pad))
             else -> FormColumn(Modifier.padding(pad)) {
-                SectionHeader(stringResource(R.string.settings_core))
                 OutlinedTextField(
                     trashDays, { trashDays = it.filter(Char::isDigit).take(5) }, label = { Text(stringResource(R.string.settings_trash_days)) }, singleLine = true,
                     supportingText = { Text(stringResource(R.string.settings_trash_days_hint)) },
@@ -142,39 +138,53 @@ fun SettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
                         busy = false
                     }
                 }) { Text(stringResource(R.string.common_save)) }
+            }
+        }
+    }
+}
 
-                SectionHeader(stringResource(R.string.settings_app))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.settings_cache, if (cacheSize < 0) "…" else Format.size(cacheSize)),
-                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                    )
-                    InfoTip(stringResource(R.string.settings_cache_info))
-                    OutlinedButton(onClick = {
-                        scope.act(ok = ctx.getString(R.string.settings_cache_cleared)) {
-                            withContext(Dispatchers.IO) { FileCache.clear(ctx) }
-                            cacheSize = 0
-                        }
-                    }) { Text(stringResource(R.string.settings_clear)) }
-                }
-                if (Build.VERSION.SDK_INT >= 33) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.settings_language), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        OutlinedButton(onClick = {
-                            runCatching {
-                                ctx.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
-                            }
-                        }) { Text(stringResource(R.string.settings_open_system)) }
+/** 设置 → 通用：本 App 的预览缓存、语言与通知（跳系统设置）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GeneralSettingsScreen(navigationIcon: (@Composable () -> Unit)? = null) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var cacheSize by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(Unit) { cacheSize = withContext(Dispatchers.IO) { FileCache.size(ctx) } }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text(stringResource(R.string.settings_general)) }, navigationIcon = { navigationIcon?.invoke() })
+    }) { pad ->
+        FormColumn(Modifier.padding(pad)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.settings_cache, if (cacheSize < 0) "…" else Format.size(cacheSize)),
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                )
+                InfoTip(stringResource(R.string.settings_cache_info))
+                OutlinedButton(onClick = {
+                    scope.act(ok = ctx.getString(R.string.settings_cache_cleared)) {
+                        withContext(Dispatchers.IO) { FileCache.clear(ctx) }
+                        cacheSize = 0
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_notifications), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                }) { Text(stringResource(R.string.settings_clear)) }
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.settings_language), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     OutlinedButton(onClick = {
                         runCatching {
-                            ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                            ctx.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", ctx.packageName, null)))
                         }
                     }) { Text(stringResource(R.string.settings_open_system)) }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.settings_notifications), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                OutlinedButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                    }
+                }) { Text(stringResource(R.string.settings_open_system)) }
             }
         }
     }

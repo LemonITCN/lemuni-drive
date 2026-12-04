@@ -1,5 +1,7 @@
 package cn.lemonit.lemunidrive
 
+import cn.lemonit.lemunidrive.core.AuthInfo
+import cn.lemonit.lemunidrive.core.AuthStep
 import cn.lemonit.lemunidrive.core.DriverInfo
 import cn.lemonit.lemunidrive.core.LenientJson
 import cn.lemonit.lemunidrive.logic.DriverForm
@@ -127,6 +129,84 @@ class DriverFormTest {
         assertFalse(DriverForm.validStorageName("x".repeat(65)))
     }
 
-    @Suppress("unused")
+    @Test
+    fun loginButtonFollowsMode() {
+        val a = driver.auth
+        assertEquals(DriverForm.LoginAction.QRCODE, DriverForm.loginAction(a, "web_qrcode"))
+        assertEquals(DriverForm.LoginAction.QRCODE, DriverForm.loginAction(a, "open_qrcode"))
+        assertEquals(DriverForm.LoginAction.WEBVIEW, DriverForm.loginAction(a, "web_login"))
+        assertEquals(DriverForm.LoginAction.COOKIE, DriverForm.loginAction(a, "paste_cookie"))
+        assertEquals(DriverForm.LoginAction.TOKEN, DriverForm.loginAction(a, "paste_token"))
+        assertEquals(DriverForm.LoginAction.DEVICE, DriverForm.loginAction(a, "openapi_device"))
+        assertEquals(DriverForm.LoginAction.AUTHORIZE, DriverForm.loginAction(a, "auth_code"))
+        // oauth_web 声明为 webview 方式时按「打开官方登录页」
+        val pan = AuthInfo(listOf("oauth_web", "paste_token"), "login_mode", listOf("oauth_web"))
+        assertEquals(DriverForm.LoginAction.WEBVIEW, DriverForm.loginAction(pan, "oauth_web"))
+        val v = DriverForm.initialValues(fields)
+        assertEquals("web_qrcode", DriverForm.currentMode(a, fields, v))
+        v["login_mode"] = "paste_cookie"
+        assertEquals("paste_cookie", DriverForm.currentMode(a, fields, v))
+        // 只有一种方式、没有 mode_field
+        assertEquals("auth_code", DriverForm.currentMode(AuthInfo(listOf("auth_code"), "", emptyList()), fields, v))
+    }
+
+    @Test
+    fun fromAuthFieldsAreNotFormInputs() {
+        // Cookie 是 from_auth：表单里不画，提交时也不要求（由登录流程写入）
+        val v = DriverForm.initialValues(fields)
+        val shown = DriverForm.visibleFields(fields, v).filter { !it.fromAuth }.map { it.key }
+        assertFalse("cookie" in shown)
+        val b = DriverForm.build(fields, v, edit = false)
+        assertFalse("cookie" in b.errors)
+        assertFalse("cookie" in b.config)
+    }
+
+    @Test
+    fun webviewModesHiddenWithoutWebView() {
+        val with = DriverForm.formFields(driver, webviewSupported = true).first { it.key == "login_mode" }.options.map { it.value }
+        assertTrue("web_login" in with)
+        val without = DriverForm.formFields(driver, webviewSupported = false).first { it.key == "login_mode" }.options.map { it.value }
+        assertFalse("web_login" in without)
+        assertTrue("web_qrcode" in without && "paste_cookie" in without)
+        // 编辑已保存为 web_login 的存储时保留这一项
+        val keep = DriverForm.formFields(driver, webviewSupported = false, keepMode = "web_login").first { it.key == "login_mode" }.options.map { it.value }
+        assertTrue("web_login" in keep)
+    }
+
+    @Test
+    fun accountAndLoginState() {
+        val d = driver.copy(accountField = "username")
+        assertEquals("alice", DriverForm.accountOf(d, obj("""{"username":" alice ","cookie":{"set":true}}""")))
+        assertEquals("", DriverForm.accountOf(d, obj("""{"cookie":{"set":true}}""")))
+        assertEquals("", DriverForm.accountOf(d.copy(accountField = "cookie"), obj("""{"cookie":{"set":true}}""")))
+        assertEquals("", DriverForm.accountOf(driver, obj("""{"username":"alice"}""")))
+        assertEquals("", DriverForm.accountOf(d, null))
+
+        assertEquals(DriverForm.LoginState.NOT_LOGGED_IN, DriverForm.loginState(editing = false, loggedInNow = false, modeChanged = false, storageNeedsLogin = false))
+        assertEquals(DriverForm.LoginState.LOGGED_IN, DriverForm.loginState(editing = false, loggedInNow = true, modeChanged = false, storageNeedsLogin = false))
+        assertEquals(DriverForm.LoginState.LOGGED_IN, DriverForm.loginState(editing = true, loggedInNow = false, modeChanged = false, storageNeedsLogin = false))
+        assertEquals(DriverForm.LoginState.NEEDS_RELOGIN, DriverForm.loginState(editing = true, loggedInNow = false, modeChanged = false, storageNeedsLogin = true))
+        assertEquals(DriverForm.LoginState.NOT_LOGGED_IN, DriverForm.loginState(editing = true, loggedInNow = false, modeChanged = true, storageNeedsLogin = false))
+        assertEquals(DriverForm.LoginState.LOGGED_IN, DriverForm.loginState(editing = true, loggedInNow = true, modeChanged = true, storageNeedsLogin = true))
+    }
+
+    @Test
+    fun parsesAccountFieldAndStepAccount() {
+        val d = DriverInfo.from(LenientJson.parseToJsonElement("""{"id":"x","fields":[],"account_field":"nickname"}"""))
+        assertEquals("nickname", d.accountField)
+        val step = AuthStep.from(LenientJson.parseToJsonElement("""{"kind":"done","account":"bob"}"""))
+        assertEquals("bob", step.account)
+    }
+
+    @Test
+    fun helpFallsBackToOtherLanguageAndIsTrimmed() {
+        val f = fields.first().copy(help = "", helpEn = " English only ")
+        assertEquals("English only", f.help(zh = true))
+        assertEquals("English only", f.help(zh = false))
+        val g = fields.first().copy(help = "中文", helpEn = "")
+        assertEquals("中文", g.help(zh = false))
+        assertEquals("", fields.first().copy(help = " ", helpEn = "").help(zh = true))
+    }
+
     private fun obj(s: String): JsonObject = LenientJson.parseToJsonElement(s).jsonObject
 }

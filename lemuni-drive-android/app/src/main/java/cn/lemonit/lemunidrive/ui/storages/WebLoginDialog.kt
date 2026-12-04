@@ -277,3 +277,12 @@ fun WebLoginDialog(spec: WebLogin.Spec, onResult: (JsonObject) -> Unit, onCancel
         }
     }
 }
+
+/**
+ * 本机能否内嵌官方登录页：系统里要有可用的 WebView 实现（个别精简系统或被停用时没有）。
+ * 不能时登录方式下拉里不出现 webview_modes 的方式（docs/drivers.md §3.1）。
+ */
+fun webViewAvailable(ctx: android.content.Context): Boolean = runCatching {
+    android.webkit.WebView.getCurrentWebViewPackage() != null &&
+        ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WEBVIEW)
+}.getOrDefault(false)

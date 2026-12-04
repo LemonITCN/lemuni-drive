@@ -1,7 +1,6 @@
 package cn.lemonit.lemunidrive.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Badge
@@ -36,8 +26,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -49,7 +37,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
@@ -74,33 +61,24 @@ import cn.lemonit.lemunidrive.core.Kernel
 import cn.lemonit.lemunidrive.core.KernelState
 import cn.lemonit.lemunidrive.transfer.TasksRepo
 import cn.lemonit.lemunidrive.transfer.TransferManager
-import cn.lemonit.lemunidrive.ui.about.AboutScreen
 import cn.lemonit.lemunidrive.ui.common.ErrorState
 import cn.lemonit.lemunidrive.ui.common.Toasts
 import cn.lemonit.lemunidrive.ui.files.FilesScreen
-import cn.lemonit.lemunidrive.ui.remotes.RemotesScreen
-import cn.lemonit.lemunidrive.ui.server.ServerScreen
-import cn.lemonit.lemunidrive.ui.settings.SettingsScreen
-import cn.lemonit.lemunidrive.ui.storages.StoragesScreen
-import cn.lemonit.lemunidrive.ui.tokens.TokensScreen
 import cn.lemonit.lemunidrive.ui.transfers.TransfersScreen
 import cn.lemonit.lemunidrive.ui.trash.TrashScreen
+import cn.lemonit.lemunidrive.ui.settings.SettingsHub
+import cn.lemonit.lemunidrive.ui.settings.SettingsPage
 
-/** 页面（与 Web 的导航一一对应，手机上省去挂载、定时任务与账号管理）。 */
+/**
+ * 主界面的页（docs/desktop.md §6.1 手机端：主界面是文件与传输，存储管理、远程服务器、对外服务、
+ * MCP 令牌等「管」的功能都收进设置）。
+ */
 enum class Dest(val label: Int, val icon: ImageVector) {
     FILES(R.string.nav_files, Icons.Outlined.Folder),
     TRANSFERS(R.string.nav_transfers, Icons.Outlined.SwapVert),
     TRASH(R.string.nav_trash, Icons.Outlined.DeleteOutline),
-    STORAGES(R.string.nav_storages, Icons.Outlined.Storage),
-    REMOTES(R.string.nav_remotes, Icons.Outlined.Dns),
-    TOKENS(R.string.nav_tokens, Icons.Outlined.Key),
-    SERVER(R.string.nav_server, Icons.Outlined.Public),
     SETTINGS(R.string.nav_settings, Icons.Outlined.Settings),
-    ABOUT(R.string.nav_about, Icons.Outlined.Info),
 }
-
-private val compactTabs = listOf(Dest.FILES, Dest.TRANSFERS, Dest.STORAGES)
-private val moreItems = listOf(Dest.TRASH, Dest.REMOTES, Dest.TOKENS, Dest.SERVER, Dest.SETTINGS, Dest.ABOUT)
 
 /**
  * 自适应外壳：手机（宽度紧凑或横屏高度紧凑）底部导航 +「更多」；折叠屏展开 / 平板竖屏为侧边导航栏；
@@ -130,10 +108,10 @@ fun LemuniApp(size: WindowSizeClass, openRequest: Dest?, onOpenHandled: () -> Un
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Shell(size: WindowSizeClass, snackbar: SnackbarHostState, openRequest: Dest?, onOpenHandled: () -> Unit) {
     var dest by rememberSaveable { mutableStateOf(Dest.FILES) }
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     LaunchedEffect(openRequest) {
         if (openRequest != null) {
             dest = openRequest; onOpenHandled()
@@ -152,17 +130,15 @@ private fun Shell(size: WindowSizeClass, snackbar: SnackbarHostState, openReques
     }
 
     @Composable
-    fun page(d: Dest, nav: (@Composable () -> Unit)?) {
+    fun page(d: Dest) {
         when (d) {
-            Dest.FILES -> FilesScreen(twoPane = width == WindowWidthSizeClass.Expanded, onOpenStorages = { dest = Dest.STORAGES }, navigationIcon = nav)
-            Dest.TRANSFERS -> TransfersScreen(nav)
-            Dest.TRASH -> TrashScreen(nav)
-            Dest.STORAGES -> StoragesScreen(nav)
-            Dest.REMOTES -> RemotesScreen(nav)
-            Dest.TOKENS -> TokensScreen(nav)
-            Dest.SERVER -> ServerScreen(nav)
-            Dest.SETTINGS -> SettingsScreen(nav)
-            Dest.ABOUT -> AboutScreen(nav)
+            Dest.FILES -> FilesScreen(
+                twoPane = width == WindowWidthSizeClass.Expanded,
+                onOpenStorages = { settingsPage = SettingsPage.STORAGES; dest = Dest.SETTINGS },
+            )
+            Dest.TRANSFERS -> TransfersScreen()
+            Dest.TRASH -> TrashScreen()
+            Dest.SETTINGS -> SettingsHub(twoPane = layout != Layout.BOTTOM, page = settingsPage) { settingsPage = it }
         }
     }
 
@@ -172,79 +148,76 @@ private fun Shell(size: WindowSizeClass, snackbar: SnackbarHostState, openReques
         else Icon(d.icon, null)
     }
 
+    // 子页面（设置里的各页）自己处理返回；这里只负责回到文件页
+    BackHandler(enabled = dest != Dest.FILES) { dest = Dest.FILES }
+
     Box(Modifier.fillMaxSize()) {
         when (layout) {
-            Layout.BOTTOM -> {
-                var inMore by rememberSaveable { mutableStateOf(false) }
-                val tab = if (dest in compactTabs) dest else null
-                BackHandler(enabled = dest != Dest.FILES || inMore) {
-                    when {
-                        inMore -> inMore = false
-                        dest in moreItems -> inMore = true
-                        else -> dest = Dest.FILES
-                    }
-                }
-                Scaffold(
-                    contentWindowInsets = WindowInsets(0),
-                    bottomBar = {
-                        NavigationBar {
-                            compactTabs.forEach { d ->
-                                NavigationBarItem(
-                                    selected = !inMore && tab == d, onClick = { inMore = false; dest = d },
-                                    icon = { badgeIcon(d) }, label = { Text(stringResource(d.label)) },
-                                )
-                            }
+            Layout.BOTTOM -> Scaffold(
+                contentWindowInsets = WindowInsets(0),
+                bottomBar = {
+                    NavigationBar {
+                        Dest.entries.forEach { d ->
                             NavigationBarItem(
-                                selected = inMore || dest in moreItems, onClick = { inMore = true },
-                                icon = { Icon(Icons.Outlined.MoreHoriz, null) }, label = { Text(stringResource(R.string.nav_more)) },
+                                selected = dest == d,
+                                onClick = {
+                                    // 在设置里再点一次「设置」回到设置列表
+                                    if (d == Dest.SETTINGS && dest == Dest.SETTINGS) settingsPage = null
+                                    dest = d
+                                },
+                                icon = { badgeIcon(d) }, label = { Text(stringResource(d.label)) },
                             )
                         }
-                    },
-                ) { pad ->
-                    Box(Modifier.padding(pad).fillMaxSize()) {
-                        if (inMore) MoreScreen { d -> inMore = false; dest = d }
-                        else if (dest in moreItems) page(dest) {
-                            IconButton(onClick = { inMore = true }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.common_back)) }
-                        }
-                        else page(dest, null)
                     }
+                },
+            ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { page(dest) } }
+            Layout.RAIL -> Row(Modifier.fillMaxSize()) {
+                NavigationRail(Modifier.fillMaxHeight()) {
+                    Spacer(Modifier.height(8.dp))
+                    Dest.entries.filter { it != Dest.SETTINGS }.forEach { d ->
+                        NavigationRailItem(
+                            selected = dest == d, onClick = { dest = d },
+                            icon = { badgeIcon(d) }, label = { Text(stringResource(d.label), maxLines = 1) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    NavigationRailItem(
+                        selected = dest == Dest.SETTINGS, onClick = { dest = Dest.SETTINGS },
+                        icon = { Icon(Dest.SETTINGS.icon, null) }, label = { Text(stringResource(Dest.SETTINGS.label), maxLines = 1) },
+                    )
+                    Spacer(Modifier.height(12.dp))
                 }
+                VerticalDivider()
+                Box(Modifier.weight(1f)) { page(dest) }
             }
-            Layout.RAIL -> {
-                BackHandler(enabled = dest != Dest.FILES) { dest = Dest.FILES }
-                Row(Modifier.fillMaxSize()) {
-                    NavigationRail(Modifier.fillMaxHeight()) {
-                        Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(8.dp))
-                            Dest.entries.forEach { d ->
-                                NavigationRailItem(
-                                    selected = dest == d, onClick = { dest = d },
-                                    icon = { badgeIcon(d) }, label = { Text(stringResource(d.label), maxLines = 1) },
+            Layout.DRAWER -> Row(Modifier.fillMaxSize()) {
+                PermanentDrawerSheet(Modifier.width(248.dp)) {
+                    Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp)) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.Unspecified)
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 10.dp))
+                        }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            listOf(Dest.FILES, Dest.TRANSFERS, Dest.TRASH).forEach { d ->
+                                NavigationDrawerItem(
+                                    label = { Text(stringResource(d.label)) },
+                                    icon = { Icon(d.icon, null) },
+                                    badge = { if (d == Dest.TRANSFERS && active > 0) Text(active.toString()) },
+                                    selected = d == dest, onClick = { dest = d },
                                 )
                             }
                         }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        NavigationDrawerItem(
+                            label = { Text(stringResource(Dest.SETTINGS.label)) },
+                            icon = { Icon(Dest.SETTINGS.icon, null) },
+                            selected = dest == Dest.SETTINGS, onClick = { dest = Dest.SETTINGS },
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
                     }
-                    VerticalDivider()
-                    Box(Modifier.weight(1f)) { page(dest, null) }
                 }
-            }
-            Layout.DRAWER -> {
-                BackHandler(enabled = dest != Dest.FILES) { dest = Dest.FILES }
-                Row(Modifier.fillMaxSize()) {
-                    PermanentDrawerSheet(Modifier.width(248.dp)) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                            Row(Modifier.padding(horizontal = 8.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.Unspecified)
-                                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 10.dp))
-                            }
-                            DrawerGroup(stringResource(R.string.side_files), listOf(Dest.FILES, Dest.TRANSFERS, Dest.TRASH), dest, active) { dest = it }
-                            DrawerGroup(stringResource(R.string.side_storage), listOf(Dest.STORAGES, Dest.REMOTES), dest, active) { dest = it }
-                            DrawerGroup(stringResource(R.string.side_admin), listOf(Dest.TOKENS, Dest.SERVER, Dest.SETTINGS, Dest.ABOUT), dest, active) { dest = it }
-                        }
-                    }
-                    VerticalDivider()
-                    Box(Modifier.weight(1f)) { page(dest, null) }
-                }
+                VerticalDivider()
+                Box(Modifier.weight(1f)) { page(dest) }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (layout == Layout.BOTTOM) 88.dp else 16.dp))
@@ -252,33 +225,3 @@ private fun Shell(size: WindowSizeClass, snackbar: SnackbarHostState, openReques
 }
 
 private enum class Layout { BOTTOM, RAIL, DRAWER }
-
-@Composable
-private fun DrawerGroup(title: String, items: List<Dest>, current: Dest, active: Int, onPick: (Dest) -> Unit) {
-    Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
-    items.forEach { d ->
-        NavigationDrawerItem(
-            label = { Text(stringResource(d.label)) },
-            icon = { Icon(d.icon, null) },
-            badge = { if (d == Dest.TRANSFERS && active > 0) Text(active.toString()) },
-            selected = d == current, onClick = { onPick(d) },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MoreScreen(onPick: (Dest) -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_more)) }) }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            items(moreItems) { d ->
-                ListItem(
-                    modifier = Modifier.clickable { onPick(d) },
-                    leadingContent = { Icon(d.icon, null, tint = MaterialTheme.colorScheme.primary) },
-                    headlineContent = { Text(stringResource(d.label)) },
-                )
-                if (d == Dest.REMOTES || d == Dest.SERVER) HorizontalDivider()
-            }
-        }
-    }
-}

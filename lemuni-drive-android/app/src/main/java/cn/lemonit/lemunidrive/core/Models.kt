@@ -67,7 +67,8 @@ data class Field(
     val endpoint: Boolean,
 ) {
     fun label(zh: Boolean) = if (zh) label else labelEn.ifEmpty { label }
-    fun help(zh: Boolean) = if (zh) help else helpEn.ifEmpty { help }
+    /** 「i」里的说明：英文界面用 help_en，缺哪种语言就用另一种；都没有时为空串（界面不显示「i」）。 */
+    fun help(zh: Boolean) = (if (zh) help.ifBlank { helpEn } else helpEn.ifBlank { help }).trim()
 
     companion object {
         fun from(j: JsonElement?) = Field(
@@ -91,6 +92,8 @@ data class DriverInfo(
     val auth: AuthInfo?,
     val adminOnly: Boolean,
     val hidden: Boolean,
+    /** 存放账号显示名的配置键（from_auth 的非密钥字段）；空表示驱动给不出账号名，界面只显示「已登录」。 */
+    val accountField: String = "",
 ) {
     fun name(zh: Boolean) = if (zh) name else nameEn.ifEmpty { name }
 
@@ -99,7 +102,7 @@ data class DriverInfo(
             id = j["id"].str, name = j["name"].str, nameEn = j["name_en"].str, group = j["group"].str,
             fields = j["fields"].arr.map(Field::from),
             auth = (j["auth"] as? JsonObject)?.let { AuthInfo(it["modes"].strings, it["mode_field"].str, it["webview_modes"].strings) },
-            adminOnly = j["admin_only"].bool, hidden = j["hidden"].bool,
+            adminOnly = j["admin_only"].bool, hidden = j["hidden"].bool, accountField = j["account_field"].str,
         )
     }
 }
@@ -140,6 +143,8 @@ data class AuthStep(
     val expiresAt: Instant?,
     val pollAfter: Long,
     val raw: JsonElement?,
+    /** 登录成功（kind=done）时的账号显示名，引擎按 DriverInfo.account_field 回填；可能为空。 */
+    val account: String = "",
 ) {
     companion object {
         fun from(j: JsonElement?): AuthStep {
@@ -148,6 +153,7 @@ data class AuthStep(
                 kind = s["kind"].str, qrContent = s["qr_content"].str, qrImage = s["qr_image"].str, url = s["url"].str,
                 userCode = s["user_code"].str, fields = s["fields"].arr.map(Field::from), message = s["message"].str,
                 status = s["status"].str, expiresAt = parseTime(s["expires_at"].strOrNull), pollAfter = s["poll_after"].long, raw = s,
+                account = s["account"].str,
             )
         }
     }

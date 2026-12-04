@@ -145,7 +145,8 @@ fun StoragesScreen(navigationIcon: (@Composable () -> Unit)? = null) {
                             headlineContent = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(d?.name(zh) ?: s.driver, style = MaterialTheme.typography.bodySmall)
+                                    val acc = d?.let { DriverForm.accountOf(it, s.config) }.orEmpty()
+                                    Text((d?.name(zh) ?: s.driver) + if (acc.isNotEmpty()) " · $acc" else "", style = MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         when {
                                             s.disabled -> Chip(stringResource(R.string.storages_disabled), MaterialTheme.colorScheme.outline)
@@ -187,7 +188,10 @@ fun StoragesScreen(navigationIcon: (@Composable () -> Unit)? = null) {
 
     if (picking) DriverPicker(drivers, onDismiss = { picking = false }) { d -> picking = false; editor = EditorTarget(d, null) }
     editor?.let { t ->
-        StorageEditor(t, existingNames = list.orEmpty().map { it.name.lowercase() }.toSet(), onDismiss = { editor = null }) {
+        StorageEditor(
+            t, existingNames = list.orEmpty().filter { it.id != t.storage?.id }.map { it.name.lowercase() }.toSet(),
+            onDismiss = { editor = null }, onChanged = { key++ },
+        ) {
             editor = null
             key++
         }
@@ -199,7 +203,7 @@ fun StoragesScreen(navigationIcon: (@Composable () -> Unit)? = null) {
         ) { scope.act { io { removeStorage(s.id) }; key++ } }
     }
     relogin?.let { s ->
-        LoginDialog(s.id, null, null, stringResource(R.string.storages_relogin) + " · " + s.name, onDismiss = { relogin = null }) {
+        LoginDialog(s.id, null, null, stringResource(R.string.storages_relogin) + " · " + s.name, onDismiss = { relogin = null }) { _, _ ->
             relogin = null
             Toasts.show(ctx.getString(R.string.login_ok))
             key++
@@ -262,13 +266,14 @@ private fun DriverPicker(drivers: List<DriverInfo>, onDismiss: () -> Unit, onPic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss: () -> Unit, onSaved: () -> Unit) {
+private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss: () -> Unit, onChanged: () -> Unit, onSaved: () -> Unit) {
     val ctx = LocalContext.current
     val zh = isZh()
     val scope = rememberCoroutineScope()
     val d = t.driver
     val s = t.storage
     val editing = s != null
+    val auth = d.auth
     var name by remember {
         mutableStateOf(s?.name ?: run {
             var n = d.id
@@ -279,20 +284,29 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
     }
     var readOnly by remember { mutableStateOf(s?.readOnly ?: false) }
     var hiddenAi by remember { mutableStateOf(s?.hiddenFromAi ?: false) }
-    val values = remember { mutableStateMapOf<String, Any?>().apply { putAll(DriverForm.initialValues(d.fields, s?.config)) } }
+    // 本端没有 WebView 时不提供「官方登录页」这种方式（编辑时保留已保存的那一种）
+    val savedMode = remember { if (s != null && auth != null) DriverForm.currentMode(auth, d.fields, DriverForm.initialValues(d.fields, s.config)) else "" }
+    val fields = remember { DriverForm.formFields(d, webViewAvailable(ctx), savedMode.ifEmpty { null }) }
+    val values = remember { mutableStateMapOf<String, Any?>().apply { putAll(DriverForm.initialValues(fields, s?.config)) } }
     var errors by remember { mutableStateOf<Map<String, DriverForm.FieldError>>(emptyMap()) }
     var nameErr by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // 新建：添加前登录完成的会话；编辑：本次已重新登录
     var authSession by remember { mutableStateOf("") }
+    var loggedInNow by remember { mutableStateOf(false) }
+    var account by remember { mutableStateOf(s?.let { DriverForm.accountOf(d, it.config) }.orEmpty()) }
     var login by remember { mutableStateOf(false) }
-    val needAuth = DriverForm.needsInteractiveAuth(d.auth, d.fields, values)
+    var loginBusy by remember { mutableStateOf(false) }
+    val needAuth = DriverForm.needsInteractiveAuth(auth, fields, values)
+    val mode = DriverForm.currentMode(auth, fields, values)
+    val modeChanged = editing && auth != null && mode != savedMode
     BackHandler(onBack = onDismiss)
 
     fun save() {
         err = null
         nameErr = if (DriverForm.validStorageName(name.trim())) null else ctx.getString(R.string.storages_name_rule)
-        val built = DriverForm.build(d.fields, values, edit = editing, original = s?.config, authorized = authSession.isNotEmpty())
+        val built = DriverForm.build(fields, values, edit = editing, original = s?.config, authorized = authSession.isNotEmpty() || loggedInNow)
         errors = built.errors
         if (nameErr != null || built.errors.isNotEmpty()) return
         if (!editing && needAuth && authSession.isEmpty()) {
@@ -320,6 +334,26 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
         }
     }
 
+    fun startLogin() {
+        err = null
+        if (s == null || !modeChanged) {
+            login = true; return
+        }
+        // 编辑时换了登录方式：重新登录按已保存的配置进行，先只保存登录方式
+        loginBusy = true
+        scope.act(onError = { e -> err = errorText(e); loginBusy = false }) {
+            io { updateStorage(s.id, jsonOf("config" to toJson(mapOf(auth!!.modeField to mode)))) }
+            loginBusy = false
+            login = true
+        }
+    }
+
+    val loginBar = if (needAuth) LoginBar(
+        label = loginLabel(DriverForm.loginAction(auth, mode)),
+        state = DriverForm.loginState(editing, loggedInNow || authSession.isNotEmpty(), modeChanged, s?.needsLogin == true),
+        account = account, busy = loginBusy, onClick = { startLogin() },
+    ) else null
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column {
@@ -332,30 +366,22 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
                 FormColumn(Modifier.weight(1f)) {
                     OutlinedTextField(
                         name, { name = it }, label = { Text(stringResource(R.string.storages_name)) }, singleLine = true,
-                        isError = nameErr != null, supportingText = { Text(nameErr ?: stringResource(R.string.storages_name_hint)) },
+                        isError = nameErr != null, supportingText = nameErr?.let { { Text(it) } },
+                        trailingIcon = { InfoTip(stringResource(R.string.storages_name_hint), stringResource(R.string.storages_name)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    DriverFormView(d.fields, values, errors, { k, v ->
-                        values[k] = v
-                        // 换了登录方式，之前的登录结果作废
-                        if (k == d.auth?.modeField) authSession = ""
-                    }, original = s?.config)
-                    if (needAuth || (editing && d.auth != null)) {
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    when {
-                                        authSession.isNotEmpty() -> stringResource(R.string.storages_logged_in)
-                                        editing -> stringResource(R.string.storages_relogin_hint)
-                                        else -> stringResource(R.string.storages_login_hint)
-                                    },
-                                    color = if (authSession.isNotEmpty()) StatusColors.success else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedButton(onClick = { login = true }) { Text(stringResource(R.string.storages_login)) }
+                    DriverFormView(
+                        fields, values, errors,
+                        { k, v ->
+                            values[k] = v
+                            // 换了登录方式，之前的登录结果作废
+                            if (k == auth?.modeField) {
+                                authSession = ""; loggedInNow = false
+                                if (s == null) account = ""
                             }
-                        }
-                    }
+                        },
+                        original = s?.config, loginKey = auth?.modeField.orEmpty(), login = loginBar,
+                    )
                     SwitchRow(stringResource(R.string.storages_read_only), readOnly) { readOnly = it }
                     SwitchRow(stringResource(R.string.storages_hidden_ai), hiddenAi, info = stringResource(R.string.storages_hidden_ai_info)) { hiddenAi = it }
                     err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -366,18 +392,33 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
     }
     if (login) {
         LoginDialog(
-            storageId = s?.id, driver = d.id, config = if (s == null) DriverForm.authPrefill(d.fields, values) else null,
-            title = stringResource(R.string.storages_login) + " · " + d.name(zh),
+            storageId = s?.id, driver = d.id, config = if (s == null) DriverForm.authPrefill(fields, values) else null,
+            title = loginLabel(DriverForm.loginAction(auth, mode)) + " · " + d.name(zh),
             onDismiss = { login = false },
-        ) { sid ->
+        ) { sid, acc ->
             login = false
+            if (acc.isNotEmpty()) account = acc
             if (s == null) authSession = sid else {
+                loggedInNow = true
                 Toasts.show(ctx.getString(R.string.login_ok))
-                onSaved()
+                onChanged()
             }
         }
     }
 }
+
+/** 登录按钮文字（随登录方式变化）。 */
+@Composable
+fun loginLabel(a: DriverForm.LoginAction): String = stringResource(
+    when (a) {
+        DriverForm.LoginAction.QRCODE -> R.string.login_btn_qrcode
+        DriverForm.LoginAction.WEBVIEW -> R.string.login_btn_webview
+        DriverForm.LoginAction.COOKIE -> R.string.login_btn_cookie
+        DriverForm.LoginAction.TOKEN -> R.string.login_btn_token
+        DriverForm.LoginAction.DEVICE -> R.string.login_btn_device
+        DriverForm.LoginAction.AUTHORIZE -> R.string.login_btn_authorize
+    },
+)
 
 @Composable
 fun SwitchRow(label: String, checked: Boolean, info: String? = null, onChange: (Boolean) -> Unit) {
