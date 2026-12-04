@@ -8,7 +8,10 @@ import type { Field } from '@/api/types'
 import { fieldHelp, fieldLabel, isSecretSet, visibleFields, type FieldError, type FormValues } from '@/lib/driverForm'
 import { isZh } from '@/i18n'
 
-const props = withDefaults(defineProps<{ fields: Field[]; original?: Record<string, unknown>; errors?: Record<string, FieldError>; hideFromAuth?: boolean; idPrefix?: string }>(), {
+// authKey：登录方式字段的 Key（DriverInfo.auth.mode_field）。该字段整行显示，下拉右边同一行放插槽 auth（登录按钮与状态）。
+// from_auth 字段（Cookie、令牌、账号名等）由登录流程写入，存储表单里一律不画（hideFromAuth 默认开）；
+// 登录步骤（input）里的粘贴框才需要显示，由登录对话框传 hideFromAuth=false。
+const props = withDefaults(defineProps<{ fields: Field[]; original?: Record<string, unknown>; errors?: Record<string, FieldError>; hideFromAuth?: boolean; idPrefix?: string; authKey?: string }>(), {
   hideFromAuth: true,
   idPrefix: 'f',
 })
@@ -39,7 +42,7 @@ function opts(f: Field) {
       <component :is="group === basic ? 'div' : 'details'" v-if="group.length" :class="group === basic ? 'ld-form' : 'adv'">
         <summary v-if="group !== basic">{{ $t('storages.advanced') }}</summary>
         <div :class="group === basic ? 'contents' : 'ld-form inner'">
-          <div v-for="f in group" :key="f.key" class="ld-field" :class="{ full: f.type === 'textarea' || f.type === 'bool' }" :data-field="f.key">
+          <div v-for="f in group" :key="f.key" class="ld-field" :class="{ full: f.type === 'textarea' || f.type === 'bool' || (authKey && f.key === authKey) }" :data-field="f.key">
             <template v-if="f.type === 'bool'">
               <div class="sw">
                 <label class="ld-label" :for="`${idPrefix}-${f.key}`">{{ fieldLabel(f, zh) }}<InfoTip v-if="fieldHelp(f, zh)" :text="fieldHelp(f, zh)" /></label>
@@ -52,7 +55,11 @@ function opts(f: Field) {
                 <InfoTip v-if="fieldHelp(f, zh)" :text="fieldHelp(f, zh)" />
                 <span v-if="secretSet(f)" class="ld-badge success">{{ $t('storages.secretSet') }}</span>
               </label>
-              <Select v-if="f.type === 'select'" :id="`${idPrefix}-${f.key}`" :model-value="String(values[f.key] ?? '')" :options="opts(f)" @update:model-value="(v) => set(f.key, v)" />
+              <div v-if="authKey && f.key === authKey" class="authrow">
+                <Select v-if="f.type === 'select'" :id="`${idPrefix}-${f.key}`" class="authsel" :model-value="String(values[f.key] ?? '')" :options="opts(f)" @update:model-value="(v) => set(f.key, v)" />
+                <slot name="auth" />
+              </div>
+              <Select v-else-if="f.type === 'select'" :id="`${idPrefix}-${f.key}`" :model-value="String(values[f.key] ?? '')" :options="opts(f)" @update:model-value="(v) => set(f.key, v)" />
               <textarea v-else-if="f.type === 'textarea'" :id="`${idPrefix}-${f.key}`" class="ld-textarea ld-mono" :class="{ invalid: errors?.[f.key] }" rows="4" spellcheck="false"
                 :placeholder="placeholder(f, $t('storages.secretKeep'))" :value="String(values[f.key] ?? '')" :autocomplete="f.secret ? 'off' : undefined"
                 @input="set(f.key, ($event.target as HTMLTextAreaElement).value)" />
@@ -80,4 +87,6 @@ function opts(f: Field) {
 .adv summary { cursor: pointer; color: var(--text-2); font-size: 13px; user-select: none; }
 .adv .inner { margin-top: 12px; }
 .ld-badge { margin-left: 6px; }
+.authrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.authsel { flex: 1 1 240px; min-width: 0; max-width: 360px; }
 </style>

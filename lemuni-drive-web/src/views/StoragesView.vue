@@ -20,7 +20,9 @@ import { useSession } from '@/stores/session'
 import { useToast } from '@/stores/toast'
 import { useEvents } from '@/stores/events'
 import { filesRoute } from '@/router'
-import { authPrefill, buildConfig, endpointChanged, initialValues, isWebViewMode, needsInteractiveAuth, validStorageName, webFields, type FieldError, type FormValues } from '@/lib/driverForm'
+import StorageAuthControl from '@/components/StorageAuthControl.vue'
+import type { AuthStep } from '@/api/types'
+import { authPrefill, authState, buildConfig, currentMode, endpointChanged, initialValues, isWebViewMode, loginAction, needsInteractiveAuth, savedAccount, validStorageName, webFields, type FieldError, type FormValues } from '@/lib/driverForm'
 import { confirmDialog } from '@/lib/confirm'
 import { withReauth } from '@/lib/reauth'
 import { formatTime } from '@/lib/format'
@@ -72,17 +74,22 @@ const ed = reactive({
   err: '',
   busy: false,
   authSession: '',
+  // 本次在表单里完成登录后得到的账号显示名（AuthStep.account）；relogged 表示编辑时刚重新登录过
+  account: '',
+  relogged: false,
 })
 const loginOpen = ref(false)
 const loginFor = ref<{ id: number | null; driver?: string; config?: Record<string, unknown>; webviewSaved?: string; storage?: StorageInfo }>({ id: null })
 
 function openAdd() {
-  Object.assign(ed, { open: true, step: 'driver', editing: null, driver: null, name: '', readOnly: false, hiddenAI: false, disabled: false, values: {}, errors: {}, nameErr: '', err: '', authSession: '' })
+  Object.assign(ed, { open: true, step: 'driver', editing: null, driver: null, name: '', readOnly: false, hiddenAI: false, disabled: false, values: {}, errors: {}, nameErr: '', err: '', authSession: '', account: '', relogged: false })
   driverQuery.value = ''
 }
 function chooseDriver(d: DriverInfo) {
   ed.driver = d
   ed.values = initialValues(webFields(d))
+  ed.authSession = ''
+  ed.account = ''
   ed.step = 'form'
   if (!ed.name) {
     const base = d.id
@@ -97,7 +104,7 @@ function openEdit(s: StorageInfo) {
   if (!d) return toast.error(t('storages.unknownDriver', { id: s.driver }))
   Object.assign(ed, {
     open: true, step: 'form', editing: s, driver: d, name: s.name, readOnly: s.read_only, hiddenAI: s.hidden_from_ai, disabled: s.disabled,
-    values: initialValues(webFields(d, modeOf(d, s.config)), s.config), errors: {}, nameErr: '', err: '', authSession: '',
+    values: initialValues(webFields(d, modeOf(d, s.config)), s.config), errors: {}, nameErr: '', err: '', authSession: '', account: '', relogged: false,
   })
 }
 
@@ -110,6 +117,31 @@ const formFields = computed(() => (ed.driver ? webFields(ed.driver, ed.editing ?
 const needAuth = computed(() => !!ed.driver && needsInteractiveAuth(ed.driver.auth, formFields.value, ed.values))
 const webviewOnly = computed(() => !!ed.driver?.auth?.mode_field && isWebViewMode(ed.driver.auth, ed.values[ed.driver.auth.mode_field]))
 const reenter = computed(() => !!ed.editing && !!ed.driver && endpointChanged(formFields.value, ed.values, ed.editing.config))
+
+// 登录按钮与状态（docs/desktop.md §6.1.1）：有 mode_field 时放在登录方式下拉右边，只有一种方式时单独一行。
+const authKey = computed(() => (ed.driver?.auth?.modes?.length ? ed.driver.auth.mode_field || '' : ''))
+const mode = computed(() => (ed.driver ? currentMode(ed.driver.auth, formFields.value, ed.values) : ''))
+const action = computed(() => loginAction(ed.driver?.auth, mode.value))
+const modeChanged = computed(() => {
+  if (!ed.editing || !ed.driver?.auth?.mode_field) return false
+  const saved = modeOf(ed.driver, ed.editing.config)
+  return saved !== undefined && saved !== null && String(saved) !== mode.value
+})
+const auth = computed(() => authState({
+  mode: ed.editing ? 'edit' : 'create',
+  authorized: ed.editing ? ed.relogged : !!ed.authSession,
+  account: ed.account,
+  storageStatus: ed.editing?.status,
+  savedAccount: ed.editing ? savedAccount(ed.driver, ed.editing.config) : '',
+  modeChanged: modeChanged.value,
+}))
+// 添加时换了登录方式：之前那次登录作废
+watch(mode, (now, before) => {
+  if (!ed.editing && before && now !== before) {
+    ed.authSession = ''
+    ed.account = ''
+  }
+})
 
 // 已保存的登录方式需要内嵌浏览器（如 web_login）：Web 界面不能重新登录，给专门提示（重新登录总是用已保存的配置）。
 function savedWebview(s: StorageInfo): string {
@@ -126,11 +158,19 @@ function onSwitchMode() {
   const s = loginFor.value.storage
   if (s && !ed.open) openEdit(s)
 }
-function onLoginDone(sessionId: string) {
-  if (ed.editing) {
-    toast.success(t('storages.loginOk'))
+function onLoginDone(sessionId: string, step?: AuthStep) {
+  const account = (step?.account || '').trim()
+  if (ed.open && ed.editing && loginFor.value.id === ed.editing.id) {
+    ed.relogged = true
+    ed.account = account
+  }
+  if (loginFor.value.id) {
+    toast.success(account ? t('storages.authOkAs', { account }) : t('storages.loginOk'))
     void refresh()
-  } else ed.authSession = sessionId
+  } else {
+    ed.authSession = sessionId
+    ed.account = account
+  }
 }
 
 async function save() {
@@ -305,18 +345,17 @@ watch(() => route.query, () => st.items.length && handleQuery())
           <template #label><InfoTip :text="$t('storages.nameInfo')" /></template>
         </TextField>
         <div v-if="reenter" class="notice warning"><Icon name="warning" :size="15" />{{ $t('storages.reenterSecrets') }}</div>
-        <DriverForm v-model="ed.values" :fields="formFields" :original="ed.editing?.config" :errors="ed.errors" />
-        <div v-if="webviewOnly" class="notice warning"><Icon name="warning" :size="15" />{{ $t('storages.webviewOnly') }}</div>
-        <div v-else-if="needAuth" class="authbox">
-          <Icon name="qrcode" :size="18" />
-          <div class="authtxt">
-            <div class="b">{{ $t('storages.interactiveLogin') }}</div>
-            <div class="ld-faint small">{{ ed.authSession ? $t('storages.loginReady') : ed.editing ? $t('storages.reloginHint') : $t('storages.loginHint') }}</div>
-          </div>
-          <Btn size="sm" :variant="ed.authSession ? 'secondary' : 'primary'" :icon="ed.authSession ? 'check' : 'qrcode'" @click="startLogin">
-            {{ ed.authSession ? $t('storages.loginAgain') : ed.editing ? $t('storages.relogin') : $t('storages.login') }}
-          </Btn>
+        <DriverForm v-model="ed.values" :fields="formFields" :original="ed.editing?.config" :errors="ed.errors" :auth-key="authKey">
+          <template #auth>
+            <StorageAuthControl v-if="needAuth" :action="action" :state="auth.state" :account="auth.account" :hide-button="webviewOnly" @login="startLogin" />
+          </template>
+        </DriverForm>
+        <!-- 只有一种登录方式（没有登录方式下拉）：登录按钮单独一行 -->
+        <div v-if="needAuth && !authKey" class="ld-field authline" data-field="__login">
+          <span class="ld-label">{{ $t('storages.login') }}</span>
+          <StorageAuthControl :action="action" :state="auth.state" :account="auth.account" :hide-button="webviewOnly" @login="startLogin" />
         </div>
+        <div v-if="webviewOnly" class="notice warning"><Icon name="warning" :size="15" />{{ $t('storages.webviewOnly') }}</div>
         <div class="flags">
           <label class="flag"><span>{{ $t('storages.readOnly') }}<InfoTip :text="$t('storages.readOnlyInfo')" /></span><Switch v-model="ed.readOnly" /></label>
           <label class="flag"><span>{{ $t('storages.hiddenAI') }}<InfoTip :text="$t('storages.hiddenAIInfo')" /></span><Switch v-model="ed.hiddenAI" /></label>
@@ -360,10 +399,7 @@ td .ld-badge + .ld-badge { margin-left: 4px; }
 .drow { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .notice { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: var(--radius-m); font-size: 13px; }
 .notice.warning { background: rgba(194, 124, 14, .12); color: var(--warning); }
-.authbox { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--bg-soft); }
-.authtxt { flex: 1; min-width: 0; }
-.b { font-weight: 500; }
-.small { font-size: 12.5px; }
+.authline { display: flex; flex-direction: column; }
 .flags { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; }
 .flag { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px; }
 .flag span { display: inline-flex; align-items: center; gap: 4px; }

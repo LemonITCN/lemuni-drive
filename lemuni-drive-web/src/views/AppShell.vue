@@ -13,6 +13,7 @@ import { useStorages } from '@/stores/storages'
 import { useUI } from '@/stores/ui'
 import { setLocale, t } from '@/i18n'
 import { setTheme, themePref } from '@/lib/theme'
+import { MAIN_NAV, SETTINGS_ROUTES } from '@/lib/settingsNav'
 
 const session = useSession()
 const events = useEvents()
@@ -24,32 +25,18 @@ const router = useRouter()
 const authExpired = ref<string[]>([])
 const updateAvailable = ref('')
 
-interface NavItem { name: string; icon: string; label: string; badge?: number; show?: boolean }
+interface NavItem { name: string; icon: string; label: string; badge?: number }
 
-const nav = computed<NavItem[][]>(() => [
-  [
-    { name: 'files', icon: 'folder', label: t('nav.files') },
-    { name: 'transfers', icon: 'transfer', label: t('nav.transfers'), badge: transfers.activeCount },
-    { name: 'trash', icon: 'trash', label: t('nav.trash') },
-    { name: 'jobs', icon: 'calendar', label: t('nav.jobs') },
-  ],
-  [
-    { name: 'storages', icon: 'drive', label: t('nav.storages') },
-    { name: 'mounts', icon: 'hard-drive', label: t('nav.mounts'), show: session.isAdmin },
-    { name: 'remotes', icon: 'server', label: t('nav.remotes'), show: (session.localOwner || session.isAdmin) && !ui.managing },
-  ].filter((x) => x.show !== false),
-  [
-    { name: 'users', icon: 'users', label: t('nav.users'), show: session.isAdmin },
-    { name: 'audit', icon: 'shield', label: t('nav.audit'), show: session.isAdmin },
-    { name: 'settings', icon: 'settings', label: t('nav.settings'), show: session.isAdmin },
-  ].filter((x) => x.show !== false),
-])
+// 主导航只有文件、传输、回收站、定时任务（docs/desktop.md §6.1）；其余管理功能在「设置」页里分组，入口在侧栏底部。
+const nav = computed<NavItem[]>(() => MAIN_NAV.map((x) => ({ ...x, label: t(x.label), badge: x.name === 'transfers' ? transfers.activeCount : undefined })))
+const inSettings = computed(() => (SETTINGS_ROUTES as readonly string[]).includes(String(route.name || '')))
 
 const displayName = computed(() => session.user?.display_name || session.user?.username || (session.localOwner ? t('shell.localOwner') : ''))
 
 const userMenu = computed<MenuItem[]>(() => [
   { heading: displayName.value },
-  { label: t('nav.me'), icon: 'user', run: () => go('me') },
+  ...(session.user ? [{ label: t('nav.me'), icon: 'user', run: () => go('me') }] : []),
+  { label: t('nav.settings'), icon: 'settings', run: () => go('settings') },
   { label: t('nav.about'), icon: 'info', run: () => go('about') },
   { separator: true },
   { heading: t('shell.appearance') },
@@ -69,7 +56,6 @@ function go(name: string) {
 }
 
 function isActive(name: string) {
-  if (name === 'users') return route.name === 'users'
   return route.name === name
 }
 
@@ -122,17 +108,19 @@ watch(() => route.fullPath, () => (ui.drawer = false))
         <span class="name">LemuniDrive</span>
       </div>
       <nav class="nav">
-        <template v-for="(group, gi) in nav" :key="gi">
-          <div v-if="group.length" class="group">
-            <button v-for="it in group" :key="it.name" type="button" class="item" :class="{ active: isActive(it.name) }" :title="it.label" @click="go(it.name)">
-              <Icon :name="it.icon" :size="18" />
-              <span class="label">{{ it.label }}</span>
-              <span v-if="it.badge" class="badge">{{ it.badge }}</span>
-            </button>
-          </div>
-        </template>
+        <div class="group">
+          <button v-for="it in nav" :key="it.name" type="button" class="item" :class="{ active: isActive(it.name) }" :title="it.label" :data-nav="it.name" @click="go(it.name)">
+            <Icon :name="it.icon" :size="18" />
+            <span class="label">{{ it.label }}</span>
+            <span v-if="it.badge" class="badge">{{ it.badge }}</span>
+          </button>
+        </div>
       </nav>
       <div class="foot">
+        <button type="button" class="item" :class="{ active: inSettings }" :title="$t('nav.settings')" data-nav="settings" @click="go('settings')">
+          <Icon name="settings" :size="18" />
+          <span class="label">{{ $t('nav.settings') }}</span>
+        </button>
         <Menu :items="userMenu" side="top" :width="220">
           <button type="button" class="me" :title="displayName">
             <span class="avatar">{{ (displayName || '?').slice(0, 1).toUpperCase() }}</span>
@@ -194,7 +182,7 @@ watch(() => route.fullPath, () => (ui.drawer = false))
 .item.active { background: var(--bg-active); color: var(--text); font-weight: 500; }
 .item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
-.foot { padding: 8px; border-top: 1px solid var(--border); flex: none; }
+.foot { padding: 8px; border-top: 1px solid var(--border); flex: none; display: flex; flex-direction: column; gap: 2px; }
 .me { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-m); background: transparent; text-align: left; }
 .me:hover { background: var(--bg-hover); }
 .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; flex: none; }

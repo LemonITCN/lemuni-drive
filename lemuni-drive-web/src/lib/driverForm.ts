@@ -174,6 +174,64 @@ export function validStorageName(name: string): boolean {
 export function fieldLabel(f: { label: string; label_en: string }, zh: boolean) {
   return zh ? f.label : f.label_en || f.label
 }
+/** 字段「i」里的说明：中文界面用 help，英文界面用 help_en（没有英文时退回中文）；去掉首尾空白，空串表示不显示「i」。 */
 export function fieldHelp(f: Field, zh: boolean) {
-  return zh ? f.help || '' : f.help_en || f.help || ''
+  return ((zh ? f.help : f.help_en || f.help) || '').trim()
+}
+
+/** 当前选中的登录方式（mode_field 的值；没有 mode_field 时取唯一的方式）。 */
+export function currentMode(auth: DriverInfo['auth'], fields: Field[], values: FormValues): string {
+  if (!auth?.modes?.length) return ''
+  if (!auth.mode_field) return auth.modes[0]
+  const f = fields.find((x) => x.key === auth.mode_field)
+  const v = values[auth.mode_field] ?? (f ? defaultOf(f) : undefined)
+  return String(v ?? '')
+}
+
+/**
+ * 登录按钮的动作，决定按钮文字（docs/desktop.md §6.1.1）：
+ * qr 扫码登录、web 打开官方登录页、cookie 粘贴 Cookie、token 粘贴令牌、device 设备码授权、auth 授权。
+ * 按各驱动方式取值的命名约定判断（web_qrcode / open_qrcode、paste_cookie、paste_token、device_code / openapi_device），其余为「授权」。
+ */
+export type LoginAction = 'qr' | 'web' | 'cookie' | 'token' | 'device' | 'auth'
+export function loginAction(auth: DriverInfo['auth'], mode: string): LoginAction {
+  if (isWebViewMode(auth, mode)) return 'web'
+  const m = mode.toLowerCase()
+  if (m.includes('qrcode') || m === 'qr') return 'qr'
+  if (m.includes('cookie')) return 'cookie'
+  if (m.includes('token')) return 'token'
+  if (m.includes('device')) return 'device'
+  return 'auth'
+}
+
+/** 已保存配置里的账号显示名（DriverInfo.account_field 对应的值；密钥形式或空值都视为没有）。 */
+export function savedAccount(d: Pick<DriverInfo, 'account_field'> | null | undefined, config?: Record<string, unknown>): string {
+  const k = d?.account_field
+  if (!k || !config) return ''
+  const v = config[k]
+  if (v === undefined || v === null || typeof v === 'object') return ''
+  return String(v).trim()
+}
+
+export type AuthState = 'none' | 'ok' | 'expired' | 'save_first'
+
+/**
+ * 登录按钮右边的状态：未登录 / 已登录（：账号）/ 需要重新登录 / 先保存再登录。
+ * - 添加：完成登录（authorized）前为未登录；
+ * - 编辑：改了登录方式时要先保存（重新登录用的是已保存的配置）；本次刚重新登录过为已登录；
+ *   存储状态为 auth_expired 时需要重新登录；其余为已登录，账号取已保存配置。
+ */
+export function authState(o: {
+  mode: 'create' | 'edit'
+  authorized: boolean
+  account?: string
+  storageStatus?: string
+  savedAccount?: string
+  modeChanged?: boolean
+}): { state: AuthState; account: string } {
+  if (o.mode === 'create') return o.authorized ? { state: 'ok', account: o.account || '' } : { state: 'none', account: '' }
+  if (o.modeChanged) return { state: 'save_first', account: '' }
+  if (o.authorized) return { state: 'ok', account: o.account || o.savedAccount || '' }
+  if (o.storageStatus === 'auth_expired') return { state: 'expired', account: '' }
+  return { state: 'ok', account: o.savedAccount || '' }
 }

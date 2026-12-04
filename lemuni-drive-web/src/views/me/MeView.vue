@@ -9,7 +9,6 @@ import TextField from '@/components/ui/TextField.vue'
 import InfoTip from '@/components/ui/InfoTip.vue'
 import QrCode from '@/components/QrCode.vue'
 import RecoveryCodes from '@/components/RecoveryCodes.vue'
-import TokensSection from './TokensSection.vue'
 import { Api } from '@/api/endpoints'
 import type { SessionInfo } from '@/api/types'
 import { useSession } from '@/stores/session'
@@ -170,10 +169,6 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="ld-section">
-      <h3>{{ $t('me.tokens') }}<InfoTip :text="$t('me.tokensInfo')" :width="340" /></h3>
-      <TokensSection />
-    </section>
 
     <Modal v-model:open="totp.open" :title="totp.codes.length ? $t('auth.recoveryTitle') : $t('me.rebind')" :width="420">
       <template v-if="!totp.codes.length">

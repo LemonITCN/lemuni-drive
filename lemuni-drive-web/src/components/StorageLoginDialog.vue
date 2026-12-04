@@ -19,7 +19,7 @@ import { errorText } from '@/i18n'
 
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{ storageId?: number | null; driver?: string; config?: Record<string, unknown>; title?: string; webviewSaved?: string }>()
-const emit = defineEmits<{ done: [session: string]; switchMode: [] }>()
+const emit = defineEmits<{ done: [session: string, step: AuthStep]; switchMode: [] }>()
 const session = ref('')
 const step = ref<AuthStep | null>(null)
 const err = ref('')
@@ -66,7 +66,7 @@ function apply(s: AuthStep, gen: number) {
   if (s.kind === 'input') inputs.value = initialValues(s.fields || [])
   if (s.kind === 'done') {
     stop()
-    emit('done', session.value)
+    emit('done', session.value, s)
     setTimeout(() => (open.value = false), 600)
     return
   }
@@ -136,6 +136,8 @@ onBeforeUnmount(stop)
       </template>
       <form v-else-if="step.kind === 'input'" class="inputs" @submit.prevent="submitInputs">
         <p v-if="step.message" class="msg">{{ step.message }}</p>
+        <!-- 授权码类：input 步骤带授权页地址，先打开授权页，再把回调地址或授权码粘贴到下面 -->
+        <a v-if="link" class="openlink btnlink" :href="link" target="_blank" rel="noopener noreferrer" data-open-auth><Icon name="external-link" :size="15" />{{ $t('storages.openURL') }}</a>
         <DriverForm v-model="inputs" :fields="step.fields || []" :hide-from-auth="false" id-prefix="auth" />
         <Btn type="submit" variant="primary" block :loading="busy">{{ $t('common.continue') }}</Btn>
       </form>
@@ -143,7 +145,7 @@ onBeforeUnmount(stop)
         <Icon name="warning" :size="36" class="warn" />
         <div class="msg">{{ $t('storages.webviewOnly') }}</div>
       </div>
-      <div v-else-if="step.kind === 'done'" class="center ok"><Icon name="success" :size="40" /><div>{{ $t('storages.loginOk') }}</div></div>
+      <div v-else-if="step.kind === 'done'" class="center ok"><Icon name="success" :size="40" /><div>{{ step.account ? $t('storages.authOkAs', { account: step.account }) : $t('storages.loginOk') }}</div></div>
       <div v-else class="center">
         <Icon name="warning" :size="36" class="warn" />
         <div>{{ step.kind === 'expired' ? $t('storages.qrExpired') : step.message || $t('storages.loginFailed') }}</div>
@@ -165,6 +167,7 @@ onBeforeUnmount(stop)
 .small { font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .code { font-size: 24px; letter-spacing: 4px; padding: 8px 16px; background: var(--bg-soft); border-radius: 8px; cursor: copy; }
 .openlink { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); text-decoration: none; font-weight: 500; }
+.btnlink { align-self: flex-start; }
 .inputs { width: 100%; display: flex; flex-direction: column; gap: 14px; text-align: left; }
 .center { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-2); }
 .ok { color: var(--success); }

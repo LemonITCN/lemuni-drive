@@ -114,6 +114,8 @@ export interface DriverInfo {
   network: boolean
   icon: string
   hidden?: boolean
+  /** 存放账号显示名的配置键（from_auth 的非密钥字段）；界面在登录按钮旁显示「已登录：<账号>」。 */
+  account_field?: string
 }
 
 export interface StorageInfo {
@@ -153,6 +155,8 @@ export interface AuthStep {
   fields?: Field[]
   message?: string
   status?: string
+  /** kind=done 时的账号显示名（引擎按 DriverInfo.account_field 回填），为空时只显示「已登录」。 */
+  account?: string
   expires_at?: string
   /** Go 的 time.Duration 序列化为纳秒；兼容秒数与毫秒数，见 lib/format.ts pollDelayMs。 */
   poll_after?: number

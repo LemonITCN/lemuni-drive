@@ -20,7 +20,7 @@ npm run build:embed  # 构建并复制到 ../lemuni-drive-core/internal/web/dist
 
 - 产物目录：`lemuni-drive-web/dist/`（`index.html` + `assets/`，文件名带内容哈希，可长期缓存；`index.html` 不缓存）。
 - 内核嵌入目录：`lemuni-drive-core/internal/web/dist/`，由 `npm run build:embed`（或 CI）复制，`internal/web` 用 `//go:embed all:dist` 读取。
-- 单页应用：除 `/api`、`/mcp`、`/oauth`、`/.well-known`、`/healthz` 与 `/assets/` 下的真实文件外，其余 GET 路径一律返回 `index.html`（前端路由：`/files/...`、`/storages`、`/me` 等）。
+- 单页应用：除 `/api`、`/mcp`、`/oauth`、`/.well-known`、`/healthz` 与 `/assets/` 下的真实文件外，其余 GET 路径一律返回 `index.html`（前端路由：`/files/...`、`/settings/storages`、`/settings/me` 等；旧地址 `/storages`、`/me` 等自动跳到设置页）。
 
 ## 安全约定（前端侧）
 
