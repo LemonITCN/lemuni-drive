@@ -169,7 +169,7 @@ type Options struct {
 	UploadQuota int64
 	// UploadSessions 每个账号同时存在的未完成断点续传会话个数上限（0 = 默认 32）。
 	UploadSessions int
-	Log           *slog.Logger
+	Log            *slog.Logger
 }
 
 // Server 是接口层。
