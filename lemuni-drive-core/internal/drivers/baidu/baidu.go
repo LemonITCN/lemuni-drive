@@ -80,7 +80,11 @@ func (driver) Features(cfg vfs.Config) vfs.Features {
 		NeedSize:       false,
 		NameMaxLen:     255,
 		ForbiddenChars: "\\?|\"<>:*",
-		DirMtime:       true,
+		// 真实账号实测：含 emoji 的文件名报错误码 -7。
+		NoSupplementaryChars: true,
+		// 真实账号实测：结尾是空格报 -7，结尾是点会被百度改成别的名字。
+		NoTrailingDotSpace: true,
+		DirMtime:           true,
 		// 单文件上限取决于账号会员等级（普通用户 4 GB），超出时由百度返回错误。
 		MaxFileSize: 0,
 	}

@@ -121,7 +121,9 @@ func (driver) Features(cfg vfs.Config) vfs.Features {
 	return vfs.Features{
 		NeedHash:   []string{vfs.HashSHA1},
 		NameMaxLen: 1024,
-		DirMtime:   true,
+		// 2026-12-04 真实账号实测：含这些字符的文件名报 file name disable。
+		ForbiddenChars: "\\?\"<>|:*",
+		DirMtime:       true,
 	}
 }
 

@@ -98,3 +98,13 @@ func IsUnder(p, root string) bool {
 
 // IsInternal 判断路径是否属于引擎内部目录（回收站），对外列表与 MCP 不可见。
 func IsInternal(p string) bool { return IsUnder(p, TrashDir) }
+
+// HasSupplementary 判断字符串里是否有基本多文种平面以外的字符（UTF-8 四字节，如 emoji）。
+func HasSupplementary(s string) bool {
+	for _, r := range s {
+		if r > 0xFFFF {
+			return true
+		}
+	}
+	return false
+}

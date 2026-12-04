@@ -381,6 +381,9 @@ func (r *runner) skipName(n string) bool {
 	if f.ForbiddenChars != "" && strings.ContainsAny(n, f.ForbiddenChars) {
 		return true
 	}
+	if f.NoSupplementaryChars && vfs.HasSupplementary(n) {
+		return true
+	}
 	return f.NoTrailingDotSpace && (strings.HasSuffix(n, ".") || strings.HasSuffix(n, " "))
 }
 

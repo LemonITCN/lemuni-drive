@@ -175,6 +175,9 @@ func (l *loc) checkName(name string) error {
 	if f.NoTrailingDotSpace && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ")) {
 		return vfs.Errorf("name", name, vfs.ErrInvalidPath, "该存储的文件名不能以点或空格结尾")
 	}
+	if f.NoSupplementaryChars && vfs.HasSupplementary(name) {
+		return vfs.Errorf("name", name, vfs.ErrInvalidPath, "该存储的文件名不能包含 emoji 等特殊字符")
+	}
 	if strings.EqualFold(name, strings.TrimPrefix(vfs.TrashDir, "/")) {
 		return vfs.Errorf("name", name, vfs.ErrInvalidPath, "这个名字是系统保留的")
 	}

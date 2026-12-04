@@ -257,6 +257,9 @@ type Features struct {
 	ForbiddenChars string
 	// NoTrailingDotSpace 文件名不能以点或空格结尾（Windows 文件系统会悄悄去掉结尾的点和空格）。
 	NoTrailingDotSpace bool
+	// NoSupplementaryChars 文件名不能含基本多文种平面以外的字符（UTF-8 四字节字符，如 emoji）。
+	// 2026-12-04 用真实账号实测百度网盘网页接口：含 emoji 的文件名上传报错误码 -7。
+	NoSupplementaryChars bool
 }
 
 // AuthStep 是交互授权的一步，界面按它展示。
