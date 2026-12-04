@@ -1,0 +1,950 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0CA03DC255F83B771DEDB92C = {
+			isa = PBXBuildFile;
+			fileRef = B8E8CDAE16766D1A913DB27F;
+		};
+		15B719F45B1438B0C71A2700 = {
+			isa = PBXBuildFile;
+			productRef = AAEB9C4B6C6E9D917CB84A37;
+		};
+		1AF3CD5358E658F61DC6F8FA = {
+			isa = PBXBuildFile;
+			productRef = 996DE40F088B73FDBF38A717;
+		};
+		1C16E8DB4805241D02EFD59C = {
+			isa = PBXBuildFile;
+			fileRef = 6EF527FA77652F5D58B73713;
+		};
+		1D974293F2374B75E8F4EEF6 = {
+			isa = PBXBuildFile;
+			fileRef = 3E5BE6BC0B7C5EE80DDDA5B6;
+		};
+		2132D57A984D0B7CFE8D7E0B = {
+			isa = PBXBuildFile;
+			fileRef = CEE8DF821EC2E15945998A3F;
+		};
+		2594651A44FEF556E0423CFC = {
+			isa = PBXBuildFile;
+			fileRef = 79190B236AFE6288987323A4;
+		};
+		26F8CF583445EB580916F360 = {
+			isa = PBXBuildFile;
+			productRef = 1D34A8D076A33C06F59DB8A1;
+		};
+		2E161C9AC42B791DB72EAE36 = {
+			isa = PBXBuildFile;
+			fileRef = F4D7ECE721F9979258024D6E;
+		};
+		3028984BF68DEEDEF061F474 = {
+			isa = PBXBuildFile;
+			fileRef = D862A1F0D3F0AB95535475DA;
+		};
+		33204E89925E381E9E8F3E10 = {
+			isa = PBXBuildFile;
+			fileRef = D98247115B4961924F4CF2B2;
+		};
+		37E2E161EF13BB826997400D = {
+			isa = PBXBuildFile;
+			fileRef = A817BF392897AA044B9AA308;
+		};
+		3C3876C6DB7BD5302F463832 = {
+			isa = PBXBuildFile;
+			fileRef = E602A499817464D797B7C906;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
+		4C23F46C3628B484B06F1A38 = {
+			isa = PBXBuildFile;
+			fileRef = A24BD780BB592EBDBC4C1588;
+		};
+		52575A1BCB05DAD0249A4D27 = {
+			isa = PBXBuildFile;
+			fileRef = C13EDB35DB155EFF9EBEC9FC;
+		};
+		6212AEFFA59A5B20F056332A = {
+			isa = PBXBuildFile;
+			productRef = 724E35B2F07F623B4ED1250D;
+		};
+		821A8E04B84AE681E358BADF = {
+			isa = PBXBuildFile;
+			productRef = 30C61805402D9FA1DA01BF4B;
+		};
+		82ED62AEB69E0AE4DC656EA1 = {
+			isa = PBXBuildFile;
+			fileRef = ED339E5821F3785612BB5EC9;
+		};
+		93E54EBBA1ED2B16EBBFCF72 = {
+			isa = PBXBuildFile;
+			fileRef = DD5C5143DBD8DE4EB93C8861;
+		};
+		93F02619655345DC0FC38C73 = {
+			isa = PBXBuildFile;
+			fileRef = 52E25D73079F1A776F5DAD75;
+		};
+		A05F1DC3D1AEAF5AB9B1EFCE = {
+			isa = PBXBuildFile;
+			fileRef = 951D09BA2E339884A85BFD9F;
+		};
+		A40A2C330690210AF74E9F36 = {
+			isa = PBXBuildFile;
+			fileRef = AC68585CB541596F9FBA6E62;
+		};
+		AE3C1D48EB3945B51D84AD59 = {
+			isa = PBXBuildFile;
+			fileRef = B8E8CDAE16766D1A913DB27F;
+		};
+		B6FB74572035313794EAEFB5 = {
+			isa = PBXBuildFile;
+			fileRef = D913902423A6F7E8C6B0838D;
+		};
+		B7C376DA2B0C63E07087FA1B = {
+			isa = PBXBuildFile;
+			fileRef = D98247115B4961924F4CF2B2;
+		};
+		BC862F671B583053B1D6D257 = {
+			isa = PBXBuildFile;
+			fileRef = 25DD01DA815C13E7A3F63563;
+		};
+		BFCF3DF5D9CBEAB9B0F4C605 = {
+			isa = PBXBuildFile;
+			fileRef = 6F2EF484549725BB9FD0DE5C;
+		};
+		C88F7B47E910DC0D14B90A4D = {
+			isa = PBXBuildFile;
+			fileRef = E6723D6C0B118B9E778288DA;
+		};
+		CBEC4247A2860EC383989972 = {
+			isa = PBXBuildFile;
+			fileRef = A24BD780BB592EBDBC4C1588;
+		};
+		D82314445958ABD5FB58DCF6 = {
+			isa = PBXBuildFile;
+			fileRef = 19C4F1CDF45D6B9044D6A2D0;
+		};
+		E47DC23E8ED6490827DEF792 = {
+			isa = PBXBuildFile;
+			fileRef = A1BC4F07F262BE2FB21ECF67;
+		};
+		E5C2D8FC27B6218A7D91B19C = {
+			isa = PBXBuildFile;
+			fileRef = 7D7F49045E791ADA1D93BD40;
+		};
+		E83397D9655DAC6C6308586A = {
+			isa = PBXBuildFile;
+			fileRef = EF796013575D99E93F28549A;
+		};
+		E85129066368E0EF070F831F = {
+			isa = PBXBuildFile;
+			fileRef = 0BB5F86BBA6A891C060185AB;
+		};
+		F9E123DE1C6109638EDCE4EF = {
+			isa = PBXBuildFile;
+			fileRef = 1DD64289643455CAB9C13AE1;
+		};
+		FAC4AC74602255C706D41E8C = {
+			isa = PBXBuildFile;
+			fileRef = 92C210444C4D0953CA3B6407;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		6DE1494D6B9BC63E3D72F64D = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 5DC61D677659CB93EE502EBC;
+			remoteInfo = LemuniDriveFileProvider;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		3769550BEC446D779F5C3557 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				3C3876C6DB7BD5302F463832,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0BB5F86BBA6A891C060185AB = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TokensView.swift;
+			sourceTree = "<group>";
+		};
+		19C4F1CDF45D6B9044D6A2D0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LoginFlowView.swift;
+			sourceTree = "<group>";
+		};
+		1DD64289643455CAB9C13AE1 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LemuniDriveApp.swift;
+			sourceTree = "<group>";
+		};
+		29A4B450EAC14A433705BB32 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = zh-Hans;
+			path = zh-Hans.lproj/InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		3E5BE6BC0B7C5EE80DDDA5B6 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AppModel.swift;
+			sourceTree = "<group>";
+		};
+		3FB27EA2E3B865038987AA45 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = en;
+			path = en.lproj/Localizable.strings;
+			sourceTree = "<group>";
+		};
+		447CC18C85B359A9C56385FC = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper;
+			path = Kit;
+			sourceTree = "<group>";
+		};
+		4967FFD410C2DBDCAB63B777 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = LemuniDrive.entitlements;
+			sourceTree = "<group>";
+		};
+		4C059713BFE7158744170F35 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		52E25D73079F1A776F5DAD75 = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = Assets.xcassets;
+			sourceTree = "<group>";
+		};
+		697656283CA2666373A75DBE = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = zh-Hans;
+			path = zh-Hans.lproj/Localizable.strings;
+			sourceTree = "<group>";
+		};
+		6EF527FA77652F5D58B73713 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TransfersView.swift;
+			sourceTree = "<group>";
+		};
+		6F2EF484549725BB9FD0DE5C = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TrashView.swift;
+			sourceTree = "<group>";
+		};
+		79190B236AFE6288987323A4 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FilesView.swift;
+			sourceTree = "<group>";
+		};
+		7D7F49045E791ADA1D93BD40 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = L10n.swift;
+			sourceTree = "<group>";
+		};
+		92C210444C4D0953CA3B6407 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ServerView.swift;
+			sourceTree = "<group>";
+		};
+		951D09BA2E339884A85BFD9F = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FileInfoView.swift;
+			sourceTree = "<group>";
+		};
+		98F4B351E2A36357B6FE3577 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = LemuniDriveFileProvider.entitlements;
+			sourceTree = "<group>";
+		};
+		A24BD780BB592EBDBC4C1588 = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.xcframework;
+			name = LemuniDriveCore.xcframework;
+			path = ../dist/mobile/ios/LemuniDriveCore.xcframework;
+			sourceTree = "<group>";
+		};
+		A817BF392897AA044B9AA308 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WebLoginView.swift;
+			sourceTree = "<group>";
+		};
+		B65E6B5D75F2A5923980D107 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = en;
+			path = en.lproj/InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		B8E8CDAE16766D1A913DB27F = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LMDEngine.swift;
+			sourceTree = "<group>";
+		};
+		BF3EBA1FD7301F03B5240D69 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		C13EDB35DB155EFF9EBEC9FC = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ExtensionMain.swift;
+			sourceTree = "<group>";
+		};
+		CD4549E8C149D199902E191C = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = en;
+			path = en.lproj/InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		CEE8DF821EC2E15945998A3F = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = UIKitBridges.swift;
+			sourceTree = "<group>";
+		};
+		CF5BE3AE8733D7D8891B98A6 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = zh-Hans;
+			path = zh-Hans.lproj/InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		D862A1F0D3F0AB95535475DA = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = StoragesView.swift;
+			sourceTree = "<group>";
+		};
+		D913902423A6F7E8C6B0838D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RemotesView.swift;
+			sourceTree = "<group>";
+		};
+		D98247115B4961924F4CF2B2 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = KernelEnvironment.swift;
+			sourceTree = "<group>";
+		};
+		DD5C5143DBD8DE4EB93C8861 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FilesAppIntegration.swift;
+			sourceTree = "<group>";
+		};
+		E602A499817464D797B7C906 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.app-extension;
+			includeInIndex = 0;
+			path = LemuniDriveFileProvider.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		E6723D6C0B118B9E778288DA = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SettingsView.swift;
+			sourceTree = "<group>";
+		};
+		ED339E5821F3785612BB5EC9 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Components.swift;
+			sourceTree = "<group>";
+		};
+		EF796013575D99E93F28549A = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RootView.swift;
+			sourceTree = "<group>";
+		};
+		F4D7ECE721F9979258024D6E = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LocalTransfers.swift;
+			sourceTree = "<group>";
+		};
+		F91288DB192297DC903FE08C = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = LemuniDrive.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		184A3D3AC0D7ED7B182F4110 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4C23F46C3628B484B06F1A38,
+				26F8CF583445EB580916F360,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4163712B02ACFC02BA9BD642 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CBEC4247A2860EC383989972,
+				6212AEFFA59A5B20F056332A,
+				1AF3CD5358E658F61DC6F8FA,
+				821A8E04B84AE681E358BADF,
+				15B719F45B1438B0C71A2700,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		119B745B4A52125AAF7184FE = {
+			isa = PBXGroup;
+			children = (
+				D98247115B4961924F4CF2B2,
+				B8E8CDAE16766D1A913DB27F,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		2AC8BA37DAC32D5437812408 = {
+			isa = PBXGroup;
+			children = (
+				F91288DB192297DC903FE08C,
+				E602A499817464D797B7C906,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4EAE695AD1F489F78EA3E1C6 = {
+			isa = PBXGroup;
+			children = (
+				447CC18C85B359A9C56385FC,
+				810B4C3E1A1731D8D63BD191,
+				119B745B4A52125AAF7184FE,
+				E4F8E0A06A5B0A077EF3D800,
+				5A559843A90E30B141C300FB,
+				2AC8BA37DAC32D5437812408,
+			);
+			sourceTree = "<group>";
+		};
+		5A559843A90E30B141C300FB = {
+			isa = PBXGroup;
+			children = (
+				A24BD780BB592EBDBC4C1588,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		7A3E033079530CC6EFD1AE08 = {
+			isa = PBXGroup;
+			children = (
+				AC68585CB541596F9FBA6E62,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		810B4C3E1A1731D8D63BD191 = {
+			isa = PBXGroup;
+			children = (
+				FE4D5DAE4EA57D7126FF916F,
+				EF7B35E5E3DE729CF1EEA714,
+				1DD64289643455CAB9C13AE1,
+				52E25D73079F1A776F5DAD75,
+				7A3E033079530CC6EFD1AE08,
+				BF3EBA1FD7301F03B5240D69,
+				4967FFD410C2DBDCAB63B777,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		E12CAE89E9A720E599198ECF = {
+			isa = PBXGroup;
+			children = (
+				A1BC4F07F262BE2FB21ECF67,
+				25DD01DA815C13E7A3F63563,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		E4F8E0A06A5B0A077EF3D800 = {
+			isa = PBXGroup;
+			children = (
+				C13EDB35DB155EFF9EBEC9FC,
+				E12CAE89E9A720E599198ECF,
+				4C059713BFE7158744170F35,
+				98F4B351E2A36357B6FE3577,
+			);
+			path = FileProvider;
+			sourceTree = "<group>";
+		};
+		EF7B35E5E3DE729CF1EEA714 = {
+			isa = PBXGroup;
+			children = (
+				ED339E5821F3785612BB5EC9,
+				951D09BA2E339884A85BFD9F,
+				79190B236AFE6288987323A4,
+				19C4F1CDF45D6B9044D6A2D0,
+				D913902423A6F7E8C6B0838D,
+				EF796013575D99E93F28549A,
+				92C210444C4D0953CA3B6407,
+				E6723D6C0B118B9E778288DA,
+				D862A1F0D3F0AB95535475DA,
+				0BB5F86BBA6A891C060185AB,
+				6EF527FA77652F5D58B73713,
+				6F2EF484549725BB9FD0DE5C,
+				A817BF392897AA044B9AA308,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		FE4D5DAE4EA57D7126FF916F = {
+			isa = PBXGroup;
+			children = (
+				3E5BE6BC0B7C5EE80DDDA5B6,
+				DD5C5143DBD8DE4EB93C8861,
+				7D7F49045E791ADA1D93BD40,
+				F4D7ECE721F9979258024D6E,
+				CEE8DF821EC2E15945998A3F,
+			);
+			path = Support;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5DC61D677659CB93EE502EBC = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F196B339A726FAF5BDE22DD5;
+			buildPhases = (
+				4685E8B8D0D77E7DE5A8F53B,
+				4163712B02ACFC02BA9BD642,
+				D61F80CD30A57F8E4C1BD81B,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LemuniDriveFileProvider;
+			packageProductDependencies = (
+				724E35B2F07F623B4ED1250D,
+				996DE40F088B73FDBF38A717,
+				30C61805402D9FA1DA01BF4B,
+				AAEB9C4B6C6E9D917CB84A37,
+			);
+			productName = LemuniDriveFileProvider;
+			productReference = E602A499817464D797B7C906;
+			productType = com.apple.product-type.app-extension;
+		};
+		ACC9652797AB670E77D9DAEA = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1ED00BBC0099E0D70106FB20;
+			buildPhases = (
+				E619FD91F7807FBFE25AE60E,
+				184A3D3AC0D7ED7B182F4110,
+				22EF4D5156DF8BFEACA23EFA,
+				3769550BEC446D779F5C3557,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				FAEDFC77E30439AB033F06E1,
+			);
+			name = LemuniDrive;
+			packageProductDependencies = (
+				1D34A8D076A33C06F59DB8A1,
+			);
+			productName = LemuniDrive;
+			productReference = F91288DB192297DC903FE08C;
+			productType = com.apple.product-type.application;
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = B61A476A5531CC175278BDCF;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				zh-Hans,
+				Base,
+			);
+			mainGroup = 4EAE695AD1F489F78EA3E1C6;
+			packageReferences = (
+				5F32D17466ACAC3E35C23F88,
+			);
+			productRefGroup = 2AC8BA37DAC32D5437812408;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				ACC9652797AB670E77D9DAEA,
+				5DC61D677659CB93EE502EBC,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		22EF4D5156DF8BFEACA23EFA = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				93F02619655345DC0FC38C73,
+				A40A2C330690210AF74E9F36,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D61F80CD30A57F8E4C1BD81B = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E47DC23E8ED6490827DEF792,
+				BC862F671B583053B1D6D257,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4685E8B8D0D77E7DE5A8F53B = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				52575A1BCB05DAD0249A4D27,
+				B7C376DA2B0C63E07087FA1B,
+				AE3C1D48EB3945B51D84AD59,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E619FD91F7807FBFE25AE60E = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9E123DE1C6109638EDCE4EF,
+				1D974293F2374B75E8F4EEF6,
+				93E54EBBA1ED2B16EBBFCF72,
+				E5C2D8FC27B6218A7D91B19C,
+				2E161C9AC42B791DB72EAE36,
+				2132D57A984D0B7CFE8D7E0B,
+				82ED62AEB69E0AE4DC656EA1,
+				A05F1DC3D1AEAF5AB9B1EFCE,
+				2594651A44FEF556E0423CFC,
+				D82314445958ABD5FB58DCF6,
+				B6FB74572035313794EAEFB5,
+				E83397D9655DAC6C6308586A,
+				FAC4AC74602255C706D41E8C,
+				C88F7B47E910DC0D14B90A4D,
+				3028984BF68DEEDEF061F474,
+				E85129066368E0EF070F831F,
+				1C16E8DB4805241D02EFD59C,
+				BFCF3DF5D9CBEAB9B0F4C605,
+				37E2E161EF13BB826997400D,
+				33204E89925E381E9E8F3E10,
+				0CA03DC255F83B771DEDB92C,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		FAEDFC77E30439AB033F06E1 = {
+			isa = PBXTargetDependency;
+			target = 5DC61D677659CB93EE502EBC;
+			targetProxy = 6DE1494D6B9BC63E3D72F64D;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		25DD01DA815C13E7A3F63563 = {
+			isa = PBXVariantGroup;
+			children = (
+				3FB27EA2E3B865038987AA45,
+				697656283CA2666373A75DBE,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		A1BC4F07F262BE2FB21ECF67 = {
+			isa = PBXVariantGroup;
+			children = (
+				B65E6B5D75F2A5923980D107,
+				29A4B450EAC14A433705BB32,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		AC68585CB541596F9FBA6E62 = {
+			isa = PBXVariantGroup;
+			children = (
+				CD4549E8C149D199902E191C,
+				CF5BE3AE8733D7D8891B98A6,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		08723DE70035A45CE7E33CC1 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = -O;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		31F573C1C1732BCE6B7B4EEB = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/LemuniDrive.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.0.0;
+				OTHER_LDFLAGS = -lresolv;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.lemunidrive;
+				PRODUCT_NAME = LemuniDrive;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		61A8FE553262CD7EB776D383 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = FileProvider/LemuniDriveFileProvider.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FileProvider/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.0.0;
+				OTHER_LDFLAGS = -lresolv;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.lemunidrive.fileprovider;
+				PRODUCT_NAME = LemuniDriveFileProvider;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7C80754A03446383EF99BF62 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = FileProvider/LemuniDriveFileProvider.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FileProvider/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.0.0;
+				OTHER_LDFLAGS = -lresolv;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.lemunidrive.fileprovider;
+				PRODUCT_NAME = LemuniDriveFileProvider;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		80DB6ACE13380ADC3D86D6C5 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		98E398162C206F89866DBAA5 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/LemuniDrive.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.0.0;
+				OTHER_LDFLAGS = -lresolv;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.lemunidrive;
+				PRODUCT_NAME = LemuniDrive;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1ED00BBC0099E0D70106FB20 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				98E398162C206F89866DBAA5,
+				31F573C1C1732BCE6B7B4EEB,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B61A476A5531CC175278BDCF = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				80DB6ACE13380ADC3D86D6C5,
+				08723DE70035A45CE7E33CC1,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F196B339A726FAF5BDE22DD5 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61A8FE553262CD7EB776D383,
+				7C80754A03446383EF99BF62,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5F32D17466ACAC3E35C23F88 = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Kit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1D34A8D076A33C06F59DB8A1 = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5F32D17466ACAC3E35C23F88;
+			productName = LemuniDriveKit;
+		};
+		30C61805402D9FA1DA01BF4B = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5F32D17466ACAC3E35C23F88;
+			productName = LemuniDriveFPBridge;
+		};
+		724E35B2F07F623B4ED1250D = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5F32D17466ACAC3E35C23F88;
+			productName = LemuniDriveKit;
+		};
+		996DE40F088B73FDBF38A717 = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5F32D17466ACAC3E35C23F88;
+			productName = LemuniDriveFPKit;
+		};
+		AAEB9C4B6C6E9D917CB84A37 = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5F32D17466ACAC3E35C23F88;
+			productName = LemuniDriveFPExtension;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}

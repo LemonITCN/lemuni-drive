@@ -1,0 +1,5 @@
+/* Info.plist strings (English) */
+"CFBundleDisplayName" = "LemuniDrive";
+"NSPhotoLibraryAddUsageDescription" = "LemuniDrive saves the images and videos you download to your photo library.";
+"NSLocalNetworkUsageDescription" = "LemuniDrive connects to storage and LemuniDrive servers on your local network.";
+"NSCameraUsageDescription" = "LemuniDrive uses the camera to scan QR codes, such as a server address.";

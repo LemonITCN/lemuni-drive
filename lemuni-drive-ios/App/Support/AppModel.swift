@@ -1,0 +1,242 @@
+import Combine
+import Foundation
+import LemuniDriveKit
+import SwiftUI
+import UIKit
+
+extension Notification.Name {
+    /// 某个目录有变化（事件 fs.changed / storage.status，或本端刚做了写操作）。userInfo["path"] 为目录路径。
+    static let lemuniFSChanged = Notification.Name("cn.lemonit.lemunidrive.fs-changed")
+}
+
+/// 全局状态：内核（经 KernelCoordinator）、接口客户端、事件流、传输列表、对外服务状态。
+///
+/// 生命周期（spec §14.3、README「内核在哪个进程」）：
+///   - 进入前台：解除挂起并接手内核（扩展持有时请它让出），重新订阅事件流；
+///   - 进入后台：申请后台时间，等进行中的上传下载与请求结束（最多约 25 秒），然后停止事件流并让出内核
+///     （关闭数据库与文件锁；iOS 会终止挂起时仍持有共享容器文件锁的进程）。之后「文件」App 由扩展自己启动内核。
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    let coordinator: KernelCoordinator
+    let client: LemuniClient
+    let transfers = LocalTransfers()
+
+    @Published var booted = false
+    @Published var bootError: String?
+    @Published var info: JSON = .null
+    @Published var roots: [JSON] = []
+    @Published var tasks: [JSON] = []
+    @Published var server: JSON = .null
+    @Published var eventsConnected = false
+    @Published var role: KernelCoordinator.Role = .none
+    /// 顶部提示（操作结果 / 错误），几秒后消失。
+    @Published var toast: Toast?
+
+    struct Toast: Identifiable, Equatable {
+        let id = UUID()
+        var text: String
+        var isError: Bool
+    }
+
+    private var events: EventStream?
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var suspended = false
+    private var cancellables: Set<AnyCancellable> = []
+
+    private init() {
+        coordinator = KernelEnvironment.makeCoordinator(label: "app", prefersHost: true)
+        client = LemuniClient(channel: coordinator)
+        KitText.english = !Lang.chinese
+        Fmt.locale = Locale(identifier: Lang.chinese ? "zh-Hans" : "en")
+        coordinator.onRoleChange = { [weak self] r in
+            Task { @MainActor in self?.role = r }
+        }
+        transfers.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &cancellables)
+    }
+
+    var version: String {
+        let i = Bundle.main.infoDictionary
+        return (i?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
+    }
+    var build: String { (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0" }
+    var coreVersion: String { LMDEngine.shared.version }
+
+    var activeTaskCount: Int { tasks.filter(TaskState.isActive).count + transfers.activeCount }
+    var needsLoginCount: Int { roots.filter { StorageStatus.needsLogin($0["status"].str) }.count }
+
+    // MARK: 启动
+
+    func boot() {
+        bootError = nil
+        let c = coordinator
+        Task.detached(priority: .userInitiated) {
+            do {
+                try c.ensure(timeout: 15)
+                await MainActor.run { self.afterBoot() }
+            } catch {
+                await MainActor.run {
+                    self.bootError = errorText(error)
+                    self.booted = false
+                }
+            }
+        }
+    }
+
+    private func afterBoot() {
+        booted = true
+        startEvents()
+        Task {
+            await refreshInfo()
+            await refreshRoot()
+            await refreshTasks()
+            await refreshServer()
+            await FilesAppIntegration.shared.reconcile()
+        }
+    }
+
+    func refreshInfo() async {
+        if let i = try? await client.get("/info") { info = i }
+    }
+
+    func refreshRoot() async {
+        if let r = try? await client.get("/fs/list", ["path": "/", "limit": "1000"]) { roots = r.items }
+    }
+
+    func refreshTasks() async {
+        if let r = try? await client.get("/tasks", ["limit": "300"]) { tasks = r.items }
+    }
+
+    func refreshServer() async {
+        if let s = try? await client.get("/server") { server = s }
+    }
+
+    // MARK: 事件
+
+    private func startEvents() {
+        events?.stop()
+        let es = EventStream(channel: coordinator, onEvent: { type, data in
+            Task { @MainActor in AppModel.shared.handle(type, data) }
+        }, onState: { on in
+            Task { @MainActor in AppModel.shared.eventsConnected = on }
+        })
+        events = es
+        es.start()
+    }
+
+    private func handle(_ type: String, _ data: JSON) {
+        switch type {
+        case "task.progress", "task.updated":
+            let id = data["id"].str
+            if let i = tasks.firstIndex(where: { $0["id"].str == id }) {
+                for (k, v) in data.object { tasks[i][k] = v }
+            } else {
+                Task { await refreshTasks() }
+            }
+        case "task.done":
+            Task { await refreshTasks() }
+            let dst = data["spec"]["dst"].str
+            if !dst.isEmpty { notifyChanged(Paths.parent(dst)) }
+        case "storage.status":
+            Task { await refreshRoot() }
+            notifyChanged("/")
+        case "fs.changed":
+            let p = data["path"].str
+            notifyChanged(p.isEmpty ? "/" : p)
+            if Paths.components(p).count <= 1 { Task { await refreshRoot() } }
+        case "fp.changed":
+            FilesAppIntegration.shared.signal(domainID: data["domain_id"].str)
+        case "server.status":
+            Task { await refreshServer() }
+        default:
+            break
+        }
+    }
+
+    func notifyChanged(_ dir: String) {
+        NotificationCenter.default.post(name: .lemuniFSChanged, object: nil, userInfo: ["path": dir])
+    }
+
+    // MARK: 前后台
+
+    func sceneChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            endBackgroundTask()
+            guard suspended else { return }
+            suspended = false
+            let c = coordinator
+            Task.detached {
+                c.resume()
+                await MainActor.run {
+                    if self.booted { self.afterBoot() } else { self.boot() }
+                }
+            }
+        case .background:
+            enterBackground()
+        default:
+            break
+        }
+    }
+
+    private func enterBackground() {
+        guard !suspended, booted else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "LemuniDrive.release-core") { [weak self] in
+            // 时间到：不再等，立即让出
+            Task { @MainActor in self?.releaseCore() }
+        }
+        Task {
+            // 进行中的上传下载与请求做完再让出（最多约 25 秒，系统一般给 30 秒）
+            let deadline = Date().addingTimeInterval(25)
+            while Date() < deadline && (transfers.activeCount > 0 || coordinator.busy) {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if UIApplication.shared.applicationState == .active { return }
+            }
+            if UIApplication.shared.applicationState != .active { releaseCore() }
+        }
+    }
+
+    private func releaseCore() {
+        guard !suspended else { endBackgroundTask(); return }
+        suspended = true
+        transfers.cancelAll(reason: L("应用进入后台，传输已暂停", "Paused because the app went to the background"))
+        events?.stop()
+        events = nil
+        eventsConnected = false
+        let c = coordinator
+        Task.detached {
+            c.suspend()
+            await MainActor.run { self.endBackgroundTask() }
+        }
+    }
+
+    private func endBackgroundTask() {
+        if backgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+    }
+
+    // MARK: 提示
+
+    func show(_ text: String, error: Bool = false) {
+        let t = Toast(text: text, isError: error)
+        toast = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + (error ? 5 : 2.5)) { [weak self] in
+            if self?.toast == t { self?.toast = nil }
+        }
+    }
+
+    func fail(_ error: Error) {
+        if error is CancellationError || (error as? ChannelError) == .cancelled { return }
+        show(errorText(error), error: true)
+    }
+
+    /// 执行一个操作，失败时提示。
+    func run(_ op: @escaping () async throws -> Void) {
+        Task {
+            do { try await op() } catch { fail(error) }
+        }
+    }
+}
