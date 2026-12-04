@@ -71,7 +71,11 @@ type Options struct {
 	Stderr io.Writer
 	Hooks  Hooks
 	// Ready 在本机控制通道开始监听后回调（测试与 --detach 父进程用）。
+	// 进程内嵌入模式下在接口层就绪后回调，调用方经 c.API.LocalHandler() 直接调用接口。
 	Ready func(c *Core)
+	// Embedded 进程内嵌入模式（手机端绑定层，spec §14.3）：不监听本机控制通道、不处理退出信号、
+	// 不提供挂载；调用方经 Ready 拿到的 c.API.LocalHandler() 以本机所有者身份调用接口，取消 ctx 即停止。
+	Embedded bool
 }
 
 // shutdownTimeout 是退出时等待挂载上传、连接关闭的总时限。
@@ -114,8 +118,11 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
+	if !opt.Embedded {
+		// 嵌入模式下信号归宿主 App 处理
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(sigCh)
+	}
 	var stopOnce sync.Once
 	stop := func() { stopOnce.Do(cancel) }
 	go func() {
@@ -182,12 +189,20 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	if err := st.GetSetting(ctx, api.SettingCacheMax, &dbMax); err == nil && dbMax > 0 {
 		cacheMax = dbMax
 	}
-	mounts, merr := mount.NewManager(mount.Options{FS: eng, CacheDir: cfg.Cache.Dir, CacheMaxSize: cacheMax, Logger: log.With("mod", "mount"),
-		OnStatus: func(s mount.Status) {
-			eng.Events().Publish(engine.Event{Type: "mount.status", Data: s})
-		}})
+	var mounts *mount.Manager
+	var merr error
+	if opt.Embedded {
+		merr = errors.New("进程内嵌入模式不提供挂载")
+	} else {
+		mounts, merr = mount.NewManager(mount.Options{FS: eng, CacheDir: cfg.Cache.Dir, CacheMaxSize: cacheMax, Logger: log.With("mod", "mount"),
+			OnStatus: func(s mount.Status) {
+				eng.Events().Publish(engine.Event{Type: "mount.status", Data: s})
+			}})
+	}
 	if merr != nil {
-		log.Warn("挂载功能不可用", "err", merr.Error())
+		if !opt.Embedded {
+			log.Warn("挂载功能不可用", "err", merr.Error())
+		}
 		mounts = nil
 	}
 	core.Mounts = mounts
@@ -259,23 +274,27 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	goBG(func() { hourly(ctx, func() { _ = authSvc.Cleanup(ctx); _, _ = srv.CleanupUploads(ctx) }) })
 	goBG(func() { srv.RestoreMounts(ctx) })
 
-	// ---- 本机控制通道 ----
-	ln, err := localctl.Listen(dir, log)
-	if err != nil {
-		cancel()
-		bg.Wait()
-		js.Close()
-		tm.Close()
-		return err
-	}
-	local := localctl.NewServer(srv.LocalHandler(), log)
-	goBG(func() {
-		if err := local.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-			log.Error("本机控制通道异常退出", "err", err.Error())
-			stop()
+	// ---- 本机控制通道（嵌入模式不监听，调用方进程内调用 LocalHandler） ----
+	var ln *localctl.Listener
+	var local *http.Server
+	if !opt.Embedded {
+		ln, err = localctl.Listen(dir, log)
+		if err != nil {
+			cancel()
+			bg.Wait()
+			js.Close()
+			tm.Close()
+			return err
 		}
-	})
-	log.Info("本机控制通道已就绪", "address", ln.Address())
+		local = localctl.NewServer(srv.LocalHandler(), log)
+		goBG(func() {
+			if err := local.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				log.Error("本机控制通道异常退出", "err", err.Error())
+				stop()
+			}
+		})
+		log.Info("本机控制通道已就绪", "address", ln.Address())
+	}
 
 	// ---- 对外服务（默认关闭） ----
 	ctl.start(ctx)
@@ -291,12 +310,14 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	sctx, scancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer scancel()
 	ctl.stop(sctx)
-	lctx, lcancel := context.WithTimeout(sctx, 3*time.Second)
-	if err := local.Shutdown(lctx); err != nil {
-		_ = local.Close()
+	if local != nil {
+		lctx, lcancel := context.WithTimeout(sctx, 3*time.Second)
+		if err := local.Shutdown(lctx); err != nil {
+			_ = local.Close()
+		}
+		lcancel()
+		_ = ln.Close()
 	}
-	lcancel()
-	_ = ln.Close()
 	js.Close()
 	tm.Close()
 	if mounts != nil {
