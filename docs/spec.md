@@ -25,7 +25,7 @@ lemuni-drive/
   lemuni-drive-core/               Go 内核（module github.com/LemonITCN/lemuni-drive/lemuni-drive-core）
     cmd/lemuni-drive/              命令行入口（§5）
     internal/...                   见 §21
-    mobile/                        给手机端的绑定层（gomobile / c-shared，§14.3；手机端阶段再建）
+    mobile/                        给手机端的绑定层（gomobile / c-shared + NAPI，§14.3；独立 Go 模块）
   lemuni-drive-web/                Vue 3 + Vite + TypeScript Web 界面，dist 打包时嵌进内核
   lemuni-drive-macos/              macOS 客户端（Swift/AppKit + File Provider 扩展）
   lemuni-drive-windows/            Windows 客户端（WPF net48，纯代码界面）
@@ -421,9 +421,15 @@ lemuni-drive version
 
 ### 14.3 手机端
 
-- 状态：绑定层与三端 App 都还没有开始（spec §20 第 5–7 期）。
-- Android：gomobile 生成 AAR；iOS：gomobile 生成 XCFramework；HarmonyOS：`-buildmode=c-shared` + NAPI 适配层。
-- 绑定层（`lemuni-drive-core/mobile`）只暴露：`Start(dataDir)`、`Stop()`、`Call(method, path, headersJSON, body) -> (status, headersJSON, body)`、`OpenStream(...)`（大文件读写与事件流）。手机界面调用的就是 §15 接口。
+- 状态：绑定层已完成（三个产物本机可构建，见 `lemuni-drive-core/mobile/README.md`）；三端 App 还没有开始（spec §20 第 5–7 期）。
+- Android：gomobile 生成 AAR（`cn.lemonit.lemunidrive.mobile.Mobile`，arm64-v8a / armeabi-v7a / x86_64，minSdk 26）；iOS：gomobile 生成 XCFramework（Objective-C 前缀 `LMD`，iOS 16 起）；HarmonyOS NEXT：用 OHOS SDK 的 clang 交叉编译 `-buildmode=c-shared` 的 `libLemuniDriveCore.so`（C 接口 `lmd_*`）+ NAPI 适配层 `liblemunidrive_napi.so`（arm64-v8a）。构建脚本 `scripts/build-mobile-{android,ios,harmony}.sh`，产物在 `dist/mobile/`、不进 git，脚本会核对导出符号。
+- 绑定层（`lemuni-drive-core/mobile`，独立 Go 模块，`replace` 指向内核模块）只暴露：
+  - `Start(dataDir, optionsJSON)`、`Stop()`、`IsRunning()`、`Version()`：进程内启动 / 停止内核（`daemon.Options.Embedded`）；同一时间一个实例，Stop 后可再 Start；
+  - `Call(method, path, headersJSON, body) -> Response{Status, HeadersJSON, Body}`：一次完整请求（响应上限 64 MiB），接口层错误照常以状态码返回；
+  - `OpenStream(method, path, headersJSON) -> Stream`（`Read(max)` / `Close()`，大文件下载与 Range）、`OpenUpload(method, path, headersJSON, contentLength) -> Upload`（`Write` / `Finish` / `Abort`，大文件上传与断点续传分段）、`SubscribeEvents(query) -> Events`（`Next()` 返回 `{"event","data"}` JSON，空字符串表示结束）。
+  - 手机界面调用的就是 §15 接口，身份为本机所有者；不监听端口、不建 socket（对外服务仍可在 App 里经 `PATCH /api/v1/server` 打开）。
+- 手机端关闭：挂载（嵌入模式不建挂载管理器）、开机自启与自升级（不接入）、本机文件桥（`engine.DisableHostBridge()`：`/host/*`、MCP host_* 工具、本机路径的传输与定时任务一律拒绝）。配置只来自 optionsJSON 与数据目录里的配置文件，不读进程环境变量；临时目录默认 `<数据目录>/tmp`。
+- HarmonyOS 风险：Go c-shared 在 linux/arm64 用 initial-exec TLS，标准 musl 的 dlopen 会拒绝；HarmonyOS 上是否能加载须真机确认（README 写了确认与替代办法）。
 - 手机端不提供挂载与系统服务；iOS 用 File Provider 扩展把存储接入「文件」App（后续阶段）；Android 用 DocumentsProvider 接入系统文件选择器（后续阶段）；HarmonyOS 对应 FileAccessExtension（后续阶段）。
 
 ## 15. HTTP 接口约定
@@ -595,5 +601,5 @@ lemuni-drive-core/
     tui/                  交互式菜单
     cliclient/            本机控制通道客户端、AI 客户端接入片段
     trash/                回收站（驱动原生回收站或 /.lemuni-trash）
-  mobile/                 手机绑定层（尚未开始）
+  mobile/                 手机绑定层（§14.3，独立 Go 模块）
 ```
