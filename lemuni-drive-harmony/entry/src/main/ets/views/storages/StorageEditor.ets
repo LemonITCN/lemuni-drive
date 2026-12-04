@@ -1,14 +1,14 @@
 import { app } from '../../model/AppModel';
 import { api, errText } from '../../core/Api';
-import { authPrefill, buildConfig, BuildResult, endpointChanged, FormValues, initialValues, isWebViewMode,
-  needsInteractiveAuth } from '../../core/DriverForm';
+import { authPrefill, buildConfig, BuildResult, currentMode, endpointChanged, FormValues, initialValues, loginAction,
+  needsInteractiveAuth, savedAccount } from '../../core/DriverForm';
 import { validStorageName } from '../../core/Format';
 import { pick, t } from '../../core/I18n';
 import { DriverInfo, Field, StorageInfo } from '../../core/Types';
 import { theme, Type } from '../../theme/Theme';
 import { Icons } from '../../theme/Icons';
 import { Icon } from '../../components/Icon';
-import { Btn, BtnKind, EmptyState, Field2, Note, SwitchRow } from '../../components/Controls';
+import { Btn, BtnKind, EmptyState, Field2, FieldLabel, Note, SwitchRow } from '../../components/Controls';
 import { SheetFrame } from '../../components/Sheet';
 import { FieldsForm } from './FieldsForm';
 import { LoginSheet } from './LoginSheet';
@@ -37,7 +37,9 @@ const GROUPS: string[] = ['netdisk', 'object', 'protocol', 'local'];
 
 /**
  * 添加 / 编辑存储：先选驱动（按网盘、对象存储、文件协议、本机分组，可搜索），再填驱动表单。
- * 需要交互授权的登录方式（扫码、粘贴 Cookie / 令牌、官方登录页）先登录，拿到会话再保存（auth_session）。
+ * 登录方式下拉右边是登录按钮（文字随方式变化：扫码登录 / 打开官方登录页 / 粘贴 Cookie / 粘贴令牌 / 设备码授权 / 授权），
+ * 按钮右边是状态（未登录 / 已登录：<账号> / 需要重新登录），见 docs/desktop.md §6.1.1。
+ * 添加时先登录，拿到会话再保存（auth_session）；编辑时直接对这个存储重新登录（结果由内核写回配置）。
  */
 @ComponentV2
 export struct StorageEditor {
@@ -59,6 +61,10 @@ export struct StorageEditor {
   @Local authSession: string = '';
   @Local loginOpen: boolean = false;
   @Local driversError: string = '';
+  /** 本次在表单里登录成功（添加时得到 authSession；编辑时已写回存储） */
+  @Local loginDone: boolean = false;
+  /** 本次登录得到的账号显示名 */
+  @Local account: string = '';
 
   aboutToAppear(): void {
     app.loadDrivers().then(() => {
@@ -104,6 +110,8 @@ export struct StorageEditor {
     this.values = initialValues(d.fields ?? []);
     this.errors = {};
     this.authSession = '';
+    this.loginDone = false;
+    this.account = '';
     if (this.name.length === 0) {
       let n = d.id;
       let i = 2;
@@ -124,12 +132,88 @@ export struct StorageEditor {
     return this.driver !== null && needsInteractiveAuth(this.driver.auth, this.fields(), this.values);
   }
 
-  private webviewMode(): boolean {
+  private mode(): string {
+    return this.driver !== null ? currentMode(this.driver.auth, this.fields(), this.values) : '';
+  }
+
+  /** 编辑时改了登录方式（重新登录用的是已保存的配置，所以要先保存） */
+  private modeChanged(): boolean {
     const d = this.driver;
-    if (d === null || d.auth === undefined || d.auth === null || (d.auth.mode_field ?? '').length === 0) {
+    const s = this.editing;
+    if (d === null || s === null || d.auth === undefined || d.auth === null || (d.auth.mode_field ?? '').length === 0) {
       return false;
     }
-    return isWebViewMode(d.auth, this.values[d.auth.mode_field ?? ''] ?? '');
+    const before = currentMode(d.auth, this.fields(), initialValues(this.fields(), s.config));
+    return before !== this.mode();
+  }
+
+  /** none 未登录 / ok 已登录 / expired 需要重新登录 / save 改了登录方式，保存后再登录 */
+  private loginState(): string {
+    if (this.loginDone) {
+      return 'ok';
+    }
+    const s = this.editing;
+    if (s === null) {
+      return 'none';
+    }
+    if (this.modeChanged()) {
+      return 'save';
+    }
+    return s.status === 'auth_expired' ? 'expired' : 'ok';
+  }
+
+  private accountName(): string {
+    if (this.account.length > 0) {
+      return this.account;
+    }
+    if (this.editing !== null && !this.loginDone && !this.modeChanged()) {
+      return savedAccount(this.driver, this.editing.config);
+    }
+    return '';
+  }
+
+  private statusText(): string {
+    const st = this.loginState();
+    if (st === 'ok') {
+      const a = this.accountName();
+      return a.length > 0 ? t('storages.loggedInAs', a) : t('storages.loggedIn');
+    }
+    if (st === 'expired') {
+      return t('storages.needRelogin');
+    }
+    if (st === 'save') {
+      return t('storages.saveThenLogin');
+    }
+    return t('storages.notLoggedIn');
+  }
+
+  private statusColor(): ResourceColor {
+    const st = this.loginState();
+    if (st === 'ok') {
+      return theme.c.success;
+    }
+    if (st === 'expired') {
+      return theme.c.warning;
+    }
+    return theme.c.text3;
+  }
+
+  private action(): string {
+    return this.driver !== null ? loginAction(this.driver.auth, this.mode()) : 'authorize';
+  }
+
+  private actionIcon(): string {
+    const a = this.action();
+    if (a === 'webview') {
+      return Icons.globe;
+    }
+    if (a === 'qrcode') {
+      return Icons.qrcode;
+    }
+    if (a === 'cookie' || a === 'token') {
+      return Icons.paste;
+    }
+    return Icons.key;
   }
 
   private setValue(k: string, v: string): void {
@@ -143,6 +227,8 @@ export struct StorageEditor {
     const d = this.driver;
     if (d !== null && d.auth !== undefined && d.auth !== null && d.auth.mode_field === k) {
       this.authSession = '';
+      this.loginDone = false;
+      this.account = '';
     }
   }
 
@@ -258,54 +344,42 @@ export struct StorageEditor {
       }
       Column({ space: 16 }) {
         Field2({
-          label: t('storages.name'), value: this.name, required: true, help: t('storages.nameHelp'), error: this.nameErr,
+          label: t('storages.name'), value: this.name, required: true, help: t('storages.nameHelp'), tip: true, error: this.nameErr,
           onChange: (v: string) => {
             this.name = v;
           }
         })
+        if (this.needAuth() && this.driver !== null && (this.driver.auth?.mode_field ?? '').length === 0) {
+          // 只有一种登录方式（没有登录方式下拉）：登录按钮与状态单独一行
+          Column({ space: 6 }) {
+            FieldLabel({ label: t('storages.signIn') })
+            Row({ space: 10 }) {
+              this.loginButton()
+            }
+            .width('100%')
+            this.loginBelow()
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+        }
         FieldsForm({
           fields: this.fields(),
           values: this.values,
           errors: this.errors,
           original: this.editing?.config,
+          auth: this.driver?.auth ?? null,
+          modeSlot: (): void => this.loginButton(),
+          modeBelow: (): void => this.loginBelow(),
           onChange: (k: string, v: string) => this.setValue(k, v)
         })
       }
       .card()
-      if (this.needAuth()) {
-        Column({ space: 10 }) {
-          Row({ space: 8 }) {
-            Icon({ d: this.authSession.length > 0 ? Icons.success : Icons.qrcode, iconSize: 20,
-              color: this.authSession.length > 0 ? theme.c.success : theme.c.accent })
-            Text(this.authSession.length > 0 ? t('storages.loggedIn') :
-              (this.editing !== null ? t('storages.loginEditHint') : t('storages.loginHint')))
-              .fontSize(Type.subhead)
-              .fontColor(theme.c.text)
-              .layoutWeight(1)
-          }
-          .width('100%')
-          if (this.webviewMode()) {
-            Text(t('storages.webviewHint')).fontSize(Type.caption).fontColor(theme.c.text3)
-          }
-          if (this.editing === null) {
-            Btn({
-              label: this.authSession.length > 0 ? t('storages.loginAgain') : t('storages.login'),
-              icon: this.webviewMode() ? Icons.globe : Icons.qrcode,
-              kind: this.authSession.length > 0 ? BtnKind.SECONDARY : BtnKind.PRIMARY,
-              onTap: () => {
-                this.loginOpen = true;
-              }
-            })
-          }
-        }
-        .card()
-      }
       Column({ space: 4 }) {
-        SwitchRow({ label: t('storages.readOnly'), help: t('storages.readOnlyHelp'), value: this.readOnly,
+        SwitchRow({ label: t('storages.readOnly'), help: t('storages.readOnlyHelp'), tip: true, value: this.readOnly,
           onChange: (v: boolean) => {
             this.readOnly = v;
           } })
-        SwitchRow({ label: t('storages.hiddenAI'), help: t('storages.hiddenAIHelp'), value: this.hiddenAI,
+        SwitchRow({ label: t('storages.hiddenAI'), help: t('storages.hiddenAIHelp'), tip: true, value: this.hiddenAI,
           onChange: (v: boolean) => {
             this.hiddenAI = v;
           } })
@@ -325,6 +399,49 @@ export struct StorageEditor {
       }
     }
     .width('100%')
+  }
+
+  /** 登录按钮（宽屏时右边紧跟状态）。放在登录方式下拉的右边。 */
+  @Builder
+  loginButton() {
+    if (this.needAuth()) {
+      Btn({
+        label: t('login.action.' + this.action()),
+        icon: this.actionIcon(),
+        kind: this.loginState() === 'ok' ? BtnKind.SECONDARY : BtnKind.PRIMARY,
+        disabled: this.loginState() === 'save',
+        onTap: () => {
+          this.loginOpen = true;
+        }
+      })
+      if (app.wide) {
+        this.statusView()
+      }
+    }
+  }
+
+  /** 窄屏时状态放在下一行。 */
+  @Builder
+  loginBelow() {
+    if (this.needAuth() && !app.wide) {
+      this.statusView()
+    }
+  }
+
+  @Builder
+  statusView() {
+    Row({ space: 5 }) {
+      Icon({ d: this.loginState() === 'ok' ? Icons.success : (this.loginState() === 'expired' ? Icons.warning : Icons.info),
+        iconSize: 15, color: this.statusColor() })
+      Text(this.statusText())
+        .fontSize(Type.footnote)
+        .fontColor(this.loginState() === 'ok' ? theme.c.text2 : this.statusColor())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+    }
+    .flexShrink(1)
+    .constraintSize({ maxWidth: app.wide ? 200 : undefined })
   }
 
   @Builder
@@ -359,15 +476,23 @@ export struct StorageEditor {
       })
       if (this.loginOpen && this.driver !== null) {
         LoginSheet({
-          storageId: 0,
+          storageId: this.editing !== null ? this.editing.id : 0,
           driverId: this.driver.id,
           config: authPrefill(this.fields(), this.values),
-          title: t('storages.loginTitle', pick(this.driver.name, this.driver.name_en)),
+          title: this.editing !== null ? t('storages.reloginTitle', this.editing.name) :
+            t('storages.loginTitle', pick(this.driver.name, this.driver.name_en)),
           onClose: () => {
             this.loginOpen = false;
           },
-          onDone: (session: string) => {
-            this.authSession = session;
+          onDone: (session: string, account: string) => {
+            if (this.editing === null) {
+              this.authSession = session;
+            } else {
+              app.showToast(t('storages.loginOk'));
+              app.refreshStorages();
+            }
+            this.loginDone = true;
+            this.account = account;
             this.loginOpen = false;
             this.err = '';
           }

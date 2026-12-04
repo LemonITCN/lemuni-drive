@@ -165,6 +165,49 @@ test('登录方式与是否需要交互授权', () => {
   assert.equal(pre.cookie, undefined);
 });
 
+test('表单不画 from_auth 字段，说明按语言取且可为空', () => {
+  const v = DF.initialValues(fields);
+  const keys = DF.formFields(fields, v).map((f) => f.key);
+  assert.ok(!keys.includes('cookie'), 'Cookie 由登录写入，不画输入框');
+  assert.ok(keys.includes('login_mode'));
+  assert.equal(DF.helpOf({ key: 'a', label: 'A', type: 'text', help: '中文', help_en: 'English' }, true), 'English');
+  assert.equal(DF.helpOf({ key: 'a', label: 'A', type: 'text', help: '中文', help_en: 'English' }, false), '中文');
+  assert.equal(DF.helpOf({ key: 'a', label: 'A', type: 'text', help: '中文' }, true), '中文', '缺英文时用中文');
+  assert.equal(DF.helpOf({ key: 'a', label: 'A', type: 'text', help: '  ' }, false), '', '空白说明不显示「i」');
+});
+
+test('登录按钮文字随登录方式变化', () => {
+  const auth = { modes: ['web_qrcode', 'web_login', 'paste_cookie', 'paste_token', 'openapi_device', 'device_code', 'auth_code', 'open_qrcode', 'oauth_web'],
+    mode_field: 'login_mode', webview_modes: ['web_login', 'oauth_web'] };
+  assert.equal(DF.loginAction(auth, 'web_qrcode'), 'qrcode');
+  assert.equal(DF.loginAction(auth, 'open_qrcode'), 'qrcode');
+  assert.equal(DF.loginAction(auth, 'web_login'), 'webview');
+  assert.equal(DF.loginAction(auth, 'oauth_web'), 'webview');
+  assert.equal(DF.loginAction(auth, 'paste_cookie'), 'cookie');
+  assert.equal(DF.loginAction(auth, 'paste_token'), 'token');
+  assert.equal(DF.loginAction(auth, 'openapi_device'), 'device');
+  assert.equal(DF.loginAction(auth, 'device_code'), 'device');
+  assert.equal(DF.loginAction(auth, 'auth_code'), 'authorize');
+  assert.equal(DF.currentMode({ modes: ['auth_code'] }, [], {}), 'auth_code', '只有一种方式时就是它');
+  assert.equal(DF.currentMode(auth, fields, DF.initialValues(fields)), 'web_qrcode');
+});
+
+test('webview 方式按本端能力显示或隐藏', () => {
+  const auth = { modes: ['web_qrcode', 'web_login'], mode_field: 'login_mode', webview_modes: ['web_login'] };
+  const f = { key: 'login_mode', label: '', type: 'select', options: [{ value: 'web_qrcode', label: 'a' }, { value: 'web_login', label: 'b' }] };
+  assert.equal(DF.modeOptions(f, auth, true).length, 2);
+  assert.deepEqual(DF.modeOptions(f, auth, false).map((o) => o.value), ['web_qrcode']);
+  assert.equal(DF.CLIENT_WEBVIEW, true, '鸿蒙端能内嵌官方登录页');
+});
+
+test('已保存配置里的账号名', () => {
+  const d = { id: 'baidu', name: '', account_field: 'username' };
+  assert.equal(DF.savedAccount(d, { username: 'alice' }), 'alice');
+  assert.equal(DF.savedAccount(d, { username: { set: true } }), '');
+  assert.equal(DF.savedAccount({ id: 'x', name: '' }, { username: 'alice' }), '', '没声明 account_field 时不显示');
+  assert.equal(DF.savedAccount(d, undefined), '');
+});
+
 test('WebLogin：域名匹配含子域名、不含相似域名', () => {
   assert.ok(WL.domainMatches('.baidu.com', 'baidu.com'));
   assert.ok(WL.domainMatches('pan.baidu.com', 'baidu.com'));

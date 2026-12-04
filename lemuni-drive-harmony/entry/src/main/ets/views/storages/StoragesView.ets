@@ -2,6 +2,7 @@ import { app, MenuItem, PageId } from '../../model/AppModel';
 import { api } from '../../core/Api';
 import { pick, t } from '../../core/I18n';
 import { StorageInfo } from '../../core/Types';
+import { savedAccount } from '../../core/DriverForm';
 import { theme, Type } from '../../theme/Theme';
 import { Icons } from '../../theme/Icons';
 import { Icon } from '../../components/Icon';
@@ -62,6 +63,12 @@ export struct StoragesView {
   private driverName(id: string): string {
     const d = app.driver(id);
     return d !== undefined ? pick(d.name, d.name_en) : id;
+  }
+
+  /** 卡片副标题：驱动名，有账号名时附上账号（DriverInfo.account_field）。 */
+  private subtitle(s: StorageInfo): string {
+    const a = savedAccount(app.driver(s.driver), s.config);
+    return a.length > 0 ? this.driverName(s.driver) + ' · ' + a : this.driverName(s.driver);
   }
 
   private statusColor(s: string | undefined): ResourceColor {
@@ -143,7 +150,7 @@ export struct StoragesView {
         Column({ space: 2 }) {
           Text(s.name).fontSize(Type.body).fontWeight(FontWeight.Medium).fontColor(theme.c.text).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.driverName(s.driver)).fontSize(Type.caption).fontColor(theme.c.text3).maxLines(1)
+          Text(this.subtitle(s)).fontSize(Type.caption).fontColor(theme.c.text3).maxLines(1)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -200,7 +207,7 @@ export struct StoragesView {
           title: t('nav.storages'),
           subtitle: app.managing !== null ? app.managing.name : '',
           showBack: !app.wide && app.fromMore,
-          onBack: () => app.go(PageId.MORE),
+          onBack: () => app.go(PageId.SETTINGS_HOME),
           actions: (): void => this.actions()
         })
         if (this.loading) {

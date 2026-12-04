@@ -3,7 +3,7 @@ import { files } from '../../model/FilesModel';
 import { pickFilesAndUpload, pickPhotosAndUpload, saveToDevice, shareFile } from '../../model/FileActions';
 import { Crumb, crumbs, fileIcon, formatSize, formatTime, validFileName } from '../../core/Format';
 import { t } from '../../core/I18n';
-import { Entry } from '../../core/Types';
+import { Entry, StorageInfo } from '../../core/Types';
 import { theme, Type } from '../../theme/Theme';
 import { Icons } from '../../theme/Icons';
 import { Icon } from '../../components/Icon';
@@ -12,6 +12,7 @@ import { PreviewView } from './PreviewView';
 import { DirPicker } from './DirPicker';
 import { PropertiesSheet } from './PropertiesSheet';
 import { ShareLinkSheet } from './ShareLinkSheet';
+import { storageMenuItems } from '../storages/StorageRequests';
 
 /**
  * 文件浏览：根目录列出全部存储与远程服务器（§7），其下按目录浏览。
@@ -145,11 +146,15 @@ export struct FilesView {
 
   private entryMenu(e: Entry): void {
     if (e.kind === 'storage' || e.kind === 'remote') {
-      app.showMenu(e.name, [
-        new MenuItem(t('files.open'), Icons.folder, () => files.open(e.path)),
-        new MenuItem(e.kind === 'remote' ? t('nav.remotes') : t('nav.storages'), Icons.settings,
-          () => app.go(e.kind === 'remote' ? PageId.REMOTES : PageId.STORAGES)),
-      ]);
+      const items: MenuItem[] = [new MenuItem(t('files.open'), Icons.folder, () => files.open(e.path))];
+      const st = e.kind === 'storage' ? app.storages.find((x: StorageInfo) => x.name === e.name) : undefined;
+      if (st !== undefined) {
+        storageMenuItems(st).forEach((it: MenuItem) => items.push(it));
+      } else {
+        items.push(new MenuItem(t('storages.manageInSettings'), Icons.settings,
+          () => app.openSettings(e.kind === 'remote' ? PageId.REMOTES : PageId.STORAGES)));
+      }
+      app.showMenu(e.name, items);
       return;
     }
     const items: MenuItem[] = [];
@@ -423,7 +428,7 @@ export struct FilesView {
       if (files.atRoot) {
         EmptyState({
           icon: Icons.drive, title: t('files.noStorages'), message: t('files.noStoragesHint'), action: t('storages.add'),
-          onAction: () => app.go(PageId.STORAGES)
+          onAction: () => app.requestStorage('add')
         })
       } else {
         EmptyState({

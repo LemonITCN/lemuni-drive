@@ -12,7 +12,11 @@ import { prefs } from './Prefs';
 
 const TAG = 'LemuniDrive';
 
-/** 页面（与桌面端侧栏一一对应；手机上前三个在底部标签栏，其余在「更多」里）。 */
+/**
+ * 页面（docs/desktop.md §6.1）：主界面只有文件、传输、回收站；存储、远程服务器、对外服务、MCP 令牌、通用设置、关于
+ * 都收在「设置」里。手机上「设置」是底部标签栏的一页（SETTINGS_HOME，列出各分类）；宽屏上点侧栏底部齿轮进入设置，
+ * 侧栏换成设置分类列表。
+ */
 export enum PageId {
   FILES = 'files',
   TRANSFERS = 'transfers',
@@ -23,7 +27,26 @@ export enum PageId {
   SERVER = 'server',
   SETTINGS = 'settings',
   ABOUT = 'about',
-  MORE = 'more'
+  /** 手机上的设置首页（分类列表） */
+  SETTINGS_HOME = 'settings_home'
+}
+
+/** 设置里的分类页（顺序与桌面端设置窗口一致）。 */
+export const SETTINGS_PAGES: string[] = [PageId.SETTINGS, PageId.STORAGES, PageId.REMOTES, PageId.SERVER, PageId.TOKENS,
+  PageId.ABOUT];
+
+/** 主界面的页。 */
+export const MAIN_PAGES: string[] = [PageId.FILES, PageId.TRANSFERS, PageId.TRASH];
+
+/** 从侧栏、文件页等处发起的存储操作（添加 / 编辑 / 重新登录），由 Shell 统一弹出对应面板。 */
+export class StorageReq {
+  kind: string;
+  storage: StorageInfo | null;
+
+  constructor(kind: string, storage: StorageInfo | null) {
+    this.kind = kind;
+    this.storage = storage;
+  }
 }
 
 export class ToastItem {
@@ -95,8 +118,12 @@ export class AppModel {
   @Trace windowWidth: number = 360;
   @Trace windowHeight: number = 780;
   @Trace section: string = PageId.FILES;
-  /** 手机上从「更多」进入的页（返回回到「更多」） */
+  /** 手机上从「设置」首页进入的分类页（返回回到设置首页） */
   @Trace fromMore: boolean = false;
+  /** 进入设置前所在的主界面页（宽屏退出设置时回到这里） */
+  @Trace lastMain: string = PageId.FILES;
+  @Trace storageReq: StorageReq | null = null;
+  @Trace remotes: Remote[] = [];
   @Trace managing: Remote | null = null;
   @Trace toast: ToastItem | null = null;
   @Trace dialog: DialogReq | null = null;
@@ -136,6 +163,15 @@ export class AppModel {
   setWindowSize(w: number, h: number): void {
     this.windowWidth = w;
     this.windowHeight = h;
+    // 折叠屏展开、分屏变宽：设置首页在宽屏上没有单独的页，换成第一个分类
+    if (this.wide && this.section === PageId.SETTINGS_HOME) {
+      this.go(PageId.SETTINGS);
+    }
+  }
+
+  /** 当前是否在设置里（宽屏时侧栏换成设置分类）。 */
+  get inSettings(): boolean {
+    return this.section === PageId.SETTINGS_HOME || SETTINGS_PAGES.includes(this.section);
   }
 
   // ---------------- 内核 ----------------
@@ -260,6 +296,22 @@ export class AppModel {
     } catch (e) {
       // 页面自己会显示错误
     }
+    this.refreshRemotes();
+  }
+
+  /** 侧栏「位置」里的远程服务器（管理服务器模式下没有）。 */
+  async refreshRemotes(): Promise<void> {
+    if (this.managing !== null) {
+      this.remotes = [];
+      return;
+    }
+    try {
+      const list = itemsOf<Remote>(await api.get<Object>('/remotes'));
+      list.sort((a: Remote, b: Remote) => a.name.localeCompare(b.name));
+      this.remotes = list;
+    } catch (e) {
+      // 侧栏不显示错误；设置里的远程服务器页会显示
+    }
   }
 
   async loadDrivers(): Promise<DriverInfo[]> {
@@ -283,6 +335,29 @@ export class AppModel {
   go(section: string, fromMore: boolean = false): void {
     this.section = section;
     this.fromMore = fromMore;
+    if (MAIN_PAGES.includes(section)) {
+      this.lastMain = section;
+    }
+  }
+
+  /** 打开设置里的某个分类：手机上从设置首页进入（返回回到首页），宽屏上直接切到该分类。 */
+  openSettings(page: string = PageId.SETTINGS): void {
+    if (this.wide) {
+      this.go(page === PageId.SETTINGS_HOME ? PageId.SETTINGS : page);
+    } else {
+      this.go(page, page !== PageId.SETTINGS_HOME);
+    }
+  }
+
+  /** 退出设置，回到进入前的主界面页。 */
+  closeSettings(): void {
+    this.go(this.lastMain);
+  }
+
+  /** 添加存储 / 编辑 / 重新登录（Shell 弹出对应面板）。 */
+  requestStorage(kind: string, s: StorageInfo | null = null): void {
+    this.loadDrivers().catch(() => {});
+    this.storageReq = new StorageReq(kind, s);
   }
 
   openFiles(path: string): void {
@@ -298,7 +373,7 @@ export class AppModel {
     this.drivers = [];
     this.storages = [];
     this.refreshStorages();
-    this.go(r === null ? PageId.REMOTES : PageId.STORAGES);
+    this.openSettings(r === null ? PageId.REMOTES : PageId.STORAGES);
   }
 
   /** 系统返回键：先关弹层，再交给当前页，再回到「更多」。 */
@@ -312,12 +387,20 @@ export class AppModel {
       this.dialog = null;
       return true;
     }
+    if (this.storageReq !== null) {
+      this.storageReq = null;
+      return true;
+    }
     const h = this.backHandlers.get(this.section);
     if (h !== undefined && h()) {
       return true;
     }
     if (!this.wide && this.fromMore) {
-      this.go(PageId.MORE);
+      this.go(PageId.SETTINGS_HOME);
+      return true;
+    }
+    if (this.wide && this.inSettings) {
+      this.closeSettings();
       return true;
     }
     // 手机上其他标签页按返回先回到「文件」，再按才退出
@@ -381,6 +464,16 @@ export class AppModel {
     } catch (e) {
       this.fail(e as Error);
     }
+  }
+
+  /** 用系统浏览器打开 https 地址（授权页等）；打不开时复制地址。 */
+  openUrl(u: string): void {
+    const c = this.context;
+    if (c === null || !u.startsWith('https://')) {
+      this.copy(u);
+      return;
+    }
+    c.openLink(u, { appLinkingOnly: false }).catch(() => this.copy(u, t('login.urlCopied')));
   }
 
   applySystemBars(): void {

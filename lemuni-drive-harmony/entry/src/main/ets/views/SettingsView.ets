@@ -142,10 +142,10 @@ export struct SettingsView {
   build() {
     Column() {
       PageHeader({
-        title: t('nav.settings'),
+        title: t('nav.general'),
         subtitle: app.managing !== null ? app.managing.name : '',
         showBack: !app.wide && app.fromMore,
-        onBack: () => app.go(PageId.MORE)
+        onBack: () => app.go(PageId.SETTINGS_HOME)
       })
       Scroll() {
         Column({ space: 14 }) {
@@ -185,19 +185,19 @@ export struct SettingsView {
               action: t('common.retry'), onAction: () => this.load() })
           } else {
             Column({ space: 16 }) {
-              Field2({ label: t('settings.timezone'), value: this.tz, placeholder: 'Asia/Shanghai', help: t('settings.timezoneHelp'),
+              Field2({ label: t('settings.timezone'), value: this.tz, placeholder: 'Asia/Shanghai', help: t('settings.timezoneHelp'), tip: true,
                 onChange: (v: string) => {
                   this.tz = v;
                 } })
-              Field2({ label: t('settings.trashDays'), value: this.trashDays, numeric: true, help: t('settings.trashDaysHelp'),
+              Field2({ label: t('settings.trashDays'), value: this.trashDays, numeric: true, help: t('settings.trashDaysHelp'), tip: true,
                 onChange: (v: string) => {
                   this.trashDays = v;
                 } })
-              Field2({ label: t('settings.concurrency'), value: this.concurrency, numeric: true, help: t('settings.concurrencyHelp'),
+              Field2({ label: t('settings.concurrency'), value: this.concurrency, numeric: true, help: t('settings.concurrencyHelp'), tip: true,
                 onChange: (v: string) => {
                   this.concurrency = v;
                 } })
-              SwitchRow({ label: t('settings.allowUser'), help: t('settings.allowUserHelp'), value: this.allowUser,
+              SwitchRow({ label: t('settings.allowUser'), help: t('settings.allowUserHelp'), tip: true, value: this.allowUser,
                 onChange: (v: boolean) => {
                   this.allowUser = v;
                 } })

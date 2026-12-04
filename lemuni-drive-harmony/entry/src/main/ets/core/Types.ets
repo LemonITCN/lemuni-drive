@@ -84,6 +84,8 @@ export interface DriverInfo {
   network?: boolean;
   icon?: string;
   hidden?: boolean;
+  /** 存放账号显示名的配置键（from_auth 的非密钥字段），界面显示「已登录：<账号>」 */
+  account_field?: string;
 }
 
 export interface StorageInfo {
@@ -130,6 +132,8 @@ export interface AuthStep {
   expires_at?: string;
   poll_after?: number;
   webview?: WebViewSpec;
+  /** 登录成功（done）时的账号显示名，驱动给不出时为空 */
+  account?: string;
 }
 
 export interface LoginStart {

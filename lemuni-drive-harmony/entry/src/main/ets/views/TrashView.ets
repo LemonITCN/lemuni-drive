@@ -125,7 +125,7 @@ export struct TrashView {
         title: t('nav.trash'),
         subtitle: this.storage.length > 0 ? this.storage : t('trash.subtitle'),
         showBack: !app.wide && app.fromMore,
-        onBack: () => app.go(PageId.MORE),
+        onBack: () => app.go(PageId.SETTINGS_HOME),
         actions: (): void => this.actions()
       })
       if (this.loading) {

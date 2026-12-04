@@ -53,7 +53,8 @@ export struct LoginSheet {
   @Param config: Record<string, Object> = {};
   @Param title: string = '';
   @Event onClose: () => void = () => {};
-  @Event onDone: (session: string) => void = () => {};
+  /** 登录成功：会话 ID 与账号显示名（AuthStep.account，驱动给不出时为空） */
+  @Event onDone: (session: string, account: string) => void = () => {};
   @Local session: string = '';
   @Local step: AuthStep | null = null;
   @Local err: string = '';
@@ -123,7 +124,8 @@ export struct LoginSheet {
     if (s.kind === 'done') {
       this.stop();
       const session = this.session;
-      setTimeout(() => this.onDone(session), 500);
+      const account = (s.account ?? '').trim();
+      setTimeout(() => this.onDone(session, account), 500);
       return;
     }
     if (s.kind === 'webview') {
@@ -291,7 +293,11 @@ export struct LoginSheet {
               .onClick(() => app.copy(this.step?.user_code ?? ''))
           }
           if ((this.step.url ?? '').startsWith('https://')) {
-            Btn({ label: t('login.copyURL'), icon: Icons.copy, onTap: () => app.copy(this.step?.url ?? '') })
+            Row({ space: 10 }) {
+              Btn({ label: t('login.openAuthPage'), kind: BtnKind.PRIMARY, icon: Icons.globe,
+                onTap: () => app.openUrl(this.step?.url ?? '') })
+              Btn({ label: t('login.copyURL'), icon: Icons.copy, onTap: () => app.copy(this.step?.url ?? '') })
+            }
             Text(this.step.url).fontSize(Type.caption).fontFamily(Type.mono).fontColor(theme.c.text3).wordBreak(WordBreak.BREAK_ALL)
           }
           Row({ space: 8 }) {
@@ -305,6 +311,14 @@ export struct LoginSheet {
         Column({ space: 16 }) {
           if ((this.step.message ?? '').length > 0) {
             Text(this.step.message).fontSize(Type.subhead).fontColor(theme.c.text2)
+          }
+          if ((this.step.url ?? '').startsWith('https://')) {
+            // 授权码登录：先在系统浏览器里授权，再把页面给出的授权码粘贴到下面
+            Row({ space: 10 }) {
+              Btn({ label: t('login.openAuthPage'), kind: BtnKind.PRIMARY, icon: Icons.globe,
+                onTap: () => app.openUrl(this.step?.url ?? '') })
+              Btn({ label: t('login.copyURL'), icon: Icons.copy, small: true, onTap: () => app.copy(this.step?.url ?? '') })
+            }
           }
           FieldsForm({
             fields: this.step.fields ?? [],
