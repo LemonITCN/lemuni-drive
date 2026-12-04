@@ -311,12 +311,12 @@ internal sealed class FilesPage : Page
                 tile.Active = !tile.Active || (Keyboard.Modifiers & ModifierKeys.Control) == 0;
                 tile.Tag = tile.Active;
             };
-            tile.ContextMenuOpening += (_, ev) =>
-            {
-                var items = Menu(new List<JObj> { entry }).ToList();
-                tile.ContextMenu = K.Menu(items);
-            };
             tile.ContextMenu = new ContextMenu();
+            tile.ContextMenuOpening += (_, _) =>
+            {
+                tile.ContextMenu.Items.Clear();
+                K.Fill(tile.ContextMenu.Items, Menu(new List<JObj> { entry }));
+            };
             K.Tip(tile, e.Str("name"));
             AutomationProperties2.SetName(tile, e.Str("name"));
             grid.Children.Add(tile);

@@ -100,7 +100,11 @@ internal sealed class Table : Grid
                 e.Handled = true;
                 return;
             }
-            List.ContextMenu = K.Menu(items);
+            // 在打开前就地换掉菜单项（换掉 ContextMenu 对象本身不一定生效）
+            var cm = List.ContextMenu ?? new ContextMenu();
+            cm.Items.Clear();
+            K.Fill(cm.Items, items);
+            List.ContextMenu = cm;
         };
         List.ContextMenu = new ContextMenu();
         SetColumns(cols);

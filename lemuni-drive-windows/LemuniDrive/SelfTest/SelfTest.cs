@@ -303,8 +303,10 @@ internal static class SelfTest
         catch { }
         await api.Post("/jobs", Json.O("name", "Nightly backup", "kind", "backup", "src", "/Workspace/Documents", "dst", "/Archive/Backups", "interval", 86400, "keep_count", 7, "enabled", true));
         await api.Post("/jobs", Json.O("name", "Photo sync", "kind", "sync", "src", "/Workspace/Photos", "dst", "/Archive/Photos", "cron", "0 2 * * *", "mirror", true, "enabled", true));
-        await api.Post("/admin/users", Json.O("username", "alice", "display_name", "Alice", "password", "Selftest-Strong-Pass-1"));
-        var bob = await api.Post("/admin/users", Json.O("username", "bob", "display_name", "Bob", "password", "Selftest-Strong-Pass-2"));
+        // 示例账号的密码每次随机生成（只存在于临时数据目录里）
+        string Pw() => "St-" + Guid.NewGuid().ToString("N");
+        await api.Post("/admin/users", Json.O("username", "alice", "display_name", "Alice", "password", Pw()));
+        var bob = await api.Post("/admin/users", Json.O("username", "bob", "display_name", "Bob", "password", Pw()));
         try { await api.Put($"/admin/users/{bob.Long("id")}/grants", Json.O("items", Json.A(Json.O("path", "/Workspace", "perm", "write"), Json.O("path", "/Archive/2025", "perm", "read")))); }
         catch { }
         await api.Post("/me/tokens", Json.O("name", "Claude Code", "scope", Json.O("storages", Json.A(Json.O("path", "/", "perm", "write")), "host_paths", new JArr(), "manage", false, "purge", false)));
