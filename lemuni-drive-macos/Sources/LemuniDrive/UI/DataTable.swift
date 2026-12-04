@@ -51,6 +51,12 @@ final class DataTable: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSM
     var dragWriter: ((JSON) -> NSPasteboardWriting?)?
     var dropValidate: ((NSDraggingInfo, JSON?) -> NSDragOperation)?
     var dropAccept: ((NSDraggingInfo, JSON?) -> Bool)?
+    /// 用户点表头改了排序（文件页按目录记住排序）。
+    var onSort: ((String, Bool) -> Void)?
+    /// 文字字号（文件页随密度变化）。
+    var fontSize: CGFloat = 13
+    /// 自绘的淡斑马纹（只画有内容的行，空白处保持干净）；为空时用系统的交替底色。
+    var zebra: NSColor?
 
     init(_ columns: [Column], rowHeight: CGFloat = 24) {
         super.init()
@@ -94,7 +100,7 @@ final class DataTable: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSM
         raw = items
         applySort()
         // 空表不画斑马纹：空状态提示叠在上面时背景干净（Finder 的空文件夹也是这样）
-        table.usesAlternatingRowBackgroundColors = !rows.isEmpty
+        table.usesAlternatingRowBackgroundColors = zebra == nil && !rows.isEmpty
         table.reloadData()
         if keepSelection && !sel.isEmpty {
             let idx = IndexSet(rows.indices.filter { sel.contains(key(rows[$0])) })
@@ -133,6 +139,15 @@ final class DataTable: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSM
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         applySort()
         table.reloadData()
+        if let d = table.sortDescriptors.first, let k = d.key { onSort?(k, d.ascending) }
+    }
+
+    /// 按代码设置排序（不触发 onSort）。
+    func setSort(_ key: String, ascending: Bool) {
+        let cb = onSort
+        onSort = nil
+        table.sortDescriptors = [NSSortDescriptor(key: key, ascending: ascending)]
+        onSort = cb
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -141,7 +156,7 @@ final class DataTable: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSM
         guard let tc = tableColumn, let col = columns.first(where: { $0.id == tc.identifier.rawValue }), row < rows.count else { return nil }
         let item = rows[row]
         if let v = col.view { return v(item) }
-        let id = NSUserInterfaceItemIdentifier("cell." + col.id)
+        let id = NSUserInterfaceItemIdentifier("cell.\(col.id).\(Int(tableView.rowHeight))")
         let cell: NSTableCellView
         if let c = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
             cell = c
@@ -177,13 +192,20 @@ final class DataTable: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSM
         }
         cell.textField?.stringValue = col.text?(item) ?? ""
         cell.textField?.alignment = col.align
-        cell.textField?.font = col.mono ? .monospacedDigitSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 13)
+        cell.textField?.font = col.mono ? .monospacedDigitSystemFont(ofSize: fontSize - 1, weight: .regular) : .systemFont(ofSize: fontSize)
         cell.textField?.textColor = col.tint?(item) ?? (col.secondary ? .secondaryLabelColor : .labelColor)
         cell.imageView?.image = col.icon?(item)
         return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) { onSelect?(selected) }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        guard let z = zebra else { return nil }
+        let v = ZebraRowView()
+        v.stripe = row % 2 == 1 ? z : nil
+        return v
+    }
 
     @objc private func doubleClicked() {
         let r = table.clickedRow
@@ -216,6 +238,16 @@ final class DataTable: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSM
     func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
         let target = (row >= 0 && row < rows.count && dropOperation == .on) ? rows[row] : nil
         return dropAccept?(info, target) ?? false
+    }
+}
+
+/// 淡斑马纹的行。
+final class ZebraRowView: NSTableRowView {
+    var stripe: NSColor?
+    override func drawBackground(in dirtyRect: NSRect) {
+        guard let s = stripe else { return }
+        s.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 0), xRadius: 6, yRadius: 6).fill()
     }
 }
 

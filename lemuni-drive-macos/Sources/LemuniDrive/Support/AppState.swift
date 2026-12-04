@@ -18,7 +18,8 @@ enum App {
 
 /// 界面自己的偏好（UserDefaults，desktop.md §4.2）。
 enum Prefs {
-    static let d = UserDefaults.standard
+    /// 自测时换成临时的偏好域，不碰用户的偏好。
+    static var d = UserDefaults.standard
     static var lang: String { get { d.string(forKey: "lang") ?? "system" } set { d.set(newValue, forKey: "lang") } }
     /// 关窗行为：menubar / dock / quit（desktop.md §8）。
     static var closeAction: String { get { d.string(forKey: "close_action") ?? "menubar" } set { d.set(newValue, forKey: "close_action") } }

@@ -137,6 +137,8 @@ public enum DriverForm {
         if mf.isEmpty { return true }
         let f = driver["fields"].array.first { $0["key"].str == mf }
         let v = values[mf] ?? (f.map(defaultOf) ?? .null)
+        // auth.mode_actions 标成 none 的方式不需要交互登录
+        if auth["mode_actions"][v.str].str == "none" { return false }
         return modes.contains(v.str)
     }
 
@@ -161,11 +163,25 @@ public enum DriverForm {
         return (values[mf] ?? (f.map(defaultOf) ?? .null)).str
     }
 
-    /// 登录按钮的种类（docs/desktop.md §6.1.1：按钮文字随方式变化）。驱动的方式值没有统一分类，按通用约定推断：
-    /// webview_modes 里的是官方登录页；名字含 qr 的是扫码；含 cookie / token 的是粘贴；含 device 的是设备码；其余是授权（OAuth 授权码等）。
-    public enum LoginKind: String, Sendable { case qrcode, webview, cookie, token, device, authorize }
+    /// 登录按钮的种类（docs/desktop.md §6.1.1：按钮文字随方式变化）。
+    /// 内核给了 auth.mode_actions（登录方式 → qrcode / webview / paste_cookie / paste_token / device / authorize / none）时按它；
+    /// 没有该键时按通用约定推断：webview_modes 里的是官方登录页；名字含 qr 的是扫码；含 cookie / token 的是粘贴；含 device 的是设备码；其余是授权（OAuth 授权码等）。
+    public enum LoginKind: String, Sendable { case qrcode, webview, cookie, token, device, authorize, none }
+
+    /// 内核是否提供 auth.mode_actions（同一批新增的还有 login/start 接受未保存的 config）。
+    public static func hasModeActions(_ driver: JSON) -> Bool { driver["auth"]["mode_actions"].isObject }
 
     public static func loginKind(_ driver: JSON, mode: String) -> LoginKind {
+        switch driver["auth"]["mode_actions"][mode].str {
+        case "qrcode": return .qrcode
+        case "webview": return .webview
+        case "paste_cookie": return .cookie
+        case "paste_token": return .token
+        case "device": return .device
+        case "authorize": return .authorize
+        case "none": return .none
+        default: break
+        }
         if driver["auth"]["webview_modes"].stringArray.contains(mode) { return .webview }
         let m = mode.lowercased()
         if m.contains("qr") { return .qrcode }

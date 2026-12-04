@@ -11,7 +11,7 @@ extension App {
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
     /// 标签页与图标。
     static let symbols: [String: String] = [
-        "general": "gearshape", "storages": "externaldrive", "mounts": "externaldrive.connected.to.line.below",
+        "general": "gearshape", "appearance": "paintpalette", "storages": "externaldrive", "mounts": "externaldrive.connected.to.line.below",
         "remotes": "server.rack", "server": "globe", "users": "person.2", "tokens": "key", "audit": "list.bullet.rectangle",
         "advanced": "slider.horizontal.3", "about": "info.circle",
     ]
@@ -64,7 +64,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     static func visibleTabs() -> [String] {
         let st = AppState.shared
         let admin = st.isAdmin
-        var t = ["general", "storages"]
+        var t = ["general", "appearance", "storages"]
         if admin && st.has("mounts") { t.append("mounts") }
         if st.isLocalOwner || (!st.isManaging && admin) { t.append("remotes") }
         if admin { t.append("server") }
@@ -99,6 +99,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if let p = pages[id] { return p }
         let p: Page
         switch id {
+        case "appearance": p = AppearancePage()
         case "storages": p = StoragesPage()
         case "mounts": p = MountsPage()
         case "remotes": p = RemotesPage()
