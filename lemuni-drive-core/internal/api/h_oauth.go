@@ -142,7 +142,7 @@ func (s *Server) hOAuthConsent(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		OAuthRequest
-		Approve     bool              `json:"approve"`
+		Approve bool `json:"approve"`
 		// Grant 是用户勾选的授权范围（与 MCP 令牌相同）；请求里的 scope 是 OAuth 的 scope 参数（只能是 mcp）。
 		Grant       engine.TokenScope `json:"grant"`
 		ExpiresAt   *time.Time        `json:"expires_at,omitempty"`
