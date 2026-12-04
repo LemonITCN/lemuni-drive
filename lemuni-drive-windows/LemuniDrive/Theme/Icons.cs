@@ -23,7 +23,8 @@ internal static class Icons
         ["play"] = 0xE768, ["pause"] = 0xE769, ["stop"] = 0xE71A, ["pin"] = 0xE718, ["unpin"] = 0xE77A, ["filter"] = 0xE71C,
         ["sort"] = 0xE8CB, ["list"] = 0xE8FD, ["grid"] = 0xE80A, ["check"] = 0xE73E, ["move"] = 0xE8DE, ["export"] = 0xEDE1,
         ["power"] = 0xE7E8, ["lock"] = 0xE72E, ["unlock"] = 0xE785, ["qr"] = 0xED14, ["preview"] = 0xE7B3, ["view"] = 0xE7B3,
-        ["chevron-right"] = 0xE76C, ["chevron-down"] = 0xE70D, ["chevron-left"] = 0xE76B,
+        ["chevron-right"] = 0xE76C, ["chevron-down"] = 0xE70D, ["chevron-left"] = 0xE76B, ["chevron-up"] = 0xE70E,
+        ["cut"] = 0xE8C6, ["paste"] = 0xE77F, ["split"] = 0xE90D, ["palette"] = 0xE790, ["bucket"] = 0xE7B8,
         // 状态
         ["warning"] = 0xE7BA, ["error"] = 0xE783, ["success"] = 0xE73E, ["shield"] = 0xEA18, ["history"] = 0xE81C, ["clock"] = 0xE823,
         // 文件类型
@@ -38,21 +39,18 @@ internal static class Icons
         return "";
     }
 
-    /// <summary>按文件名推断图标</summary>
-    public static string ForFile(string name, bool dir)
+    /// <summary>按文件名推断图标（类型划分与卡片的文件标签一致，见 Browse.FileKind）</summary>
+    public static string ForFile(string name, bool dir) => Browse.FileKind(name, dir) switch
     {
-        if (dir) return "folder";
-        var ext = IOPath.GetExtension(name).ToLowerInvariant();
-        return ext switch
-        {
-            ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" or ".heic" or ".svg" or ".tif" or ".tiff" => "image",
-            ".mp4" or ".mov" or ".mkv" or ".avi" or ".wmv" or ".webm" or ".m4v" => "video",
-            ".mp3" or ".wav" or ".flac" or ".aac" or ".m4a" or ".ogg" => "audio",
-            ".zip" or ".7z" or ".rar" or ".tar" or ".gz" or ".bz2" or ".xz" or ".zst" => "archive",
-            ".pdf" => "pdf",
-            ".go" or ".cs" or ".js" or ".ts" or ".py" or ".rs" or ".swift" or ".java" or ".c" or ".cpp" or ".h" or ".sh" or ".ps1" or ".json" or ".yaml" or ".yml" or ".toml" or ".xml" or ".html" or ".css" or ".sql" => "code",
-            ".md" or ".txt" or ".doc" or ".docx" or ".rtf" or ".odt" or ".csv" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".key" => "doc",
-            _ => "file",
-        };
-    }
+        "folder" => "folder",
+        "image" => "image",
+        "video" => "video",
+        "audio" => "audio",
+        "archive" => "archive",
+        "pdf" => "pdf",
+        "code" => "code",
+        "sheet" => "table",
+        "doc" or "slide" or "text" => "doc",
+        _ => "file",
+    };
 }

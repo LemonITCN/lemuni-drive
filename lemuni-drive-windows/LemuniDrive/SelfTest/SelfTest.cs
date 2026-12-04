@@ -153,31 +153,138 @@ internal static class SelfTest
     {
         // 每轮新建主窗口（语言切换后界面文字全部重建）；窗口本身从不显示，只取它的内容离屏渲染
         MainWindow.Instance = null;
+        Prefs.Session = null;
+        AddSampleRoots();
         var w = new MainWindow();
         var root = w.Root;
         w.Content = null;
         mainHost!.Set(root, MainSize);
         WaitIdle(mainHost.Frame, MainSize);
 
-        Page("files-root", () => ShotMain("files-root"));
+        var pane = () => w.CurrentPane!;
+        Page("files-root", () =>
+        {
+            w.Navigate("files", "/");
+            ShotMain("files-root");
+        });
+        Page("files-cards", () =>
+        {
+            w.Navigate("files", "/Workspace");
+            pane().SelectFirstForTest(0);
+            ShotMain("files-cards");
+        });
+        Page("files-cards-small", () =>
+        {
+            w.Navigate("files", "/Workspace/Documents");
+            pane().SetCardSize(96);
+            ShotMain("files-cards-small");
+        });
+        Page("files-cards-large", () =>
+        {
+            w.Navigate("files", "/Workspace/Photos");
+            pane().SetCardSize(240);
+            pane().SelectFirstForTest(1);
+            ShotMain("files-cards-large");
+        });
         Page("files-list", () =>
         {
             w.Navigate("files", "/Workspace");
+            pane().SetViewMode("list");
+            pane().SelectFirstForTest(2);
             ShotMain("files-list");
         });
-        Page("files-icons", () =>
+        Page("files-list-compact", () =>
         {
-            Prefs.FileView = "icons";
-            w.Navigate("files", "/Workspace/Photos");
-            ShotMain("files-icons");
-            Prefs.FileView = "list";
+            Prefs.Density = "compact";
+            Theme.Apply(dark);
+            Prefs.AppearanceChanged.Notify();
+            w.Navigate("files", "/Workspace/Documents");
+            pane().SetViewMode("list");
+            try { ShotMain("files-list-compact"); }
+            finally
+            {
+                Prefs.Density = "comfortable";
+                Theme.Apply(dark);
+                Prefs.AppearanceChanged.Notify();
+            }
         });
         Page("files-search", () =>
         {
             w.Navigate("files", "/Workspace");
-            ((FilesPage)w.Current!).Search("report");
+            pane().Search("report");
             ShotMain("files-search");
         });
+        Page("files-empty", () =>
+        {
+            w.Navigate("files", "/Workspace/Empty");
+            ShotMain("files-empty");
+        });
+        Page("files-split", () =>
+        {
+            w.Navigate("files", "/Workspace");
+            w.ActiveTab!.ToggleSplit(pane());
+            pane().Navigate("/Archive/Documents");
+            pane().SetViewMode("list");
+            ShotMain("files-split");
+            w.ActiveTab!.ToggleSplit(pane());
+        });
+        Page("files-tabs", () =>
+        {
+            w.Navigate("files", "/Workspace/Photos");
+            w.NewTab("/Archive");
+            w.NewTab("/Workspace/Code");
+            ShotMain("files-tabs");
+            w.SelectTab(0);
+        });
+        Page("files-loading-cards", () =>
+        {
+            pane().ShowLoadingForTest("/Workspace/Videos", "cards", false);
+            ShotMain("files-loading-cards", idle: false);
+        });
+        Page("files-loading-list", () =>
+        {
+            pane().ShowLoadingForTest("/Workspace/Videos", "list", false);
+            ShotMain("files-loading-list", idle: false);
+        });
+        Page("files-loading-slow", () =>
+        {
+            pane().ShowLoadingForTest("/BaiduNetdisk/Movies", "cards", true);
+            ShotMain("files-loading-slow", idle: false);
+        });
+        Page("files-error", () =>
+        {
+            pane().ShowLoadingForTest("/BuildArtifacts", "cards", false, new ApiError(401, "auth_expired", L.IsZh ? "登录已过期，请重新登录这个存储" : "Sign-in expired; sign in to this storage again"));
+            ShotMain("files-error", idle: false);
+        });
+        Page("files-buckets-cards", () =>
+        {
+            pane().ShowForTest("/TencentCloud", SampleBuckets(), "cards");
+            ShotMain("files-buckets-cards", idle: false);
+        });
+        Page("files-buckets-list", () =>
+        {
+            pane().ShowForTest("/TencentCloud", SampleBuckets(), "list");
+            ShotMain("files-buckets-list", idle: false);
+        });
+        Page("files-accent-blue", () =>
+        {
+            Prefs.Accent = "blue";
+            Theme.Apply(dark);
+            w.Navigate("files", "/Workspace");
+            try { ShotMain("files-accent-blue"); }
+            finally
+            {
+                Prefs.Accent = "green";
+                Theme.Apply(dark);
+            }
+        });
+        Page("dialog-conflict", () =>
+        {
+            ConflictDialog.SelfTestHook = true;
+            try { ExpectDialog("dialog-conflict", () => ConflictDialog.Ask("Q4 Report.md", 3)); }
+            finally { ConflictDialog.SelfTestHook = false; }
+        });
+        w.Navigate("files", "/Workspace");
         Page("dialog-file-info", () => ExpectDialog("dialog-file-info", () => InfoDialog.Open(Json.O("name", "Q4 Report.md", "path", "/Workspace/Documents/Q4 Report.md", "size", 64, "is_dir", false))));
         Page("dialog-share", () => ExpectDialog("dialog-share", () => ShareDialog.Open(new List<string> { "/Workspace/Documents/Q4 Report.md" })));
         Page("dialog-picker", () => ExpectDialog("dialog-picker", () => RemotePicker.Pick(L.T("files.copy_to"), "/Workspace", L.T("files.copy"))));
@@ -188,6 +295,7 @@ internal static class SelfTest
             {
                 w.Navigate(pid);
                 ShotMain(pid);
+                w.Navigate("files", "/Workspace");
             });
         }
         // 设置窗口（docs/desktop.md §6.1）：每个分类一张
@@ -369,6 +477,14 @@ internal static class SelfTest
         Write(ws, "Code/main.go", T("package main\n\nfunc main() {}\n"));
         Write(ws, "Code/build.ps1", T("Write-Host build\n"));
         Write(ws, "Installer.zip", Enumerable.Repeat((byte)0x5A, 2_400_000).ToArray());
+        Write(ws, "Documents/Design Spec.pdf", Enumerable.Repeat((byte)0x25, 640_000).ToArray());
+        Write(ws, "Documents/Roadmap.docx", Enumerable.Repeat((byte)0x31, 92_000).ToArray());
+        Write(ws, "Documents/Sales 2026.xlsx", Enumerable.Repeat((byte)0x32, 48_000).ToArray());
+        Write(ws, "Demo Video.mp4", Enumerable.Repeat((byte)0x00, 1_800_000).ToArray());
+        Write(ws, "Theme Song.mp3", Enumerable.Repeat((byte)0x01, 420_000).ToArray());
+        Write(ws, ".hidden-notes.txt", T("hidden\n"));
+        Directory.CreateDirectory(IOPath.Combine(ws, "Empty"));
+        Directory.CreateDirectory(IOPath.Combine(ws, "Videos"));
         Write(ws, "Presentation.pptx", Enumerable.Repeat((byte)0x11, 860_000).ToArray());
         Write(ar, "2025/summary.pdf", Enumerable.Repeat((byte)0x25, 120_000).ToArray());
         await api.Patch("/settings", Json.O("local_allowed_roots", Json.A(IOPath.Combine(data, "sample"))));
@@ -479,12 +595,37 @@ internal static class SelfTest
         Log.Info($"自测页面 {file}：{entry.Str("status")}（{sw.ElapsedMilliseconds} ms）");
     }
 
-    private static void ShotMain(string name)
+    private static void ShotMain(string name, bool idle = true)
     {
         var frame = mainHost!.Frame;
-        WaitIdle(frame, MainSize);
+        if (idle) WaitIdle(frame, MainSize);
+        else
+        {
+            Settle(frame, MainSize);
+            Ui.Pump(300);
+            Settle(frame, MainSize);
+        }
         Shot(FileName(name), mainHost, MainSize);
     }
+
+    /// <summary>
+    /// 侧栏与账号型存储的示例（CI 上连不了真实网盘）：一个腾讯云账号型存储（3 个存储桶）、一个需要重新登录的 S3 存储。
+    /// 只加进界面的汇总数据，不建真实存储；点开时由自测直接给条目（ShowForTest）。
+    /// </summary>
+    private static void AddSampleRoots()
+    {
+        AppState.RootEntries.RemoveAll(e => e.Str("name") is "TencentCloud" or "BuildArtifacts");
+        AppState.RootEntries.Add(Json.O("name", "TencentCloud", "path", "/TencentCloud", "is_dir", true, "kind", "storage", "driver", "cos_account", "status", "ok"));
+        AppState.RootEntries.Add(Json.O("name", "BuildArtifacts", "path", "/BuildArtifacts", "is_dir", true, "kind", "storage", "driver", "s3", "status", "auth_expired"));
+        AppState.Caps["TencentCloud"] = Json.O("buckets", 3);
+    }
+
+    private static List<JObj> SampleBuckets() => new()
+    {
+        Json.O("name", "release-cdn", "path", "/TencentCloud/release-cdn", "is_dir", true, "extra", Json.O("region", "ap-shanghai", "storage_class", "STANDARD", "created", "2025-03-18T08:12:00Z")),
+        Json.O("name", "backup-archive", "path", "/TencentCloud/backup-archive", "is_dir", true, "extra", Json.O("region", "ap-guangzhou", "storage_class", "ARCHIVE", "created", "2024-11-02T02:40:00Z")),
+        Json.O("name", "media-assets", "path", "/TencentCloud/media-assets", "is_dir", true, "extra", Json.O("region", "ap-beijing", "storage_class", "STANDARD_IA", "created", "2026-06-21T10:05:00Z")),
+    };
 
     /// <summary>单个元素：宽度固定；height 为 0 时按内容高度（最高 1200）</summary>
     private static void ShotRaw(string name, FrameworkElement view, double width, double height)
@@ -535,7 +676,7 @@ internal static class SelfTest
         while (DateTime.UtcNow < end)
         {
             Settle(root, size);
-            if (HasSpinner(root)) quiet = 0;
+            if (HasSpinner(root) || ThumbCache.Pending > 0) quiet = 0;
             else if (++quiet >= 3) break;
             Thread.Sleep(60);
         }

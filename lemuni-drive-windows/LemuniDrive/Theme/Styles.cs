@@ -31,7 +31,7 @@ internal static class Styles
     <Setter Property="Control.Template">
       <Setter.Value>
         <ControlTemplate>
-          <Border Margin="-2" CornerRadius="5" BorderThickness="1.5" BorderBrush="{DynamicResource lm.focus}" SnapsToDevicePixels="True"/>
+          <Border Margin="-2" CornerRadius="9" BorderThickness="1.5" BorderBrush="{DynamicResource lm.focus}" SnapsToDevicePixels="True"/>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -272,7 +272,7 @@ internal static class Styles
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type ToolTip}">
-          <Border Background="{DynamicResource lm.elevated}" BorderBrush="{DynamicResource lm.border}" BorderThickness="1" CornerRadius="5" Padding="8,4,8,5"
+          <Border Background="{DynamicResource lm.elevated}" BorderBrush="{DynamicResource lm.border}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,5"
                   Margin="0,0,8,8" LayoutTransform="{DynamicResource lm.zoom}">
             <Border.Effect>
               <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.16" Color="Black"/>
@@ -304,7 +304,7 @@ internal static class Styles
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type TextBox}">
           <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="4" SnapsToDevicePixels="True">
+                  CornerRadius="8" SnapsToDevicePixels="True">
             <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"
                           HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}" VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"/>
           </Border>
@@ -341,7 +341,7 @@ internal static class Styles
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type PasswordBox}">
           <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="4" SnapsToDevicePixels="True">
+                  CornerRadius="8" SnapsToDevicePixels="True">
             <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -362,7 +362,7 @@ internal static class Styles
 
   <!-- ===== 下拉框 ===== -->
   <ControlTemplate x:Key="lm.ComboToggle" TargetType="{x:Type ToggleButton}">
-    <Border x:Name="Bd" Background="{DynamicResource lm.input}" BorderBrush="{DynamicResource lm.borderStrong}" BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True">
+    <Border x:Name="Bd" Background="{DynamicResource lm.input}" BorderBrush="{DynamicResource lm.borderStrong}" BorderThickness="1" CornerRadius="8" SnapsToDevicePixels="True">
       <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,1,8,0" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource lm.text2}" StrokeThickness="1.4"
             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
     </Border>
@@ -561,7 +561,7 @@ internal static class Styles
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type ListBoxItem}">
-          <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Margin="4,0,4,0" SnapsToDevicePixels="True">
+          <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="4,0,4,0" SnapsToDevicePixels="True">
             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -570,6 +570,57 @@ internal static class Styles
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource lm.accentSoft}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 列表（详细信息）视图的行：斑马纹（AlternationIndex）、悬停、选中；圆角 8 -->
+  <Style x:Key="lm.DetailsItem" TargetType="{x:Type ListBoxItem}">
+    <Setter Property="OverridesDefaultStyle" Value="True"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+    <Setter Property="Foreground" Value="{DynamicResource lm.text}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type ListBoxItem}">
+          <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="8,0,8,0" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource lm.zebra}"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource lm.hover}"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource lm.accentSoft}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 列表表头的列宽拖动把手 -->
+  <Style x:Key="lm.ColumnGrip" TargetType="{x:Type Thumb}">
+    <Setter Property="OverridesDefaultStyle" Value="True"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Cursor" Value="SizeWE"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type Thumb}">
+          <Border Background="Transparent">
+            <Border x:Name="L" Width="1" Margin="0,7,0,7" HorizontalAlignment="Center" Background="{DynamicResource lm.border}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="L" Property="Background" Value="{DynamicResource lm.accent}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

@@ -53,7 +53,7 @@ internal static class AppHost
             e.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("未处理的异常：" + e.ExceptionObject);
-        Theme.Apply(Theme.SystemIsDark());
+        Theme.ApplyPrefs();
         Styles.Install(App);
         Ui.ErrorSink = e => Toast.Error(e);
         single.Received += _ => Ui.Post(() =>
@@ -66,8 +66,9 @@ internal static class AppHost
             if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle)
                 Ui.Post(() =>
                 {
-                    var dark = Theme.SystemIsDark();
-                    if (dark != Theme.Dark || e.Category == UserPreferenceCategory.Color) Theme.Apply(dark);
+                    // 外观固定为浅色 / 深色时不跟系统；强调色跟随系统时系统换色也要重新应用
+                    var dark = Theme.WantDark();
+                    if (dark != Theme.Dark || (e.Category == UserPreferenceCategory.Color && Prefs.Accent == "system")) Theme.Apply(dark);
                 });
         };
         boot = new BootWindow();

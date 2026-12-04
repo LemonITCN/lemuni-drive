@@ -43,8 +43,84 @@ internal static class Prefs
     /// <summary>关窗行为：tray / quit（docs/desktop.md §8）</summary>
     public static string CloseAction { get => data.Str("close_action", "tray"); set => Set("close_action", value); }
     public static bool QuitNoticeShown { get => data.Bool("quit_notice_shown"); set => Set("quit_notice_shown", value); }
-    public static string FileView { get => data.Str("file_view", "list"); set => Set("file_view", value); }
-    public static double SidebarWidth { get => data.Num("sidebar_width", 220); set => Set("sidebar_width", value); }
+    public static double SidebarWidth { get => data.Num("sidebar_width", 248); set => Set("sidebar_width", value); }
+
+    // ---------- 外观（docs/design.md §5） ----------
+
+    /// <summary>强调色：green / blue / indigo / coral / graphite / system</summary>
+    public static string Accent { get => data.Str("accent", "green"); set => Set("accent", value); }
+    /// <summary>外观：system / light / dark</summary>
+    public static string Appearance { get => data.Str("appearance", "system"); set => Set("appearance", value); }
+    /// <summary>密度：comfortable / compact</summary>
+    public static string Density { get => data.Str("density", "comfortable"); set => Set("density", value); }
+    /// <summary>默认视图：cards / list（目录没有记过自己的视图时用）</summary>
+    public static string DefaultView { get => data.Str("default_view", "cards") is "list" ? "list" : "cards"; set => Set("default_view", value); }
+    public static double DefaultCardSize { get => Browse.ClampCard(data.Num("default_card_size", Browse.DefaultCard)); set => Set("default_card_size", Browse.ClampCard(value)); }
+    public static bool ShowHidden { get => data.Bool("show_hidden"); set => Set("show_hidden", value); }
+    public static bool ShowExtensions { get => data.Bool("show_extensions", true); set => Set("show_extensions", value); }
+
+    /// <summary>外观偏好变了（强调色、密度、默认视图、隐藏文件、扩展名）：文件窗格重新渲染</summary>
+    public static readonly Observable AppearanceChanged = new();
+
+    public static ViewState DefaultViewState => new() { View = DefaultView, Size = DefaultCardSize };
+
+    // ---------- 每个目录的视图、每个存储的上次目录、标签页（docs/design.md §3、§4） ----------
+
+    private const int MaxViews = 400;
+
+    /// <summary>某个目录的显示方式：记过的用记下的，否则用默认值</summary>
+    public static ViewState ViewFor(string path) => ViewState.FromJson(data.ObjOrEmpty("views").Obj(path), DefaultViewState);
+
+    /// <summary>记下某个目录的显示方式（与默认值相同就删掉；最多记 400 个目录，超出时丢最早的）</summary>
+    public static void SaveView(string path, ViewState v)
+    {
+        var views = data.Obj("views") ?? new JObj();
+        views.Remove(path);
+        if (!v.SameAs(DefaultViewState)) views[path] = v.ToJson();
+        while (views.Count > MaxViews) views.Remove(views.First().Key);
+        data["views"] = views;
+        SaveSoon();
+    }
+
+    public static string LastDir(string storage) => data.ObjOrEmpty("last_dirs").Str(storage);
+
+    public static void SetLastDir(string storage, string path)
+    {
+        if (storage.Length == 0) return;
+        var m = data.Obj("last_dirs") ?? new JObj();
+        if (m.Str(storage) == path) return;
+        m[storage] = path;
+        data["last_dirs"] = m;
+        SaveSoon();
+    }
+
+    /// <summary>标签页与分屏（关闭重开后恢复）</summary>
+    public static JObj? Session { get => data.Obj("session"); set { data["session"] = value; SaveSoon(); } }
+
+    /// <summary>列表视图：各列宽度与显示哪些可选列</summary>
+    public static JObj ListColumns { get => data.ObjOrEmpty("list_columns"); set { data["list_columns"] = value; SaveSoon(); } }
+
+    private static bool saveQueued;
+
+    /// <summary>频繁变化的偏好（目录、视图）合并到稍后一次写盘</summary>
+    public static void SaveSoon()
+    {
+        if (saveQueued) return;
+        saveQueued = true;
+        try
+        {
+            Ui.After(800, () =>
+            {
+                saveQueued = false;
+                Save();
+            });
+        }
+        catch
+        {
+            saveQueued = false;
+            Save();
+        }
+    }
 
     public static JObj? WindowBounds { get => data.Obj("window"); set => Set("window", value); }
 }
@@ -177,8 +253,48 @@ internal static class AppState
         {
             RootEntries = await Api.Items("/fs/list", Api.Q("path", "/"));
             Changed.Notify();
+            Ui.Run(() => RefreshCaps());
         }
         catch { }
+    }
+
+    /// <summary>侧栏存储卡片的副标题数据（docs/design.md §2）：存储名 → 容量 {used, total}，账号型存储为 {buckets}</summary>
+    public static readonly Dictionary<string, JObj> Caps = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, DateTime> capsAt = new(StringComparer.Ordinal);
+
+    /// <summary>取各存储的容量 / 存储桶数（同一存储 60 秒内不重复取，force 除外）；失败的不显示</summary>
+    public static async Task RefreshCaps(bool force = false)
+    {
+        var api = Api;
+        var jobs = new List<Task>();
+        foreach (var e in RootEntries.Where(x => x.Str("kind") == "storage" && x.Str("status") is "" or "ok"))
+        {
+            var name = e.Str("name");
+            if (!force && capsAt.TryGetValue(name, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(60)) continue;
+            capsAt[name] = DateTime.UtcNow;
+            var path = e.Str("path");
+            var account = Browse.IsAccountDriver(e.Str("driver"));
+            jobs.Add(Task.Run(async () =>
+            {
+                try
+                {
+                    JObj r;
+                    if (account)
+                    {
+                        var items = await api.Items("/fs/list", Api.Q("path", path, "limit", "1000"), 30000).ConfigureAwait(false);
+                        r = Json.O("buckets", items.Count(x => x.Bool("is_dir")));
+                    }
+                    else r = await api.Get("/quota", Api.Q("path", path), 20000).ConfigureAwait(false);
+                    Ui.Post(() =>
+                    {
+                        Caps[name] = r;
+                        Changed.Notify();
+                    });
+                }
+                catch { }
+            }));
+        }
+        if (jobs.Count > 0) await Task.WhenAll(jobs);
     }
 
     public static async Task RefreshRunning()
