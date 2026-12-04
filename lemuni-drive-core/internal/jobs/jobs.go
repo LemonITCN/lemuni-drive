@@ -770,13 +770,16 @@ func (s *Service) start(id int64, trig string) (*store.JobRun, error) {
 		s.log.Warn("记录定时任务的传输任务失败", "job", id, "error", err)
 	}
 	_ = s.st.SetJobRunInfo(ctx, id, run.Started, s.nextRun(id), "running")
+	// 先取快照再启动：finishRun 在后台协程里会改 run（状态、计数、失败列表），
+	// 返回给调用方的必须是独立副本，不能与等待协程共享同一个 *store.JobRun
+	out := *run
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer s.clearRunning(id)
 		s.finishRun(s.ctx, j, run, &sd)
 	}()
-	return run, nil
+	return &out, nil
 }
 
 // finishRun 等传输任务结束后写运行结果；backup 成功后按保留策略清理旧备份。

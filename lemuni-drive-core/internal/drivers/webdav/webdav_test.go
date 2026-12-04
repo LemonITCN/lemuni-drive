@@ -8,7 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+	"path"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,12 +26,20 @@ const (
 )
 
 // newServer 起一个进程内 WebDAV 服务（golang.org/x/net/webdav），挂在 prefix 下，带 Basic 认证。
-func newServer(t *testing.T, prefix string) (*httptest.Server, string, *int64) {
+// 返回服务端的文件系统，用于直接检查服务端存下了什么。
+//
+// 驱动面对的是远端服务器，与本机系统无关；测试服务端在 Unix 上落到真实磁盘（webdav.Dir），
+// 在 Windows 上改用内存文件系统：Windows 磁盘存不了 ? * " < > | 与结尾的点，用磁盘会把服务端的限制
+// 当成驱动的问题，而这些名字正是要验证驱动编码是否正确的用例。
+func newServer(t *testing.T, prefix string) (*httptest.Server, xwebdav.FileSystem, *int64) {
 	t.Helper()
-	dir := t.TempDir()
+	var fs xwebdav.FileSystem = xwebdav.Dir(t.TempDir())
+	if runtime.GOOS == "windows" {
+		fs = xwebdav.NewMemFS()
+	}
 	h := &xwebdav.Handler{
 		Prefix:     prefix,
-		FileSystem: xwebdav.Dir(dir),
+		FileSystem: fs,
 		LockSystem: xwebdav.NewMemLS(),
 	}
 	var count int64
@@ -45,7 +54,45 @@ func newServer(t *testing.T, prefix string) (*httptest.Server, string, *int64) {
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return srv, dir, &count
+	return srv, fs, &count
+}
+
+// serverFiles 列出服务端文件系统里的全部文件（不含目录）。
+func serverFiles(t *testing.T, fs xwebdav.FileSystem) []string {
+	t.Helper()
+	var out []string
+	var walk func(dir string)
+	walk = func(dir string) {
+		f, err := fs.OpenFile(context.Background(), dir, os.O_RDONLY, 0)
+		if err != nil {
+			t.Fatalf("open %s: %v", dir, err)
+		}
+		fis, err := f.Readdir(-1)
+		f.Close()
+		if err != nil {
+			t.Fatalf("readdir %s: %v", dir, err)
+		}
+		for _, fi := range fis {
+			p := path.Join(dir, fi.Name())
+			if fi.IsDir() {
+				walk(p)
+			} else {
+				out = append(out, p)
+			}
+		}
+	}
+	walk("/")
+	return out
+}
+
+// serverRead 读出服务端文件系统里 p 的内容。
+func serverRead(fs xwebdav.FileSystem, p string) ([]byte, error) {
+	f, err := fs.OpenFile(context.Background(), p, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
 }
 
 func openStorage(t *testing.T, srv *httptest.Server, path, pass string) *Storage {
@@ -86,7 +133,7 @@ func TestAuthExpired(t *testing.T) {
 }
 
 func TestNoHalfFileOnServer(t *testing.T) {
-	srv, dir, _ := newServer(t, "/dav")
+	srv, fs, _ := newServer(t, "/dav")
 	s := openStorage(t, srv, "/dav/", testPass)
 	ctx := context.Background()
 	_, err := s.Put(ctx, "/x/half.bin", io.MultiReader(bytes.NewReader(make([]byte, 1<<20)), errReader{}), vfs.PutOptions{Size: 4 << 20})
@@ -94,14 +141,7 @@ func TestNoHalfFileOnServer(t *testing.T) {
 		t.Fatal("put should fail")
 	}
 	// 服务端磁盘上不能留下任何文件（包括临时文件）
-	var left []string
-	filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() {
-			left = append(left, p)
-		}
-		return nil
-	})
-	if len(left) > 0 {
+	if left := serverFiles(t, fs); len(left) > 0 {
 		t.Fatalf("files left on server: %v", left)
 	}
 }
@@ -111,14 +151,14 @@ type errReader struct{}
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("broken source") }
 
 func TestPathEncoding(t *testing.T) {
-	srv, dir, _ := newServer(t, "/dav")
+	srv, fs, _ := newServer(t, "/dav")
 	s := openStorage(t, srv, "/dav/", testPass)
 	ctx := context.Background()
 	name := "/a b/c#d?e%20f+g&h.txt"
 	if _, err := s.Put(ctx, name, strings.NewReader("ok"), vfs.PutOptions{Size: 2}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "a b", "c#d?e%20f+g&h.txt"))
+	b, err := serverRead(fs, "/a b/c#d?e%20f+g&h.txt")
 	if err != nil || string(b) != "ok" {
 		t.Fatalf("server file: %q %v", b, err)
 	}

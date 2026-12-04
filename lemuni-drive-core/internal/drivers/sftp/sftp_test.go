@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -143,7 +144,7 @@ func (ts *testServer) session(ch ssh.Channel, in <-chan *ssh.Request) {
 			status := uint32(1)
 			if strings.HasPrefix(cmd, "sha256sum -- '") && strings.HasSuffix(cmd, "'") {
 				p := strings.ReplaceAll(cmd[len("sha256sum -- '"):len(cmd)-1], `'\''`, "'")
-				if b, err := os.ReadFile(p); err == nil {
+				if b, err := os.ReadFile(localPath(p)); err == nil {
 					sum := sha256.Sum256(b)
 					fmt.Fprintf(ch, "%s  %s\n", hex.EncodeToString(sum[:]), p)
 					status = 0
@@ -166,7 +167,7 @@ func dial(ctx context.Context, network, addr string) (net.Conn, error) {
 
 func (ts *testServer) cfg(extra vfs.Config) vfs.Config {
 	host, port, _ := net.SplitHostPort(ts.addr)
-	c := vfs.Config{"host": host, "port": port, "username": testUser, "password": testPass, "root": ts.dir}
+	c := vfs.Config{"host": host, "port": port, "username": testUser, "password": testPass, "root": remotePath(ts.dir)}
 	for k, v := range extra {
 		c[k] = v
 	}
@@ -197,7 +198,36 @@ func open(t *testing.T, cfg vfs.Config, saved *map[string]any) *Storage {
 func TestConformance(t *testing.T) {
 	ts := newTestServer(t, true)
 	s := open(t, ts.cfg(nil), nil)
-	vfstest.Run(t, s, vfstest.Options{})
+	vfstest.Run(t, s, vfstest.Options{Features: hostFSFeatures()})
+}
+
+// 测试服务端是 pkg/sftp 的真实磁盘服务：服务器看到的是 POSIX 路径，Windows 上本机目录 C:\x 呈现为 /C:/x
+// （与 Windows 上的 OpenSSH 一致）。驱动只认服务器给的 POSIX 路径，下面两个函数只在测试服务端一侧做换算。
+
+// remotePath 把本机目录写成服务器上的路径。
+func remotePath(local string) string {
+	p := filepath.ToSlash(local)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return p
+}
+
+// localPath 把服务器上的路径换回本机路径（exec 模拟 sha256sum 时用）。
+func localPath(remote string) string {
+	if runtime.GOOS == "windows" && len(remote) > 2 && remote[0] == '/' && remote[2] == ':' {
+		remote = remote[1:]
+	}
+	return filepath.FromSlash(remote)
+}
+
+// hostFSFeatures 是测试服务端底下那块磁盘的文件名限制：服务端在 Windows 上时，
+// 和真实的 Windows SFTP 服务器一样存不了 \ : * ? " < > | 与结尾的点和空格。其他平台不加限制。
+func hostFSFeatures() vfs.Features {
+	if runtime.GOOS == "windows" {
+		return vfs.Features{ForbiddenChars: `\:*?"<>|`, NoTrailingDotSpace: true}
+	}
+	return vfs.Features{}
 }
 
 func TestHostKeyPinning(t *testing.T) {

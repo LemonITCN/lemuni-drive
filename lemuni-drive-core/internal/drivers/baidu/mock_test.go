@@ -61,6 +61,7 @@ type mockServer struct {
 	nodes    map[string]*mockNode
 	nextID   int64
 	uploads  map[string]*mockUpload
+	upSeq    int // 上传 ID 单调递增（不能用 len(uploads)：完成的上传会被删掉，并发时会发出重复 ID）
 	recycle  map[int64][]*mockNode
 	shares   map[int64]*mockShare
 	access   string
@@ -76,6 +77,11 @@ func newMockServer(t *testing.T) *mockServer {
 		recycle: map[int64][]*mockNode{}, shares: map[int64]*mockShare{}, access: "access-1", refresh: "refresh-1",
 		calls: map[string]int{}, rateFail: map[string]int{}}
 	m.nodes["/"] = &mockNode{id: 1, path: "/", isDir: true}
+	// 已用掉的 refresh_token 记录是进程级的；每个模拟服务端都从 refresh-1 开始，
+	// 不清掉的话上一个用例（或 -count>1 的上一轮）换来的令牌会被沿用到新的服务端上
+	rotateMu.Lock()
+	rotated = map[string]*token{}
+	rotateMu.Unlock()
 	m.srv = httptest.NewServer(http.HandlerFunc(m.serve))
 	t.Cleanup(m.srv.Close)
 	old := defaultEndpoints
@@ -370,7 +376,8 @@ func (m *mockServer) precreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	id := fmt.Sprintf("N1-%d", len(m.uploads)+1)
+	m.upSeq++
+	id := fmt.Sprintf("N1-%d", m.upSeq)
 	m.uploads[id] = &mockUpload{path: p, size: size, blocks: blocks, parts: map[int][]byte{}}
 	need := make([]int, len(blocks))
 	for i := range need {

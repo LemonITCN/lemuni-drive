@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -478,7 +479,8 @@ func TestSetupToken(t *testing.T) {
 	if again, _ := EnsureSetupToken(p); again != tok {
 		t.Fatal("已存在时应返回同一个")
 	}
-	if st, _ := os.Stat(p); st.Mode().Perm()&0o077 != 0 {
+	// Windows 没有 Unix 权限位（文件靠数据目录继承的 ACL 保护），只在其他平台检查 0600
+	if st, _ := os.Stat(p); runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		t.Fatal("权限应为 0600")
 	}
 	if !CheckSetupToken(p, tok) || CheckSetupToken(p, tok[:len(tok)-1]+"x") || CheckSetupToken(p, "") {

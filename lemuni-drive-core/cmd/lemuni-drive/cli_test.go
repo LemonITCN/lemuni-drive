@@ -422,7 +422,7 @@ func TestJobAddEdit(t *testing.T) {
 	}
 	var body map[string]any
 	_ = json.Unmarshal(f.find("POST", "/jobs").Body, &body)
-	if body["kind"] != "upload" || body["cron"] != "0 2 * * *" || body["src"] != filepath.Clean("/var/log/app") || body["delete_source"] != true {
+	if body["kind"] != "upload" || body["cron"] != "0 2 * * *" || body["src"] != absPath(t, "/var/log/app") || body["delete_source"] != true {
 		t.Fatalf("新建请求不对：%v", body)
 	}
 	if code := run([]string{"job", "edit", "logs", "--every", "6h", "--enabled=false"}); code != 0 {
@@ -514,7 +514,7 @@ func TestParseHelpers(t *testing.T) {
 		t.Fatalf("相对本机路径：%+v %v", l, err)
 	}
 	l, _ = parseLoc("file:/tmp/x")
-	if !l.local || l.path != filepath.Clean("/tmp/x") {
+	if !l.local || l.path != absPath(t, "/tmp/x") {
 		t.Fatalf("file: 路径：%+v", l)
 	}
 	l, _ = parseLoc("/oss/x")
@@ -567,3 +567,13 @@ func TestLocalctlEndToEnd(t *testing.T) {
 }
 
 func newFlagSet() *flag.FlagSet { return flag.NewFlagSet("t", flag.ContinueOnError) }
+
+// absPath 是本机路径在当前平台上的绝对形式（Windows 上 /tmp/x 会补上当前盘符，如 D:\tmp\x）。
+func absPath(t *testing.T, p string) string {
+	t.Helper()
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
