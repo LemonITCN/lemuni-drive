@@ -1,0 +1,30 @@
+# 密钥与本机数据：绝不提交
+.secrets/
+*.p12
+*.pem
+*.key
+!**/testdata/**/*.pem
+*.keystore
+*.jks
+.env
+.env.*
+signing.local.json
+
+# 构建产物
+/dist/
+/build/
+lemuni-drive-core/lemuni-drive
+lemuni-drive-core/bin/
+lemuni-drive-web/node_modules/
+lemuni-drive-web/dist/
+**/target/
+**/.build/
+**/DerivedData/
+**/bin/Debug/
+**/bin/Release/
+**/obj/
+**/.gradle/
+**/build/
+**/oh_modules/
+.DS_Store
+*.log
