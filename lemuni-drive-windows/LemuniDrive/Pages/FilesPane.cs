@@ -104,7 +104,10 @@ internal sealed class FilesPane : Border
         bar.SizeChanged += (_, _) =>
         {
             // 窄窗格（分屏）里搜索框先缩短
-            pill.Width = bar.ActualWidth < 640 ? 140 : double.NaN;
+            pill.Width = bar.ActualWidth < 640 ? 130 : double.NaN;
+            // 很窄时（分屏）收起卡片大小滑块，给面包屑留位置（仍可 Ctrl + 滚轮调）
+            narrow = bar.ActualWidth < 600;
+            slider.Visibility = view.View == "cards" && !narrow ? Visibility.Visible : Visibility.Collapsed;
         };
 
         progress.SetResourceReference(Border.BackgroundProperty, TK.Accent);
@@ -219,7 +222,7 @@ internal sealed class FilesPane : Border
 
     // ---------- 导航 ----------
 
-    private bool started;
+    private bool started, narrow;
 
     /// <summary>还没读过（恢复的标签第一次显示）时读当前目录</summary>
     public void EnsureStarted()
@@ -563,7 +566,7 @@ internal sealed class FilesPane : Border
         listBtn.UpdateLook();
         cardsBtn.SetResourceReference(TextElement2.ForegroundProperty, view.View == "cards" ? TK.AccentInk : TK.Text2);
         listBtn.SetResourceReference(TextElement2.ForegroundProperty, view.View == "list" ? TK.AccentInk : TK.Text2);
-        slider.Visibility = view.View == "cards" ? Visibility.Visible : Visibility.Collapsed;
+        slider.Visibility = view.View == "cards" && !narrow ? Visibility.Visible : Visibility.Collapsed;
         slider.Value = view.Size;
         RenderCrumbs();
     }
