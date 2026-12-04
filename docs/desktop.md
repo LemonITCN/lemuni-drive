@@ -21,7 +21,7 @@
 | 架构 | arm64 + x86_64 通用二进制（界面、扩展、内核都是） | x64、ARM64 | x86_64、aarch64 |
 | 菜单栏 / 托盘 | `NSStatusItem` | WinForms `NotifyIcon` | StatusNotifierItem（D-Bus）；桌面不支持时隐藏 |
 | 系统级占位 | File Provider 扩展（§9.2） | Cloud Files 同步根（§9.3，内核 `internal/placeholder` 实现） | 无（虚拟盘 + 缓存，spec §9.2） |
-| 第三方库 | 无 | 无 | gtk4、zbus、serde_json |
+| 第三方库 | 无 | 只有微软的 WebView2 SDK（内嵌官方登录页）与 Windows SDK 元数据（同步根外壳注册，运行时用系统自带实现） | gtk4、zbus、serde_json |
 
 ## 3. 进程模型
 
@@ -310,7 +310,9 @@
 - 标识、版本、增量与 macOS 共用 `internal/fileprovider`：同步根第一次连接时按 `/fp/list` 的结果建占位，`FileIdentity` 写条目 `id` 与 `content_version`；之后定期（以及收到 `fp.changed` 时）按 `/fp/changes` 更新占位（`CfUpdatePlaceholder`，内容版本变化时把已下载的文件标记为需要重新下载、`CfDehydratePlaceholder`），删除对应 `delete`。
 - 本地修改上传走条件写入（同 §9.2），冲突同样保留两份。
 - 「释放空间」= `CfDehydratePlaceholder`（只保留占位）；「始终保留」= 设置 pin 状态并立即 hydrate；与守护进程的挂载缓存无关。
-- 当前状态：cfapi 只做了交叉编译，尚未真机运行（spec §19）；接入 `internal/fileprovider` 在 Windows 客户端阶段完成。
+- **守护进程侧**（2026-12-04 实现）：`internal/placeholder/manager.go` 管理全部同步根，配置存 `<数据目录>/syncroots.json`（名字、源目录、本机目录，不含凭据），第一次调用 `/fp/syncroots` 时按配置连接（`internal/api/h_syncroots.go`，§12）；连接失败的保留配置并在列表里给出原因，可「重新连接」。握手的 `features` 在本机支持 Cloud Files 时带 `syncroots`。
+- **资源管理器外壳**（Windows 客户端 `Platform/SyncRootShell.cs`）：新建同步根后用 `StorageProviderSyncRootManager.Register` 注册导航窗格入口、图标与状态列（ID `LemuniDrive!<SID>!<id>`，`HydrationPolicy=Progressive`、`PopulationPolicy=Full`、Windows 10 1803 起 `AllowPinning`）；界面启动时与守护进程对账，守护进程有而外壳没有的补注册。注册成功后资源管理器自带「始终保留在此设备上 / 释放空间」：它们只改文件的 `PINNED` / `UNPINNED` 属性，`cfapi_windows.go` 的目录监视收到属性变化后补做下载（`CfHydratePlaceholder`）或释放（`CfDehydratePlaceholder`，未同步的修改不释放）。外壳注册失败（系统组件缺失等）时退而在 `HKCU\Software\Classes\{*,Directory}\shell\LemuniDrive.Pin|Free` 登记同名右键菜单（`AppliesTo` 限定在同步根目录里），由 `LemuniDrive.exe --pin|--free <路径>` 调 `/fp/syncroots/pin|free`。卸载程序运行 `LemuniDrive.exe --unregister-shell` 注销全部同步根与右键菜单。状态覆盖图标由 Cloud Files 平台按占位状态自己画，不需要 Shell 扩展 DLL。
+- 当前状态：守护进程 `CfRegisterSyncRoot` 与外壳 `StorageProviderSyncRootManager.Register` 对同一目录的先后注册是否冲突、Windows 10 1709 上的表现，以 CI（windows-2025，`LEMUNI_SELFTEST_SYNCROOT=1` 时自测实测一次注册、填充与按需下载，结果在 `report.json` 的 `integration`）与真机为准；远端变化目前只在系统重新列目录时体现，接入 `internal/fileprovider` 的增量变更（`CfUpdatePlaceholder`）尚未完成。
 
 ### 9.4 Linux
 
@@ -347,6 +349,12 @@
 | GET | /api/v1/fp/item?root=&path=\|id= | 单个条目，总是向存储重新查询，与记录不同时更新记录并写变更；`id` 未枚举过时 404 |
 | GET | /api/v1/fp/changes?root=&anchor=&limit= | 自锚点以来的变更：`{changes: [{type: "update", item} \| {type: "delete", id, path}], anchor, more}`，同一条目只给最后状态；不带 `anchor` 只返回当前锚点；锚点失效 410 `sync_anchor_expired`，格式错误 400 |
 | PUT | /api/v1/fp/content?root=&path=&if_version=\|if_absent=1&size=&mod_time= | 条件写入（本地修改上传 / 新建），成功返回新条目；云端版本已变 409 `conflict` 且 `detail.current` 为云端条目，云端已删除 409 且 `detail.deleted: true`。版本检查与写入之间不加锁（两个写入者几乎同时修改时以后写者为准，与网盘本身一致） |
+| GET | /api/v1/fp/syncroots | Windows 同步根列表：`{items: [{id, name, source, path, created_at, connected, hydrations, uploads, pending, last_error, since, error}], supported, reason}`；第一次调用时连接已配置的同步根 |
+| POST | /api/v1/fp/syncroots | `{name, source, path?}` 新建并连接（`path` 空为 `%USERPROFILE%\LemuniDrive\<name>`；名字不能含 Windows 文件名禁用字符，本机目录不能与已有的重叠）；连接失败时不保存；非 Windows 501 `not_supported` |
+| DELETE | /api/v1/fp/syncroots/{id} | 断开、注销并删除配置 |
+| POST | /api/v1/fp/syncroots/{id}/reconnect | 重新连接 |
+| POST | /api/v1/fp/syncroots/pin | `{path, pinned}`：本机路径（文件或目录）「始终保留在此设备上」/ 取消；路径不在任何同步根里 404 |
+| POST | /api/v1/fp/syncroots/free | `{path}`：释放本机路径占用的空间 |
 
 条目（Item）：
 

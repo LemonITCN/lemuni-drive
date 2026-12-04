@@ -1,0 +1,260 @@
+using System.IO;
+using System.Text;
+
+namespace LemuniDrive;
+
+// ---------- 被测代码依赖的界面部分的替身 ----------
+
+internal static class L
+{
+    public static string Lang = "zh-CN";
+    public static bool IsZh => Lang == "zh-CN";
+    public static string T(string key, params object?[] kv) => key;
+}
+
+internal static class AppInfo
+{
+    public static string Version => "0.0.0-test";
+}
+
+internal static class Paths
+{
+    public static string DefaultDataDir => IOPath.Combine(Path.GetTempPath(), "LemuniDrive");
+}
+
+internal static class Log
+{
+    public static void Info(string s) { }
+    public static void Error(string s) => Console.Error.WriteLine("log: " + s);
+}
+
+internal sealed class Api
+{
+    public static readonly Api Local = new();
+    public string Target(string path) => "/api/v1" + path;
+}
+
+internal static class Program
+{
+    private static int failed;
+    private static int passed;
+
+    private static void Check(bool cond, string what)
+    {
+        if (cond) passed++;
+        else
+        {
+            failed++;
+            Console.Error.WriteLine("失败：" + what);
+        }
+    }
+
+    private static void Eq<T>(T got, T want, string what) => Check(Equals(got, want), $"{what}：得到 {got}，应为 {want}");
+
+    private static int Main(string[] args)
+    {
+        // 调试用：lemuni-drive-windows/Tests -- qr <文本> <输出.pbm> 输出二维码图像，方便用别的解码器核对
+        if (args.Length == 3 && args[0] == "qr")
+        {
+            WritePbm(QrCode.EncodeText(args[1]), args[2]);
+            return 0;
+        }
+        JsonTests();
+        QrTests();
+        HttpTests();
+        SseTests();
+        DriverFormTests();
+        SnippetTests();
+        FormatTests();
+        Console.WriteLine($"通过 {passed}，失败 {failed}");
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static void WritePbm(QrCode qr, string file)
+    {
+        const int scale = 8, quiet = 4;
+        var px = (qr.Size + quiet * 2) * scale;
+        var sb = new StringBuilder();
+        sb.Append("P1\n").Append(px).Append(' ').Append(px).Append('\n');
+        for (var y = 0; y < px; y++)
+        {
+            for (var x = 0; x < px; x++) sb.Append(qr[x / scale - quiet, y / scale - quiet] ? "1 " : "0 ");
+            sb.Append('\n');
+        }
+        File.WriteAllText(file, sb.ToString());
+    }
+
+    private static void JsonTests()
+    {
+        var o = Json.Parse("{\"a\":1,\"b\":[true,null,\"x\\u00e9\\n\"],\"c\":{\"d\":-1.5e2}}") as JObj;
+        Check(o != null, "JSON 解析出对象");
+        Eq(o!.Int("a"), 1, "数字");
+        Eq(o.ArrOrEmpty("b").Count, 3, "数组长度");
+        Eq(Json.AsString(o.ArrOrEmpty("b")[2]), "xé\n", "转义");
+        Eq(o.ObjOrEmpty("c").Num("d"), -150.0, "科学计数");
+        Eq(Json.Stringify(Json.O("k", "a\"b", "n", 3, "z", null)), "{\"k\":\"a\\\"b\",\"n\":3,\"z\":null}", "生成");
+        Check(!Json.TryParse("{\"a\":", out _), "不完整 JSON 解析失败");
+    }
+
+    private static void QrTests()
+    {
+        var q = QrCode.EncodeText("HELLO WORLD");
+        Eq(q.Version, 1, "短文本版本 1");
+        Eq(q.Size, 21, "版本 1 边长");
+        // 三个定位图形的角与中心
+        Check(q[0, 0] && q[6, 6] && q[3, 3] && !q[1, 1] && q[20, 0] && q[0, 20], "定位图形");
+        Check(!q[7, 0] && !q[0, 7], "定位图形外的分隔带");
+        // 定时图形
+        Check(q[8, 6] && !q[9, 6] && q[10, 6], "水平定时图形");
+        Check(q[8, 21 - 8], "固定深色模块");
+        var url = "https://openapi.baidu.com/device?code=ABCD-EFGH&display=page&scope=basic,netdisk&state=" + new string('x', 120);
+        var big = QrCode.EncodeText(url);
+        Check(big.Version >= 7, "长文本用到带版本信息的版本");
+        Eq(big.Size, big.Version * 4 + 17, "边长");
+        var huge = QrCode.EncodeText(new string('a', 2000));
+        Check(huge.Version is > 30 and <= 40, "2000 字节在版本 31～40 之间");
+        var threw = false;
+        try { QrCode.EncodeText(new string('a', 3000)); }
+        catch (ArgumentException) { threw = true; }
+        Check(threw, "超出容量报错");
+    }
+
+    private static async Task<string> ReadAll(Stream s)
+    {
+        var ms = new MemoryStream();
+        var buf = new byte[7];
+        int n;
+        while ((n = await s.ReadAsync(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n);
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static void HttpTests()
+    {
+        var raw = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nX-A: 1\r\nX-A: 2\r\n\r\n4\r\n{\"a\"\r\n7;ext=1\r\n:\"中\"}\r\n0\r\nTrailer: x\r\n\r\n";
+        var r = new BufferedPipeReader(new MemoryStream(Encoding.UTF8.GetBytes(raw)));
+        var head = PipeHttp.ReadHeadAsync(r, CancellationToken.None).GetAwaiter().GetResult();
+        Eq(head.Status, 200, "跳过 100 Continue");
+        Eq(head.Header("x-a"), "1, 2", "重复响应头合并");
+        var body = ReadAll(new ChunkedStream(r)).GetAwaiter().GetResult();
+        Eq(body, "{\"a\":\"中\"}", "chunked 正文");
+
+        var raw2 = "HTTP/1.1 404 Not Found\r\nContent-Length: 5\r\n\r\nhelloEXTRA";
+        var r2 = new BufferedPipeReader(new MemoryStream(Encoding.UTF8.GetBytes(raw2)));
+        var h2 = PipeHttp.ReadHeadAsync(r2, CancellationToken.None).GetAwaiter().GetResult();
+        Eq(h2.Status, 404, "状态码");
+        Eq(ReadAll(new LengthStream(r2, h2.ContentLength)).GetAwaiter().GetResult(), "hello", "Content-Length 正文");
+
+        var r3 = new BufferedPipeReader(new MemoryStream(Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort")));
+        var h3 = PipeHttp.ReadHeadAsync(r3, CancellationToken.None).GetAwaiter().GetResult();
+        var threw = false;
+        try { ReadAll(new LengthStream(r3, h3.ContentLength)).GetAwaiter().GetResult(); }
+        catch (ChannelException) { threw = true; }
+        Check(threw, "正文不完整时报错");
+    }
+
+    private static void SseTests()
+    {
+        var p = new SseParser();
+        var all = new List<(string, string)>();
+        var bytes = Encoding.UTF8.GetBytes(": keepalive\n\nevent: task.progress\ndata: {\"id\":\"t1\",\n data2\ndata: \"n\":\"中\"}\r\n\r\ndata: x\n\n");
+        // 一个字节一个字节地喂，验证多字节字符被拆开时不出错
+        foreach (var b in bytes) all.AddRange(p.Feed(new[] { b }, 1));
+        Eq(all.Count, 2, "SSE 帧数");
+        Eq(all[0].Item1, "task.progress", "事件类型");
+        Eq(all[0].Item2, "{\"id\":\"t1\",\n\"n\":\"中\"}", "多行 data");
+        Eq(all[1].Item1, "message", "默认事件类型");
+    }
+
+    private static void DriverFormTests()
+    {
+        var fields = (Json.Parse("""
+        [
+          {"key":"login_mode","type":"select","options":[{"value":"qrcode"},{"value":"cookie"}]},
+          {"key":"cookie","type":"password","secret":true,"required":true,"show_if":{"login_mode":["cookie","web"]}},
+          {"key":"endpoint","type":"string","required":true,"endpoint":true},
+          {"key":"secret_key","type":"password","secret":true,"required":true},
+          {"key":"port","type":"number"},
+          {"key":"refresh_token","type":"string","from_auth":true,"secret":true,"required":true}
+        ]
+        """) as JArr)!.Objs().ToList();
+        var v = DriverForm.InitialValues(fields);
+        Eq(Json.AsString(v["login_mode"]), "qrcode", "select 默认第一项");
+        Check(!DriverForm.Visible(fields[1], v, fields), "show_if 隐藏");
+        v["login_mode"] = "cookie";
+        Check(DriverForm.Visible(fields[1], v, fields), "show_if 数组任一相等");
+        v["port"] = "abc";
+        var (_, errs) = DriverForm.Build(fields, v, false);
+        Eq(errs.GetValueOrDefault("port"), "number", "数字校验");
+        Eq(errs.GetValueOrDefault("endpoint"), "required", "必填");
+        Eq(errs.GetValueOrDefault("cookie"), "required", "密钥必填");
+        Check(!errs.ContainsKey("refresh_token"), "from_auth 字段留空不报错");
+        var original = Json.O("login_mode", "cookie", "endpoint", "https://a", "secret_key", Json.O("set", true), "cookie", Json.O("set", true));
+        var ev = DriverForm.InitialValues(fields, original);
+        Eq(Json.AsString(ev["secret_key"]), "", "编辑时密钥留空");
+        var (cfg, e2) = DriverForm.Build(fields, ev, true, original);
+        Eq(e2.Count, 0, "编辑不改密钥不报错");
+        Eq(cfg.Count, 0, "编辑没改动不提交");
+        ev["endpoint"] = "https://b";
+        var (cfg3, e3) = DriverForm.Build(fields, ev, true, original);
+        Eq(e3.GetValueOrDefault("secret_key"), "reenter", "改地址要求重新输入密钥");
+        Eq(cfg3.Str("endpoint"), "https://b", "提交改过的字段");
+        Check(DriverForm.ValidStorageName("百度网盘_2"), "合法存储名");
+        Check(!DriverForm.ValidStorageName("a/b") && !DriverForm.ValidStorageName("..") && !DriverForm.ValidStorageName(""), "非法存储名");
+        Eq(DriverForm.PollDelayMs(2000000000.0), 2000, "纳秒");
+        Eq(DriverForm.PollDelayMs(1500.0), 1500, "毫秒");
+        Eq(DriverForm.PollDelayMs(30.0), 10000, "秒且上限 10");
+        // 登录按钮的种类随登录方式变化（docs/desktop.md §6.1.1），只按方式的值与 webview_modes 判断
+        var drv = (Json.Parse("""
+        {"id":"x","account_field":"username",
+         "auth":{"modes":["web_qrcode","web_login","paste_cookie","openapi_device","paste_token","auth_code","oauth_web"],"mode_field":"login_mode","webview_modes":["web_login","oauth_web"]},
+         "fields":[{"key":"login_mode","type":"select","default":"web_qrcode","options":[{"value":"web_qrcode"},{"value":"paste_cookie"}]},
+                   {"key":"cookie","type":"textarea","secret":true,"from_auth":true},
+                   {"key":"username","type":"text","from_auth":true},
+                   {"key":"root_path","type":"path"}]}
+        """) as JObj)!;
+        Eq(DriverForm.LoginKind(drv, "web_qrcode"), "qr", "扫码");
+        Eq(DriverForm.LoginKind(drv, "open_qrcode"), "qr", "开放平台扫码");
+        Eq(DriverForm.LoginKind(drv, "web_login"), "web", "内嵌官方登录页");
+        Eq(DriverForm.LoginKind(drv, "oauth_web"), "web", "webview_modes 优先");
+        Eq(DriverForm.LoginKind(drv, "paste_cookie"), "cookie", "粘贴 Cookie");
+        Eq(DriverForm.LoginKind(drv, "paste_token"), "token", "粘贴令牌");
+        Eq(DriverForm.LoginKind(drv, "openapi_device"), "device", "设备码");
+        Eq(DriverForm.LoginKind(drv, "device_code"), "device", "设备码 2");
+        Eq(DriverForm.LoginKind(drv, "auth_code"), "auth", "授权码");
+        var dv = DriverForm.InitialValues(drv.ArrOrEmpty("fields").Objs().ToList());
+        Eq(DriverForm.CurrentMode(drv, dv), "web_qrcode", "默认登录方式");
+        dv["login_mode"] = "paste_cookie";
+        Eq(DriverForm.CurrentMode(drv, dv), "paste_cookie", "选中的登录方式");
+        Eq(DriverForm.SavedAccount(drv, Json.O("username", " alice ", "cookie", Json.O("set", true))), "alice", "已保存的账号名");
+        Eq(DriverForm.SavedAccount(drv, Json.O("cookie", Json.O("set", true))), "", "没有账号名");
+        Eq(DriverForm.SavedAccount(Json.O("id", "y"), Json.O("username", "a")), "", "驱动没有声明 account_field");
+        var df = drv.ArrOrEmpty("fields").Objs().ToList();
+        Check(!DriverForm.Editable(df[1]) && !DriverForm.Editable(df[2]) && DriverForm.Editable(df[3]) && DriverForm.Editable(df[0]), "from_auth 字段（含密钥）不画输入框");
+        var single = (Json.Parse("""{"auth":{"modes":["auth_code"]},"fields":[]}""") as JObj)!;
+        Eq(DriverForm.CurrentMode(single, new Dictionary<string, object?>()), "auth_code", "只有一种方式");
+    }
+
+    private static void SnippetTests()
+    {
+        var s = McpSnippets.Make(@"C:\Program Files\LemuniDrive\lemuni-drive-core.exe", null, "lmd_abc", null);
+        Eq(s.Count, 5, "本机片段数");
+        Eq(s[0].Text, "claude mcp add lemuni-drive -e LEMUNI_MCP_TOKEN=lmd_abc -- 'C:\\Program Files\\LemuniDrive\\lemuni-drive-core.exe' mcp", "Claude Code 片段");
+        Eq(s[1].Text, "{\n  \"mcpServers\": {\n    \"lemuni-drive\": {\n      \"args\": [\n        \"mcp\"\n      ],\n      \"command\": \"C:\\\\Program Files\\\\LemuniDrive\\\\lemuni-drive-core.exe\",\n      \"env\": {\n        \"LEMUNI_MCP_TOKEN\": \"lmd_abc\"\n      }\n    }\n  }\n}", "Cursor 片段（Go MarshalIndent 格式）");
+        var r = McpSnippets.Make("", null, "", "https://d.example.com/mcp?a=1&b=2");
+        Eq(r.Count, 4, "远程片段数");
+        Check(r[1].Text.Contains("\\u0026"), "& 按 Go 转义");
+        Check(r[0].Text.Contains("'Authorization: Bearer <MCP 令牌>'"), "没有令牌时的占位");
+    }
+
+    private static void FormatTests()
+    {
+        Eq(Fmt.Bytes(0), "0 B", "0 字节");
+        Eq(Fmt.Bytes(1536), "1.5 KB", "KB");
+        Eq(Fmt.Bytes(10L * 1024 * 1024 * 1024), "10 GB", "GB");
+        Eq(UPath.Join("/", "a"), "/a", "根目录拼接");
+        Eq(UPath.Parent("/a/b/"), "/a", "上级目录");
+        Eq(UPath.Base("/a/b"), "b", "名字");
+        Eq(Fmt.Time("0001-01-01T00:00:00Z"), (DateTime?)null, "零值时间");
+        Check(Fmt.Time("2026-12-04T10:00:00Z") != null, "RFC 3339");
+    }
+}

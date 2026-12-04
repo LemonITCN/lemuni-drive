@@ -19,6 +19,7 @@ import (
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/apierr"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/fileprovider"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/placeholder"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/version"
 )
 
@@ -110,6 +111,9 @@ func (s *Server) hClientHello(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) desktopFeatures() []string {
 	f := []string{"fileprovider"}
+	if placeholder.Supported() == nil {
+		f = append(f, "syncroots") // Windows Cloud Files 同步根（h_syncroots.go）
+	}
 	if s.opt.Mounts != nil {
 		f = append(f, "mounts")
 	}
@@ -187,6 +191,7 @@ func (s *Server) desktopRoutes(r chi.Router) {
 	r.Get("/fp/item", l.hItem)
 	r.Get("/fp/changes", l.hChanges)
 	r.Put("/fp/content", l.hWrite)
+	s.syncRootRoutes(r) // Windows 同步根（h_syncroots.go）
 }
 
 func (l *fpLazy) fail(w http.ResponseWriter, r *http.Request, err error) {

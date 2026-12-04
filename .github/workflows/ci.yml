@@ -12,6 +12,8 @@
 #   gitleaks     扫描全部 git 历史中的密钥泄露，发现即失败
 #   govulncheck  Go 依赖漏洞检查
 #   docker       构建镜像并自测（非 root、只读根文件系统、健康检查、初始化令牌），不推送
+#   client-windows  Windows 客户端（lemuni-drive-windows，WPF net48）：界面单元测试、编译、组装 x64 / ARM64、Inno Setup 安装包（不签名）、
+#                --selftest 离屏渲染各页（中英文 × 浅色深色）并实测一次同步根注册，上传截图、report.json 与安装包
 #   mobile       手机绑定层（lemuni-drive-core/mobile）：go vet、go test -race、Android AAR（scripts/build-mobile-android.sh）
 #   mobile-ios   iOS XCFramework（scripts/build-mobile-ios.sh）
 #                HarmonyOS 产物需要 DevEco / OpenHarmony SDK，GitHub runner 上没有，只在本机用 scripts/build-mobile-harmony.sh 构建
@@ -326,6 +328,72 @@ jobs:
           path: dist/LemuniDrive-*-macos-universal.dmg
           if-no-files-found: error
           retention-days: 3
+
+  client-windows:
+    name: Windows 客户端（单元测试、编译、安装包、自测）
+    needs: web
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - name: 取前端（内核内嵌）
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: 工具（.NET SDK 用 runner 自带的；没有 Inno Setup 6 就用 choco 装）
+        run: |
+          dotnet --list-sdks
+          dotnet --list-runtimes
+          if command -v iscc >/dev/null 2>&1 || [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || [ -x "/c/Program Files/Inno Setup 6/ISCC.exe" ]; then
+            echo "已有 Inno Setup 6"
+          else
+            choco install innosetup -y --no-progress
+          fi
+      - name: 构建内核与界面、安装包、自测（含同步根实测）
+        env:
+          LEMUNI_SELFTEST_SYNCROOT: '1'
+        run: OUT="$PWD/dist-client" bash scripts/build-windows.sh --version "0.0.0-ci.${GITHUB_RUN_NUMBER}" --installer --selftest
+      - name: 自测报告摘要
+        if: always()
+        shell: pwsh
+        run: |
+          $f = 'dist-client/selftest-x64/report.json'
+          if (-not (Test-Path $f)) { Write-Host '没有 report.json'; exit 0 }
+          $r = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+          Write-Host ("ok={0} images={1} seconds={2} os={3}" -f $r.ok, $r.images, $r.seconds, $r.os)
+          $r.counts | Format-List | Out-String | Write-Host
+          foreach ($p in $r.problems) { Write-Host "问题：$p" }
+          foreach ($i in $r.integration) { Write-Host ("集成 {0}: {1} {2}" -f $i.name, $i.status, $i.detail) }
+          foreach ($p in ($r.pages | Where-Object { $_.status -ne 'ok' })) { Write-Host ("失败 {0} {1}/{2}: {3}" -f $p.name, $p.lang, $p.theme, $p.error) }
+      - name: 上传自测截图与报告
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: selftest-windows
+          path: dist-client/selftest-x64
+          if-no-files-found: warn
+          retention-days: 7
+      - name: 安装包与免安装包齐全
+        run: |
+          cd dist-client
+          for a in x64 arm64; do
+            ls LemuniDrive-*-windows-$a-setup.exe LemuniDrive-*-windows-$a-portable.zip
+          done
+          sha256sum -c SHA256SUMS-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-windows
+          path: |
+            dist-client/LemuniDrive-*-windows-*-setup.exe
+            dist-client/LemuniDrive-*-windows-*-portable.zip
+          if-no-files-found: error
+          retention-days: 7
 
   gitleaks:
     name: 密钥泄露扫描（全部历史）

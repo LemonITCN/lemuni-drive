@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    界面里与 WPF 无关的纯逻辑的单元测试（JSON、二维码、HTTP 响应体解析、SSE、驱动表单、MCP 片段）。
+    普通控制台程序，不依赖测试框架：dotnet run 加上 project 参数 lemuni-drive-windows/Tests（任意系统都能跑），退出码非 0 即失败。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>LemuniDrive</RootNamespace>
+    <NoWarn>$(NoWarn);CS1591;CA1416</NoWarn>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\LemuniDrive\App\GlobalUsings.cs" Link="Src\GlobalUsings.cs" />
+    <Compile Include="..\LemuniDrive\Core\Json.cs" Link="Src\Json.cs" />
+    <Compile Include="..\LemuniDrive\Core\QrCode.cs" Link="Src\QrCode.cs" />
+    <Compile Include="..\LemuniDrive\Core\Logic.cs" Link="Src\Logic.cs" />
+    <Compile Include="..\LemuniDrive\Core\PipeHttp.cs" Link="Src\PipeHttp.cs" />
+    <Compile Include="..\LemuniDrive\Core\Events.cs" Link="Src\Events.cs" />
+  </ItemGroup>
+</Project>
