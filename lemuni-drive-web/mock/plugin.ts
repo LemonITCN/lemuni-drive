@@ -85,7 +85,7 @@ const drivers: Json[] = [
     { key: 'secret_key', label: 'SecretKey', label_en: 'SecretKey', type: 'password', secret: true, required: true },
   ] },
   {
-    id: 'baidu', name: '百度网盘', name_en: 'Baidu Netdisk', group: 'netdisk', network: true, icon: 'baidu',
+    id: 'baidu', name: '百度网盘', name_en: 'Baidu Netdisk', group: 'netdisk', network: true, icon: 'baidu', account_field: 'username',
     auth: { modes: ['web_qrcode', 'openapi_device'], mode_field: 'login_mode' },
     fields: [
       { key: 'login_mode', label: '登录方式', label_en: 'Sign-in method', type: 'select', default: 'web_qrcode', options: [
@@ -95,6 +95,7 @@ const drivers: Json[] = [
       { key: 'secret_key', label: 'SecretKey', label_en: 'SecretKey', type: 'password', secret: true, required: true, show_if: { login_mode: 'openapi_device' } },
       { key: 'cookie', label: 'Cookie', label_en: 'Cookie', type: 'password', secret: true, from_auth: true },
       { key: 'refresh_token', label: 'refresh_token', label_en: 'refresh_token', type: 'password', secret: true, from_auth: true },
+      { key: 'username', label: '百度账号', label_en: 'Account', type: 'text', from_auth: true },
       { key: 'root', label: '根目录', label_en: 'Root folder', type: 'text', default: '/', advanced: true },
     ],
   },
@@ -428,7 +429,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           emit('storage.status', { name: st.name, status: 'ok' })
         }
       }
-      return send(res, 200, { step: { kind: 'done', message: '登录成功' } })
+      return send(res, 200, { step: { kind: 'done', message: '登录成功', account: 'mock_user' } })
     }
     return send(res, 200, { step: { kind: 'qrcode', qr_content: 'https://example.com/qr/' + b.session, status: age > 5000 ? 'scanned' : 'waiting_scan', poll_after: 2_000_000_000, expires_at: new Date(s.started + 90_000).toISOString() } })
   }

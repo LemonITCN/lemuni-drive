@@ -8,7 +8,9 @@ export default {
   },
   nav: {
     main: 'Main navigation', menu: 'Menu', files: 'Files', transfers: 'Transfers', trash: 'Trash', jobs: 'Scheduled jobs', storages: 'Storages', mounts: 'Mounts',
-    remotes: 'Remote servers', users: 'Users and access', audit: 'Audit log', settings: 'Settings', me: 'Account', about: 'About and updates',
+    remotes: 'Remote servers', users: 'Users and access', audit: 'Audit log', settings: 'Settings', me: 'My account', about: 'About and updates',
+    general: 'General', server: 'Server', tokens: 'MCP tokens and AI access',
+    groups: { general: 'General', storage: 'Storage', service: 'Service and security' },
   },
   shell: {
     insecure: 'You are accessing a public address over plain HTTP. Passwords, verification codes and file contents can be intercepted. Put an HTTPS reverse proxy (Caddy / Nginx) in front as soon as possible.',
@@ -100,8 +102,9 @@ export default {
     readOnly: 'Read-only', readOnlyInfo: 'Nobody, including AI, can write or delete.', hiddenAI: 'Hidden from AI', hiddenAIInfo: 'Completely invisible to MCP, regardless of token scope.',
     disabled: 'Disabled', fromRemote: 'From remote server', advanced: 'Advanced', secretSet: 'Set', secretKeep: 'Set. Leave empty to keep it.',
     reenterSecrets: 'You changed the endpoint or host, so all secrets must be entered again. This prevents sending the old secrets to a new address.',
-    interactiveLogin: 'Sign in', loginHint: 'This storage requires QR code or authorization sign-in before it can be added.', reloginHint: 'Sign in again when the session expires or to switch accounts.', loginReady: 'Authorized. You can add it now.',
-    login: 'Sign in with QR code', loginAgain: 'Scan again', relogin: 'Sign in again', needLogin: 'Please complete the sign-in first',
+    login: 'Sign in', relogin: 'Sign in again', needLogin: 'Please sign in first',
+    loginAction: { qr: 'Scan QR code', web: 'Open sign-in page', cookie: 'Paste cookie', token: 'Paste token', device: 'Device code', auth: 'Authorize' },
+    authNone: 'Not signed in', authOk: 'Signed in', authOkAs: 'Signed in as {account}', authExpired: 'Sign-in required', authSaveFirst: 'Sign-in method changed. Save first, then sign in.',
     scanHint: 'Scan the QR code with the matching app', scanned: 'Scanned. Confirm on your phone.', expiresIn: 'Expires in {s} s', openURL: 'Open authorization page',
     openURLHint: 'Complete authorization on the page that opens. Enter the code below if asked.', waiting: 'Waiting for authorization…', loginOk: 'Signed in', loginFailed: 'Sign-in failed',
     qrExpired: 'The QR code has expired', refreshQR: 'Refresh',

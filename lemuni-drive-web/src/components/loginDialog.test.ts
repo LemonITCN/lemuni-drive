@@ -51,3 +51,34 @@ describe('StorageLoginDialog 已保存为内嵌登录页方式的存储', () => 
     w.unmount()
   })
 })
+
+describe('StorageLoginDialog 粘贴 / 授权码步骤', () => {
+  it('input 步骤带 url 时显示「打开授权页」，粘贴框在登录步骤里，完成后带上账号', async () => {
+    setLocale('zh-CN')
+    vi.spyOn(Api, 'loginStart').mockResolvedValue({
+      session: 's2',
+      step: { kind: 'input', url: 'https://login.example.com/authorize?x=1', message: '粘贴回调地址', fields: [{ key: 'code', label: '授权码', label_en: 'Code', type: 'text', required: true, from_auth: true, help: '授权后地址栏里的完整地址。', help_en: 'The full address after authorizing.' }] },
+    } as any)
+    const poll = vi.spyOn(Api, 'loginPoll').mockResolvedValue({ kind: 'done', account: 'alice' } as any)
+    const w = mount(StorageLoginDialog, {
+      props: { open: true, driver: 'onedrive', config: { login_mode: 'auth_code' } },
+      global: { plugins: [i18n, createPinia()] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const a = document.body.querySelector('[data-open-auth]') as HTMLAnchorElement
+    expect(a.getAttribute('href')).toBe('https://login.example.com/authorize?x=1')
+    expect(a.textContent).toContain('打开授权页面')
+    const input = document.body.querySelector('[data-field="code"] input') as HTMLInputElement
+    input.value = 'https://cb/?code=1'
+    input.dispatchEvent(new Event('input'))
+    ;(document.body.querySelector('form.inputs') as HTMLFormElement).dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(poll).toHaveBeenCalledWith(null, 's2', { code: 'https://cb/?code=1' })
+    expect(document.body.textContent).toContain('已登录：alice')
+    const done = w.emitted('done')?.[0] as any[]
+    expect(done[0]).toBe('s2')
+    expect(done[1].account).toBe('alice')
+    w.unmount()
+  })
+})

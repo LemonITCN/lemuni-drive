@@ -8,7 +8,9 @@ export default {
   },
   nav: {
     main: '主导航', menu: '菜单', files: '文件', transfers: '传输', trash: '回收站', jobs: '定时任务', storages: '存储', mounts: '挂载',
-    remotes: '远程服务器', users: '账号与授权', audit: '审计', settings: '设置', me: '我的', about: '关于与更新',
+    remotes: '远程服务器', users: '账号与授权', audit: '审计', settings: '设置', me: '我的账号', about: '关于与更新',
+    general: '通用', server: '对外服务', tokens: 'MCP 令牌与 AI 接入',
+    groups: { general: '通用', storage: '存储', service: '服务与安全' },
   },
   shell: {
     insecure: '当前通过明文 HTTP 访问公网地址：密码、两步验证码与文件内容都可能被窃听。请尽快在前面加 HTTPS 反向代理（Caddy / Nginx）。',
@@ -100,8 +102,9 @@ export default {
     readOnly: '只读', readOnlyInfo: '所有人（包括 AI）都不能写入或删除。', hiddenAI: '对 AI 隐藏', hiddenAIInfo: '对 MCP 完全不可见，优先于令牌授权。',
     disabled: '已停用', fromRemote: '来自远程服务器', advanced: '高级设置', secretSet: '已设置', secretKeep: '已设置，留空保持不变',
     reenterSecrets: '修改了端点或主机，必须重新填写全部密钥，以免把原密钥发往新地址。',
-    interactiveLogin: '登录', loginHint: '此存储需要扫码或授权登录，完成后才能添加。', reloginHint: '登录失效或要换账号时重新登录。', loginReady: '已完成授权，可以添加',
-    login: '扫码登录', loginAgain: '重新扫码', relogin: '重新登录', needLogin: '请先完成登录授权',
+    login: '登录', relogin: '重新登录', needLogin: '请先完成登录',
+    loginAction: { qr: '扫码登录', web: '打开官方登录页', cookie: '粘贴 Cookie', token: '粘贴令牌', device: '设备码授权', auth: '授权' },
+    authNone: '未登录', authOk: '已登录', authOkAs: '已登录：{account}', authExpired: '需要重新登录', authSaveFirst: '换了登录方式，保存后再登录',
     scanHint: '用对应 App 扫描二维码', scanned: '已扫码，请在手机上确认', expiresIn: '{s} 秒后过期', openURL: '打开授权页面',
     openURLHint: '在打开的页面中完成授权，必要时输入下面的代码。', waiting: '等待授权…', loginOk: '登录成功', loginFailed: '登录失败',
     qrExpired: '二维码已过期', refreshQR: '刷新',

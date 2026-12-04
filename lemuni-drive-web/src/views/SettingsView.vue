@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// 设置页里的三个分组共用本组件（docs/desktop.md §6.1）：
+//   general 通用（外观与语言；管理员另有时区、回收站、并发、本机目录白名单、升级等内核设置）
+//   server  对外服务（管理员）
+//   ai      MCP 令牌与 AI 接入（自己的令牌；管理员另有本机默认 AI 权限）
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -8,6 +12,7 @@ import InfoTip from '@/components/ui/InfoTip.vue'
 import TextField from '@/components/ui/TextField.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import GrantsEditor from '@/components/GrantsEditor.vue'
+import TokensSection from './me/TokensSection.vue'
 import { Api } from '@/api/endpoints'
 import type { ServerStatus, Settings, TokenScope } from '@/api/types'
 import { useSession } from '@/stores/session'
@@ -18,6 +23,7 @@ import { normalizeScope, validateGrants } from '@/lib/perms'
 import { setTheme, themePref, type ThemePref } from '@/lib/theme'
 import { errorText, setLocale, t } from '@/i18n'
 
+const props = withDefaults(defineProps<{ section?: 'general' | 'server' | 'ai' }>(), { section: 'general' })
 const session = useSession()
 const toast = useToast()
 const ui = useUI()
@@ -30,11 +36,17 @@ const busy = ref('')
 const lang = ref(t('lang') === 'en' ? 'en' : 'zh-CN')
 const theme = ref<ThemePref>(themePref.value)
 
+const isAdmin = computed(() => session.isAdmin)
+const title = computed(() => t(props.section === 'server' ? 'nav.server' : props.section === 'ai' ? 'nav.tokens' : 'nav.general'))
+
 async function load() {
   try {
-    const [s, st] = await Promise.all([Api.server().catch(() => null), Api.settings()])
+    const needServer = props.section === 'server'
+    const needSettings = props.section !== 'server' && session.isAdmin
+    const [s, st] = await Promise.all([needServer ? Api.server().catch(() => null) : null, needSettings ? Api.settings() : null])
     server.value = s
     if (s) serverForm.value = { listen: s.listen || '', public_url: s.public_url || '', trusted: (s.trusted_proxies || []).join('\n'), allow_plain_http: !!s.allow_plain_http, private_only: s.private_only !== false }
+    if (!needSettings) return
     settings.value = st || {}
     rootsText.value = (st?.local_allowed_roots || []).join('\n')
     aiScope.value = normalizeScope(st?.ai_default_scope || {})
@@ -119,9 +131,17 @@ function onTheme(v: string) {
 
 <template>
   <div class="ld-page narrow">
-    <PageHeader :title="$t('nav.settings')" />
+    <PageHeader :title="title" />
 
-    <section class="ld-section">
+    <section v-if="section === 'general'" class="ld-section">
+      <h3>{{ $t('settings.appearance') }}<InfoTip :text="$t('settings.appearanceInfo')" /></h3>
+      <div class="ld-card box">
+        <div class="row"><span>{{ $t('settings.theme') }}</span><Segmented :model-value="theme" :options="[{ value: 'system', label: $t('shell.themeSystem') }, { value: 'light', label: $t('shell.themeLight') }, { value: 'dark', label: $t('shell.themeDark') }]" @update:model-value="onTheme" /></div>
+        <div class="row mt"><span>{{ $t('settings.language') }}</span><Segmented :model-value="lang" :options="[{ value: 'zh-CN', label: '中文' }, { value: 'en', label: 'English' }]" @update:model-value="onLang" /></div>
+      </div>
+    </section>
+
+    <section v-if="section === 'server'" class="ld-section">
       <h3>{{ $t('settings.server') }}<InfoTip :text="$t('settings.serverInfo')" :width="340" /></h3>
       <div class="ld-card box">
         <div class="row">
@@ -161,7 +181,7 @@ function onTheme(v: string) {
       </div>
     </section>
 
-    <section class="ld-section">
+    <section v-if="section === 'general' && isAdmin" class="ld-section">
       <h3>{{ $t('settings.general') }}</h3>
       <div class="ld-card box">
         <div class="ld-form">
@@ -182,7 +202,12 @@ function onTheme(v: string) {
       </div>
     </section>
 
-    <section class="ld-section">
+    <section v-if="section === 'ai'" class="ld-section">
+      <h3>{{ $t('me.tokens') }}<InfoTip :text="$t('me.tokensInfo')" :width="340" /></h3>
+      <TokensSection />
+    </section>
+
+    <section v-if="section === 'ai' && isAdmin" class="ld-section">
       <h3>{{ $t('settings.aiDefault') }}<InfoTip :text="$t('settings.aiDefaultInfo')" :width="340" /></h3>
       <div class="ld-card box">
         <div class="ld-label">{{ $t('tokens.storages') }}</div>
@@ -195,13 +220,6 @@ function onTheme(v: string) {
       </div>
     </section>
 
-    <section class="ld-section">
-      <h3>{{ $t('settings.appearance') }}<InfoTip :text="$t('settings.appearanceInfo')" /></h3>
-      <div class="ld-card box">
-        <div class="row"><span>{{ $t('settings.theme') }}</span><Segmented :model-value="theme" :options="[{ value: 'system', label: $t('shell.themeSystem') }, { value: 'light', label: $t('shell.themeLight') }, { value: 'dark', label: $t('shell.themeDark') }]" @update:model-value="onTheme" /></div>
-        <div class="row mt"><span>{{ $t('settings.language') }}</span><Segmented :model-value="lang" :options="[{ value: 'zh-CN', label: '中文' }, { value: 'en', label: 'English' }]" @update:model-value="onLang" /></div>
-      </div>
-    </section>
   </div>
 </template>
 
