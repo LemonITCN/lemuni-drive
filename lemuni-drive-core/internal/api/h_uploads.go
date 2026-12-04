@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/apierr"
@@ -27,7 +28,54 @@ const (
 	UploadTTL = 24 * time.Hour
 	// maxUploadSessionSize 是单个断点续传会话的上限（防止填满磁盘之外的误用；超过请分文件）。
 	maxUploadSessionSize = int64(1) << 42 // 4 TiB
+
+	// DefaultUploadQuota 是每个账号未完成的断点续传会话声明大小合计的默认上限（spec §12.5）。
+	// 暂存数据落在守护进程所在机器的数据目录里，不设上限时任何网络账号都能建大会话把磁盘填满。
+	DefaultUploadQuota = int64(50) << 30 // 50 GiB
+	// DefaultUploadSessions 是每个账号同时存在的未完成断点续传会话个数上限（本机所有者也适用）。
+	DefaultUploadSessions = 32
 )
+
+// uploadQuota 返回账号的断点续传暂存上限：会话个数与声明大小合计（0 表示不限）。本机所有者不限合计大小。
+func (s *Server) uploadQuota(userID int64) (sessions int, bytes int64) {
+	sessions, bytes = s.opt.UploadSessions, s.opt.UploadQuota
+	if sessions <= 0 {
+		sessions = DefaultUploadSessions
+	}
+	if bytes == 0 {
+		bytes = DefaultUploadQuota
+	}
+	if userID == 0 || bytes < 0 {
+		bytes = 0
+	}
+	return sessions, bytes
+}
+
+// checkUploadQuota 在新建会话前核对配额（调用方持有 uploadsMu 以免并发创建越过上限）。
+func (s *Server) checkUploadQuota(ctx context.Context, userID, size int64) error {
+	maxN, maxBytes := s.uploadQuota(userID)
+	n, used, err := s.st.UploadUsage(ctx, userID, time.Now())
+	if err != nil {
+		return err
+	}
+	if n >= maxN {
+		return apierr.Newf(apierr.CodeQuotaExceeded, "未完成的断点续传上传已达 %d 个，请先完成或取消其他上传", maxN).
+			WithDetail("max_sessions", maxN)
+	}
+	if maxBytes > 0 && used+size > maxBytes {
+		return apierr.Newf(apierr.CodeQuotaExceeded, "断点续传暂存超出账号配额（未完成的上传合计不超过 %s），请先完成或取消其他上传", humanBytes(maxBytes)).
+			WithDetail("quota", maxBytes).WithDetail("used", used)
+	}
+	return nil
+}
+
+func humanBytes(n int64) string {
+	const gib = int64(1) << 30
+	if n%gib == 0 {
+		return strconv.FormatInt(n/gib, 10) + " GiB"
+	}
+	return strconv.FormatInt(n, 10) + " 字节"
+}
 
 type uploadView struct {
 	ID       string    `json:"id"`
@@ -76,6 +124,13 @@ func (s *Server) hUploadCreate(w http.ResponseWriter, r *http.Request) {
 	// 先确认对目标路径有写权限（不存在的路径也可以），免得传完才发现没权限
 	t, err := s.eng.Locate(ctx, p, in.Path, engine.PermWrite)
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// 核对配额与登记会话在同一把锁里，免得并发创建越过上限
+	s.uploadsMu.Lock()
+	defer s.uploadsMu.Unlock()
+	if err := s.checkUploadQuota(ctx, ownerID(id), in.Size); err != nil {
 		s.fail(w, r, err)
 		return
 	}

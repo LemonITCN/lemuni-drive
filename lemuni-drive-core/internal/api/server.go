@@ -165,6 +165,10 @@ type Options struct {
 	Home string
 	// MaxUploadSize 单个文件上传上限（0 表示不限制）。
 	MaxUploadSize int64
+	// UploadQuota 每个账号未完成的断点续传会话声明大小合计上限（0 = 默认 50 GiB，负数 = 不限；本机所有者不限）。
+	UploadQuota int64
+	// UploadSessions 每个账号同时存在的未完成断点续传会话个数上限（0 = 默认 32）。
+	UploadSessions int
 	Log           *slog.Logger
 }
 
