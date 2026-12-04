@@ -1,0 +1,49 @@
+# LemuniDrive 局域网部署（例如家里的 NAS）：明文 HTTP，只接受私有网段来源。
+# 要放到公网请用 docker-compose.caddy.yml（Caddy 自动 HTTPS），不要用本文件。
+#
+#   mkdir -p data && sudo chown 10001:10001 data
+#   docker compose up -d
+#   docker compose logs lemuni-drive | grep 初始化令牌
+#   浏览器打开 http://<NAS 的局域网 IP>:7800 ，用初始化令牌创建管理员并绑定两步验证
+#
+# 口令类配置（主密钥、初始管理员口令）用 Docker secrets 以 *_FILE 方式传入，不要写进本文件。
+
+name: lemuni-drive
+
+services:
+  lemuni-drive:
+    image: ghcr.io/lemonitcn/lemuni-drive:${LEMUNI_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "7800:7800"
+    volumes:
+      - ${LEMUNI_DATA_PATH:-./data}:/data
+      # 想用 local（本机目录）存储时把宿主机目录挂进来，再在设置里加进本机目录白名单：
+      # - /srv/share:/share
+    environment:
+      LEMUNI_LISTEN: 0.0.0.0:7800
+      # 明文 HTTP：界面与登录页会一直显示红色警告；默认只接受私有网段（10/8、172.16/12、192.168/16 等）来源。
+      # 注意：Docker Desktop 等使用用户态端口代理的环境里，容器看到的来源都是网关地址（私有网段），
+      # 这一项就失去作用——这类环境只在可信网络里用，公网请用 docker-compose.caddy.yml。
+      LEMUNI_ALLOW_PLAIN_HTTP: "true"
+      LEMUNI_PLAIN_HTTP_PRIVATE_ONLY: "true"
+      LEMUNI_LOG_LEVEL: ${LEMUNI_LOG_LEVEL:-info}
+      LEMUNI_TZ: ${LEMUNI_TZ:-Asia/Shanghai}
+      TZ: ${LEMUNI_TZ:-Asia/Shanghai}
+      # 可选：首次启动直接创建管理员（首次登录仍强制绑定两步验证）
+      # LEMUNI_ADMIN_USERNAME: admin
+      # LEMUNI_ADMIN_PASSWORD_FILE: /run/secrets/lemuni_admin_password
+    # secrets:
+    #   - lemuni_admin_password
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+# secrets:
+#   lemuni_admin_password:
+#     file: ./secrets/admin_password.txt

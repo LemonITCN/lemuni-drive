@@ -1,0 +1,281 @@
+# 发布（docs/spec.md §16、§18）。推 v* 标签时运行，先完整跑一遍 ci.yml，全部通过后：
+#
+#   packages     编译无头版全部平台（linux / darwin / windows / freebsd × amd64 / arm64，CGO 关闭，嵌入前端）
+#   macos-sign   macOS 程序用固定的自签名证书签名（标识符 cn.lemonit.lemunidrive.cli），并在 macOS 上自测
+#   release      打包 lemuni-drive-<版本>-<系统>-<架构>.tar.gz|zip（Windows 为 zip，包内 lemuni-drive(.exe) + README.md + LICENSE）、
+#                SHA256SUMS、SHA256SUMS.sig（Ed25519；程序在线升级只认这个签名），核对包布局，创建 GitHub Release
+#   docker       ghcr.io/lemonitcn/lemuni-drive:<版本>（linux/amd64、linux/arm64）；正式版另打 latest，版本号带 - 的为预发布
+#
+# 图形客户端与手机端在后续阶段加入（见文件末尾的占位注释）。
+#
+# Secrets（只在这里使用，仓库里没有任何密钥；维护者本机备份在 ~/.lemuni-drive-secrets/，0700）：
+#   LEMUNI_RELEASE_SIGNING_KEY   发布签名私钥（Ed25519 种子 base64）。公钥编在 lemuni-drive-core/internal/selfupdate/pubkey.go，
+#                                签名前会核对私钥与内置公钥匹配；换了它，已安装的旧版本就无法在线升级。
+#   MACOS_CERT_P12               macOS 自签名代码签名证书（20 年有效，PKCS#12，base64）
+#   MACOS_CERT_PASSWORD          上面 p12 的口令
+#   MACOS_SIGN_IDENTITY          codesign 使用的签名身份（证书通用名）
+#   GITHUB_TOKEN                 Actions 自带，用于创建 Release 与推送 ghcr.io 镜像
+#
+# 脚本注意：macOS 自带 bash 3.2 会把紧跟在 $变量 后面的中文字节当成变量名的一部分，变量后接中文一律写 ${V}。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOPROXY: https://proxy.golang.org,direct
+  GOTOOLCHAIN: local
+  IMAGE: ghcr.io/lemonitcn/lemuni-drive
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  packages:
+    name: 编译无头版全部平台
+    needs: ci
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: 校验标签格式
+        run: |
+          case "$GITHUB_REF_NAME" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::标签必须是 v<主>.<次>.<修订>[-预发布]，实际 ${GITHUB_REF_NAME}"; exit 1 ;;
+          esac
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lemuni-drive-core/go.mod
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: 编译
+        run: scripts/build.sh --skip-web --version "$GITHUB_REF_NAME" all
+      - name: 版本号核对
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          dist/build/linux-amd64/lemuni-drive version | tee "$RUNNER_TEMP/version.txt"
+          grep -q "^LemuniDrive ${V} " "$RUNNER_TEMP/version.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-all
+          path: dist/build
+          if-no-files-found: error
+          retention-days: 5
+
+  macos-sign:
+    name: macOS 签名与自测
+    needs: packages
+    runs-on: macos-26
+    env:
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-all
+          path: dist/build
+      - name: 导入签名证书（临时钥匙串）
+        if: env.MACOS_CERT_P12 != ''
+        env:
+          IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          KC="$RUNNER_TEMP/sign.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KC" >/dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - name: 签名（固定证书 + 固定标识符，系统授权升级后保留）
+        run: |
+          ID="${SIGN_IDENTITY:-}"
+          if [ -z "$ID" ]; then
+            echo "::error::发布版本必须用固定证书签名（检查 Secrets MACOS_CERT_P12 / MACOS_CERT_PASSWORD / MACOS_SIGN_IDENTITY）"
+            exit 1
+          fi
+          for a in arm64 amd64; do
+            f="dist/build/darwin-$a/lemuni-drive"
+            chmod +x "$f"
+            codesign --force --options runtime --timestamp=none --identifier cn.lemonit.lemunidrive.cli --sign "$ID" "$f"
+            codesign --verify --strict --verbose=2 "$f"
+            codesign -d --verbose=2 "$f" 2>&1 | grep -E '^(Identifier|Authority|Signature)'
+          done
+          dist/build/darwin-arm64/lemuni-drive version
+      - name: 自测（签名后的程序）
+        run: |
+          chmod +x dist/build/darwin-arm64/lemuni-drive
+          RUNNER_TEMP= scripts/smoke.sh dist/build/darwin-arm64/lemuni-drive 17813
+      - name: 删除临时钥匙串
+        if: always() && env.MACOS_CERT_P12 != ''
+        run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-darwin-signed
+          path: dist/build/darwin-*
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    name: 打包、签名并发布 Release
+    needs: [packages, macos-sign]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lemuni-drive-core/go.mod
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-all
+          path: dist/build
+      - name: 换上签名后的 macOS 程序
+        uses: actions/download-artifact@v8
+        with:
+          name: bin-darwin-signed
+          path: dist/build
+      - name: 打包与 SHA256SUMS
+        run: scripts/build.sh --package-only --version "$GITHUB_REF_NAME" all
+      - name: 发布签名（Ed25519，私钥必须与程序内置公钥匹配）
+        working-directory: lemuni-drive-core
+        env:
+          LEMUNI_RELEASE_SIGNING_KEY: ${{ secrets.LEMUNI_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$LEMUNI_RELEASE_SIGNING_KEY" ]; then
+            echo "::error::缺少 Secrets LEMUNI_RELEASE_SIGNING_KEY，没有签名的版本无法在线升级"
+            exit 1
+          fi
+          go run ./internal/selfupdate/releasesign sign ../dist/SHA256SUMS
+          go run ./internal/selfupdate/releasesign verify ../dist/SHA256SUMS
+      - name: 核对（8 个包、校验和、在线升级要求的包布局）
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          cd dist
+          for p in linux-amd64.tar.gz linux-arm64.tar.gz darwin-amd64.tar.gz darwin-arm64.tar.gz \
+                   windows-amd64.zip windows-arm64.zip freebsd-amd64.tar.gz freebsd-arm64.tar.gz; do
+            test -s "lemuni-drive-${V}-${p}" || { echo "::error::缺少 lemuni-drive-${V}-${p}"; exit 1; }
+          done
+          sha256sum -c SHA256SUMS
+          mkdir -p "$RUNNER_TEMP/t"
+          tar -xzf "$PWD/lemuni-drive-${V}-linux-amd64.tar.gz" -C "$RUNNER_TEMP/t"
+          "$RUNNER_TEMP/t/lemuni-drive-${V}-linux-amd64/lemuni-drive" version | grep -q "^LemuniDrive ${V} "
+          unzip -l "lemuni-drive-${V}-windows-amd64.zip" | grep -q "lemuni-drive-${V}-windows-amd64/lemuni-drive.exe"
+      - name: 创建 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          V="${TAG#v}"
+          PRE=()
+          case "$V" in *-*) PRE=(--prerelease) ;; esac
+          {
+            echo "## LemuniDrive ${V}"
+            echo
+            echo "无头版（命令行 + 交互式菜单 + 守护进程 + 对外服务 + MCP），单个静态程序，解压即用："
+            echo
+            echo '```sh'
+            echo "tar -xzf lemuni-drive-${V}-linux-amd64.tar.gz"
+            echo "sudo install lemuni-drive-${V}-linux-amd64/lemuni-drive /usr/local/bin/"
+            echo "lemuni-drive            # 交互式菜单"
+            echo '```'
+            echo
+            echo "Docker：\`docker pull ${IMAGE}:${V}\`（部署示例见仓库 docker/ 目录）"
+            echo
+            echo "校验：\`sha256sum -c SHA256SUMS\`；SHA256SUMS.sig 是 Ed25519 签名，程序在线升级（\`lemuni-drive update\`）会自动验证。"
+          } > "$RUNNER_TEMP/notes.md"
+          shopt -s nullglob
+          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/SHA256SUMS dist/SHA256SUMS.sig)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "LemuniDrive $V" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "LemuniDrive $V" \
+              --notes-file "$RUNNER_TEMP/notes.md" "${PRE[@]}" "${FILES[@]}"
+          fi
+
+  docker:
+    name: Docker 镜像（linux/amd64、linux/arm64）
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: 版本号
+        id: v
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          {
+            echo "version=${V}"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            case "$V" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ steps.v.outputs.version }}
+            type=raw,value=latest,enable=${{ steps.v.outputs.prerelease == 'false' }}
+          labels: |
+            org.opencontainers.image.title=LemuniDrive
+            org.opencontainers.image.description=聚合存储：网盘、对象存储、WebDAV、SFTP 统一管理、挂载与 MCP
+            org.opencontainers.image.licenses=MIT
+      - name: 构建并推送
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.v.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.v.outputs.date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ---------- 后续阶段（docs/spec.md §18、§20），各端工程建好后在这里加作业，产物并入 release 的 SHA256SUMS ----------
+  #
+  # client-macos:      macos-26；lemuni-drive-macos（Swift/AppKit + File Provider 扩展）→ LemuniDrive-<版本>-macos-universal.dmg
+  #                    主程序用 MACOS_CERT_P12 / MACOS_CERT_PASSWORD / MACOS_SIGN_IDENTITY 的 20 年自签名证书；
+  #                    File Provider 扩展按 spec §9.2 用 Apple 签发的证书（APPLE_* Secrets，届时再加）。
+  # client-windows:    windows-2025；lemuni-drive-windows（WPF net48）→ LemuniDrive-<版本>-windows-x64-setup.exe 与 ARM64 版，内置 WinFsp。
+  # client-linux:      ubuntu-24.04 与 ubuntu-24.04-arm；lemuni-drive-linux（Rust + GTK4）→ .deb / .rpm / .AppImage（x86_64、ARM64）。
+  # client-android:    ubuntu-24.04；lemuni-drive-android → APK + AAB（ANDROID_KEYSTORE_* Secrets）。
+  # client-ios:        macos-26；lemuni-drive-ios → TestFlight（APPLE_* Secrets）。
+  # client-harmony:    lemuni-drive-harmony → .app（HARMONY_* Secrets）。

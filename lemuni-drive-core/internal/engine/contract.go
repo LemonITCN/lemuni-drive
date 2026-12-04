@@ -7,6 +7,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 
@@ -49,6 +51,36 @@ func ParsePerm(s string) (Perm, bool) {
 		}
 	}
 	return PermNone, false
+}
+
+// MarshalJSON 把权限序列化成名字（"read" 等），与接口文档、MCP、Web 一致。
+func (p Perm) MarshalJSON() ([]byte, error) {
+	if p < PermNone || p > PermManage {
+		return nil, fmt.Errorf("权限值 %d 不正确", int(p))
+	}
+	return json.Marshal(p.String())
+}
+
+// UnmarshalJSON 接受名字（"read" 等）或整数 0–4（兼容早期写进数据库的整数格式）。
+func (p *Perm) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		v, ok := ParsePerm(s)
+		if !ok {
+			return fmt.Errorf("不认识的权限 %q（可选 none、read、write、delete、manage）", s)
+		}
+		*p = v
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(b, &n); err != nil {
+		return fmt.Errorf("权限必须是名字或整数")
+	}
+	if n < int(PermNone) || n > int(PermManage) {
+		return fmt.Errorf("权限值 %d 不正确", n)
+	}
+	*p = Perm(n)
+	return nil
 }
 
 // PathGrant 是对统一命名空间里某个路径（含其下全部）的授权。
@@ -151,6 +183,8 @@ const (
 	ConflictOverwrite Conflict = "overwrite"
 	ConflictSkip      Conflict = "skip"
 	ConflictRename    Conflict = "rename"
+	// ConflictUpdate 目标已存在且内容相同（哈希或大小 + 修改时间）时跳过，不同时覆盖（定时任务与 sync 使用）。
+	ConflictUpdate Conflict = "update"
 )
 
 // WriteOptions 是写文件选项。
@@ -176,6 +210,13 @@ type TaskSpec struct {
 	DeleteSource bool `json:"delete_source,omitempty"`
 	// Mirror sync 时删除目标多出的文件（进回收站）。
 	Mirror bool `json:"mirror,omitempty"`
+	// 以下过滤只作用于文件（目录照常遍历）。
+	MinSize        int64      `json:"min_size,omitempty"`
+	MaxSize        int64      `json:"max_size,omitempty"` // 0 表示不限
+	ModifiedAfter  *time.Time `json:"modified_after,omitempty"`
+	ModifiedBefore *time.Time `json:"modified_before,omitempty"`
+	// Permanent delete 任务永久删除（需要 purge 权限），默认进回收站。
+	Permanent bool `json:"permanent,omitempty"`
 }
 
 // Task 是传输任务状态。

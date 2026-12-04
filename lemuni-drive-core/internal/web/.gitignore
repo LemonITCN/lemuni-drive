@@ -1,0 +1,4 @@
+# 前端构建产物由 lemuni-drive-web 的 npm run build:embed 复制进来，只提交占位文件。
+!dist/
+dist/*
+!dist/.gitkeep

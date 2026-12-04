@@ -1,0 +1,25 @@
+# Caddy 配置（配合 docker-compose.caddy.yml）。域名来自环境变量 LEMUNI_DOMAIN，证书自动申请与续期。
+# 不用 Docker 时把 lemuni-drive:7800 换成 127.0.0.1:7800（LemuniDrive 默认监听回环，此时不需要 trusted_proxies）。
+
+{$LEMUNI_DOMAIN} {
+	encode zstd gzip
+
+	# 大文件上传：不限制请求体大小（LemuniDrive 自己按 spec §12.5 限制）
+	request_body {
+		max_size 0
+	}
+
+	# Caddy 自动带上 X-Forwarded-For / X-Forwarded-Proto / X-Forwarded-Host，并原样转发 Host 头
+	reverse_proxy lemuni-drive:7800 {
+		# 事件流（SSE）与 MCP 流式响应不缓冲
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+
+	header {
+		-Server
+	}
+}

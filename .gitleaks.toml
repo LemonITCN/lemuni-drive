@@ -1,0 +1,7 @@
+# gitleaks 配置（CI 的 gitleaks 任务与本机扫描都会自动读取仓库根目录的这个文件）。
+# 在默认规则之上不放行任何东西。确需放行单元测试里明显是假数据的固定值时，每一项都要同时限定
+# 「测试文件路径」与「完整匹配这个值」，并在 description 里写明出处，先确认它不是任何真实环境的口令或密钥。
+title = "LemuniDrive"
+
+[extend]
+useDefault = true

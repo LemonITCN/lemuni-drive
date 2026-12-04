@@ -1,0 +1,270 @@
+# 持续集成（docs/spec.md §18、§19）。全部用 GitHub 免费 runner，不发布任何东西。
+#
+# 推 main、PR、手动触发；release.yml 也以 workflow_call 调用本文件，全部通过后才发布。
+#   web          前端：npm ci、类型检查 + 构建、vitest、npm audit（高危及以上失败）
+#   go           内核：gofmt、go vet、go test（Linux / macOS / Windows），Linux 与 macOS 再跑一次 -race
+#                （macOS 上 internal/mount 会真实挂载一次本机 NFS，不允许时测试自己跳过）
+#   fuse         Linux 真实 FUSE 挂载端到端测试（-tags fuse_e2e，跳过即失败）
+#   cross        6 个发布平台 + FreeBSD 交叉编译（CGO 关闭、嵌入前端）、Linux / macOS 无头版冒烟测试（scripts/smoke.sh）
+#   gitleaks     扫描全部 git 历史中的密钥泄露，发现即失败
+#   govulncheck  Go 依赖漏洞检查
+#   docker       构建镜像并自测（非 root、只读根文件系统、健康检查、初始化令牌），不推送
+#
+# 本工作流不读取任何 Secrets。
+#
+# 脚本注意：macOS 自带 bash 3.2 会把紧跟在 $变量 后面的中文字节当成变量名的一部分，变量后接中文一律写 ${V}。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' && !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: '22'
+  GOPROXY: https://proxy.golang.org,direct
+  GOTOOLCHAIN: local
+
+jobs:
+  web:
+    name: 前端（类型检查、构建、测试、依赖审计）
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: lemuni-drive-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: lemuni-drive-web/package-lock.json
+      - name: 安装依赖
+        run: |
+          # 锁文件里的下载地址可能是国内镜像，统一换成官方源
+          npm config set replace-registry-host always
+          npm ci --no-audit --no-fund
+      - name: 类型检查与构建
+        run: |
+          npm run build
+          test -f dist/index.html
+          # 产物里不允许出现模拟接口与动态求值
+          if grep -rl 'mock-setup-token' dist; then echo "::error::构建产物里混进了模拟接口"; exit 1; fi
+          if grep -rlE '\beval\(|new Function\(' dist/assets; then echo "::error::构建产物里出现 eval / new Function"; exit 1; fi
+      - name: 单元测试
+        run: npm test
+      - name: 依赖安全审计（高危及以上即失败）
+        run: npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: lemuni-drive-web/dist
+          if-no-files-found: error
+
+  go:
+    name: 内核测试（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: lemuni-drive-core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lemuni-drive-core/go.mod
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "::error::以下文件没有 gofmt："; echo "$out"; exit 1; fi
+      - name: go.mod 是否整洁
+        if: runner.os == 'Linux'
+        run: |
+          go mod tidy -diff || { echo "::error::go.mod / go.sum 需要 go mod tidy"; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -count=1 ./...
+      - name: go test -race
+        if: runner.os != 'Windows'
+        run: go test -race -count=1 ./...
+
+  fuse:
+    name: Linux FUSE 挂载端到端
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: lemuni-drive-core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lemuni-drive-core/go.mod
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - name: 安装 fuse3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fuse3
+          ls -l /dev/fuse
+          command -v fusermount3
+      - name: 真实挂载测试（跳过即失败）
+        run: |
+          go test -tags fuse_e2e -count=1 -v -run FUSEMount ./internal/mount/ 2>&1 | tee "$RUNNER_TEMP/fuse.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/fuse.log"; then
+            echo "::error::FUSE 测试被跳过（runner 不支持 FUSE？）"
+            exit 1
+          fi
+          grep -q -- '--- PASS: TestFUSEMountLinux' "$RUNNER_TEMP/fuse.log"
+
+  cross:
+    name: 交叉编译与冒烟测试
+    needs: web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lemuni-drive-core/go.mod
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: 编译全部平台（linux / darwin / windows / freebsd × amd64 / arm64）
+        run: scripts/build.sh --skip-web --package all
+      - name: 冒烟测试（Linux amd64 无头版）
+        run: scripts/smoke.sh dist/build/linux-amd64/lemuni-drive 17811
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-darwin
+          path: dist/build/darwin-*
+          if-no-files-found: error
+          retention-days: 3
+
+  smoke-macos:
+    name: macOS 无头版冒烟测试
+    needs: cross
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-darwin
+          path: dist/build
+      - name: 冒烟测试
+        run: |
+          chmod +x dist/build/darwin-*/lemuni-drive
+          dist/build/darwin-arm64/lemuni-drive version
+          # RUNNER_TEMP 路径较长，Unix socket 路径有长度上限，用系统临时目录
+          RUNNER_TEMP= scripts/smoke.sh dist/build/darwin-arm64/lemuni-drive 17812
+
+  gitleaks:
+    name: 密钥泄露扫描（全部历史）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 安装 gitleaks（固定版本，校验 SHA-256）
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          F="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$F" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$F"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      - name: 扫描全部历史
+        run: gitleaks git --redact --verbose --exit-code 1 .
+      - name: 扫描工作区（含未进历史的生成文件）
+        run: gitleaks dir --redact --verbose --exit-code 1 .
+
+  govulncheck:
+    name: Go 依赖漏洞检查
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: lemuni-drive-core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lemuni-drive-core/go.mod
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - name: govulncheck
+        env:
+          GOTOOLCHAIN: auto
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  docker:
+    name: Docker 镜像构建与自测（不推送）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: 构建（linux/amd64）
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: lemuni-drive:test
+          build-args: |
+            VERSION=0.0.0-ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: 自测（非 root、只读根文件系统、健康检查、对外服务、初始化令牌）
+        run: |
+          test "$(docker image inspect -f '{{.Config.User}}' lemuni-drive:test)" = "10001:10001"
+          # 不设 trusted_proxies / allow_plain_http 时必须拒绝打开对外服务
+          docker run -d --name lmd-closed --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true lemuni-drive:test
+          # 局域网明文模式：映射到宿主机回环
+          docker run -d --name lmd -p 127.0.0.1:17802:7800 --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -e LEMUNI_ALLOW_PLAIN_HTTP=true lemuni-drive:test
+          st=""
+          for _ in $(seq 1 40); do
+            st="$(docker inspect -f '{{.State.Health.Status}}' lmd)"
+            [ "$st" = healthy ] && break
+            sleep 3
+          done
+          docker logs lmd > "$RUNNER_TEMP/lmd.log" 2>&1 || true
+          cat "$RUNNER_TEMP/lmd.log"
+          [ "$st" = healthy ] || { echo "::error::容器健康检查没有通过：${st}"; exit 1; }
+          curl -fsS http://127.0.0.1:17802/healthz
+          curl -fsS http://127.0.0.1:17802/api/v1/info | tee "$RUNNER_TEMP/info.json"
+          grep -q '"needs_setup":true' "$RUNNER_TEMP/info.json"
+          grep -q '"version":"0.0.0-ci"' "$RUNNER_TEMP/info.json"
+          grep -q 初始化令牌 "$RUNNER_TEMP/lmd.log"
+          docker exec lmd lemuni-drive status
+          docker exec lmd lemuni-drive server status
+          docker logs lmd-closed > "$RUNNER_TEMP/closed.log" 2>&1 || true
+          docker exec lmd-closed lemuni-drive server status | tee "$RUNNER_TEMP/closed-status.txt"
+          if docker exec lmd-closed bash -c 'exec 3<>/dev/tcp/127.0.0.1/7800' 2>/dev/null; then
+            echo "::error::没有反向代理与明文许可时不应监听 0.0.0.0:7800"
+            exit 1
+          fi
+          docker stop -t 30 lmd lmd-closed
+          docker rm lmd lmd-closed

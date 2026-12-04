@@ -346,7 +346,7 @@ func (r *runner) pagination(t *testing.T) {
 func (r *runner) specialNames(t *testing.T) {
 	ns := []string{"空 格 中文.txt", "emoji-😀.txt", "a+b=c&d%20e#f?.txt", "UPPER.TXT", "quote'\".txt", "日本語ファイル.txt", "trailing.dot."}
 	for _, n := range ns {
-		if r.o.Features.ForbiddenChars != "" && strings.ContainsAny(n, r.o.Features.ForbiddenChars) {
+		if r.skipName(n) {
 			continue
 		}
 		p := r.path("names", n)
@@ -366,13 +366,22 @@ func (r *runner) specialNames(t *testing.T) {
 		got[e.Name] = true
 	}
 	for _, n := range ns {
-		if r.o.Features.ForbiddenChars != "" && strings.ContainsAny(n, r.o.Features.ForbiddenChars) {
+		if r.skipName(n) {
 			continue
 		}
 		if !got[n] {
 			t.Errorf("List missing %q (got %v)", n, names(es))
 		}
 	}
+}
+
+// skipName 驱动声明不支持的名字跳过。
+func (r *runner) skipName(n string) bool {
+	f := r.o.Features
+	if f.ForbiddenChars != "" && strings.ContainsAny(n, f.ForbiddenChars) {
+		return true
+	}
+	return f.NoTrailingDotSpace && (strings.HasSuffix(n, ".") || strings.HasSuffix(n, " "))
 }
 
 type failingReader struct {

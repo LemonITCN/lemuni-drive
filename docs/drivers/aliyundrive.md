@@ -1,0 +1,94 @@
+# aliyundrive — 阿里云盘
+
+实现：`lemuni-drive-core/internal/drivers/aliyundrive`。只使用账号本身的权益：不实现绕过限速、风控、会员限制的功能，遵守服务端的频率限制（429 / `TooManyRequests` 退避重试）。
+
+## 接口来源与查证
+
+查证日期：2026-12-04。阿里云盘网页端接口没有公开文档；开放平台有官方文档（语雀「阿里云盘开放平台」，网页端只渲染标题，正文需登录后查看）。
+
+- 网页端业务接口、换令牌、设备会话签名、秒传校验码：阅读 OpenList（AGPL）`drivers/aliyundrive` 的接口行为（地址、字段、错误码），**未复制代码**，实现完全自己写；secp256k1 签名用 `math/big` 自己实现（`secp256k1.go`），没有引入新依赖。
+- 网页扫码登录（passport）：阅读社区项目 ImYrS/aliyundrive-qr-login 的接口说明（generate.do / query.do、`bizExt` 结构），未复制代码。
+- 开放平台：阅读 OpenList `drivers/aliyundrive_open` 的接口行为与开放平台文档目录（`/oauth/authorize/qrcode`、`/oauth/qrcode/{sid}/status`、`/oauth/access_token`、`/adrive/v1.0/openFile/*`），未复制代码。
+
+域名统一使用 2023 年改名后的 `alipan.com`：`api.alipan.com`（网页业务）、`auth.alipan.com`（网页换令牌）、`passport.alipan.com`（网页扫码）、`openapi.alipan.com`（开放平台）。
+
+### 不确定点（需真实账号手测确认，见 `scripts/manual/aliyundrive.sh`）
+
+1. **设备签名格式**：签名消息为 `<网页端 appId>:<device_id>:<user_id>:0` 的 SHA-256，secp256k1 ECDSA，输出 `r(32) || s(32) || v(1)` 的十六进制（s 取低半区），公钥为 X、Y 各 32 字节拼接、不带 `04` 前缀。社区实现里有固定追加 `01` 作为 v 的写法，说明服务端大概率只按公钥验签不用 v；如手测失败首先检查这里。
+2. **设备会话请求字段**：`create_session` 里 `deviceName=LemuniDrive`、`modelName=Web`（如实标识本程序，没有冒充官方客户端）。若服务端将来校验设备名，需要调整。阿里云盘 App「登录设备管理」里会显示这个设备。
+3. **X-Canary 版本号**：当前写死 `client=web,app=adrive,version=v6.4.2`，网页端升级后服务端可能拒绝过旧版本。
+4. **网页扫码 `bizExt` 编码**：按 base64 的 JSON 解析，社区资料说明原始字符集为 GB18030；我们只取 ASCII 的 `refreshToken` / `userId`，昵称里的中文可能变成 Unicode 替换字符，不影响登录。
+5. **覆盖上传**：`check_name_mode=overwrite` 时，合并（complete）前旧文件是否仍可见没有官方说明；按 OpenList 的用法推断旧文件在合并后才被替换。上传失败时驱动只删除本次新建的待上传记录，**绝不删除**与旧文件相同 file_id 的记录。
+6. **网页端永久删除**：用 `/v3/batch` 子请求 `/file/delete`；单独的 `/v3/file/delete` 未查证，没有使用。
+7. **文件名限制**：没有查到官方禁止字符清单，`Features.ForbiddenChars` 暂为空，名称上限按 1024 字节声明。
+8. **开放平台扫码内容**：二维码内容用 `https://www.alipan.com/o/oauth/authorize?sid=<sid>`（官方扫码授权页）；服务端同时返回的 `qrCodeUrl` 是图片地址，没有使用。
+
+## 配置
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `login_mode` | select，Endpoint | `web_qrcode`（默认，网页扫码）/ `openapi`（开放平台） |
+| `client_id` | text，Endpoint | 开放平台应用 ID（仅 openapi） |
+| `client_secret` | password，Secret | 开放平台应用密钥（仅 openapi） |
+| `drive` | select | `backup`（备份盘，默认）/ `resource`（资源库） |
+| `root_folder_id` | text，高级 | 作为存储根的文件夹 file_id，默认 `root` |
+| `drive_id` | text，高级 | 直接指定 drive_id，覆盖 `drive` |
+| `refresh_token` | password，Secret，FromAuth | 扫码后自动填写 |
+| `user_id` / `nickname` | text，FromAuth | 扫码后自动填写 |
+| `device_id` / `device_key` | FromAuth（`device_key` 为 Secret） | 网页端设备会话，首次连接自动生成并保存 |
+
+## 登录（vfs.Authenticator）
+
+- **web_qrcode**：`GET passport/newlogin/qrcode/generate.do` 拿 `t`、`ck`、`codeContent`（二维码内容）；每 2 秒 `POST query.do`（表单 `t`、`ck`）。状态 `NEW` → `waiting_scan`，`SCANED` → `scanned`，`CONFIRMED` → 解 `bizExt` 得到 `pds_login_result.refreshToken`，`Kind=done`；`EXPIRED` → `expired`；`CANCELED` → `failed`。本地另有 5 分钟兜底过期。
+- **openapi**：`POST /oauth/authorize/qrcode`（client_id、client_secret、scopes `user:base file:all:read file:all:write`）得到 `sid`；轮询 `GET /oauth/qrcode/{sid}/status`：`WaitLogin` / `ScanSuccess` / `LoginSuccess`（带 `authCode`）/ `QRCodeExpired`；成功后用 `authorization_code` 换 refresh_token，并尽量补上 user_id 与昵称。client_id / secret 错误报 `ErrInvalidConfig`。
+
+## 令牌与会话
+
+- access_token 只在内存里；refresh_token 每次刷新都会轮换：新值**先 `Deps.SaveConfig` 成功再使用**。保存失败时新令牌暂存内存、本次操作报 `ErrUnavailable`，下次使用前先补存。
+- 网页端：`POST auth/v2/account/token`；开放平台：`POST /oauth/access_token`（grant_type=refresh_token）。令牌接口的 4xx 一律归为 `ErrAuthExpired`（存储状态变为「需要重新登录」）。
+- 业务接口返回 `AccessTokenInvalid` / `AccessTokenExpired` / `I400JD` 时刷新一次再重试；网页端返回 `DeviceSessionSignatureInvalid` / `UserDeviceOffline` 时重建设备会话再重试一次。
+- 网页端每个请求带 `Authorization`、`X-Device-Id`、`X-Signature`、`X-Request-Id`、`X-Canary`、`Origin` / `Referer`。
+
+## 寻址与缓存
+
+- 按 file_id 寻址。驱动内存里维护「路径 → 文件信息」与「file_id → 路径」缓存，条目 5 分钟过期；列目录时把一页里的子项全部写入缓存。
+- 缓存未命中时：开放平台且根为 `root` 用 `openFile/get_by_path`；其他情况分页列父目录查找。
+- Stat / Open / 写操作前对缓存命中的条目用 file_id 再确认一次名字与父目录，别的客户端改名、删除后旧路径立即失效（`ErrNotExist`）并重查。
+- 缓存不持久化到 `Deps.CacheDir`（重启后按需重建）。
+
+## 功能
+
+| 能力 | 网页端 | 开放平台 | 说明 |
+|---|---|---|---|
+| 列表分页 | `/adrive/v3/file/list` | `openFile/list` | `ListOptions.Cursor` 透传 `next_marker`，每页最多 100 |
+| 元信息 | `/v2/file/get` | `openFile/get` | 文件带 `sha1`（`content_hash`） |
+| 读取 / 区间 | `get_download_url` | `getDownloadUrl` | 下载地址按 file_id 缓存到过期前 1 分钟；`Range` 读取，403 / 410 换地址重试，服务端忽略 Range 时跳过前缀；长度不足报错 |
+| Linker | ✓ | ✓ | 默认 15 分钟，上限 4 小时；网页端带 `Referer` 头 |
+| 上传 | `createWithFolders` → 分片 PUT → `complete` | `openFile/create` → … | 见下 |
+| 新建目录 | `check_name_mode=refuse` | 同左 | 已存在视为成功，并发安全 |
+| 改名 / 移动 | `/v3/file/update`、`/v3/batch` `/file/move` | `openFile/update`、`openFile/move` | 同父目录只改名；跨目录带 `new_name`；`overwrite` 时旧文件先进回收站 |
+| 复制（Copier） | `/v3/batch` `/file/copy` | `openFile/copy` | `auto_rename` 后再改成目标名；复制不幂等，网络错误不重试 |
+| 删除 | `/v3/batch` `/file/delete` | `openFile/delete` | `Remove` 为永久删除（契约要求） |
+| 回收站（Trasher） | `recyclebin/trash`、`recyclebin/restore` | `openFile/recyclebin/trash` | 开放平台没有恢复接口，`Restore` 返回 `ErrNotSupported`；`Purge` 永久删除；标识为 `drive_id:file_id` |
+| 搜索（Searcher） | `/adrive/v3/file/search` | `openFile/search` | `name match "…"`，非递归加 `parent_file_id = "…"`；结果沿 parent 链推出路径，过滤到搜索目录与存储根之下 |
+| 容量（Quotaer） | `driveCapacityDetails` | `user/getSpaceInfo` | 回收站大小未知（-1） |
+| 分享（Sharer） | `share_link/create`、`list`、`cancel` | 不支持 | 提取码必须 4 位字母或数字；`Expires=0` 为永久 |
+| Hasher | sha1 | sha1 | 只返回服务端已有的 SHA1 |
+| Tester | ✓ | ✓ | 查 drive 并列根目录一条 |
+
+### 上传
+
+- `Features.NeedHash = ["sha1"]`：引擎会先暂存并算出 SHA1。驱动在数据源同时实现 `io.ReaderAt` 与 `io.Seeker` 时计算 `proof_code`（v1：`md5(access_token)` 十六进制前 16 位当无符号整数，对文件大小取模得到偏移，取该处最多 8 字节 base64）先尝试秒传；`proof_code` 依赖当前令牌，每次重试按当时的令牌重新计算。
+- 大小未知（`Size < 0`）时驱动自己暂存到 `Deps.SpoolDir` 并算 SHA1，然后同样先试秒传。
+- 分片 10 MiB（超过 10000 片时按 MiB 放大），**按顺序**逐片 PUT 预签名地址（不带 Content-Type）；地址过期（403）时调 `get_upload_url` 重新获取；5xx / 429 / 网络错误退避重试，`PartAlreadyExist` 视为成功。
+- 数据比声明短 / 长报 `ErrSizeMismatch`，读源出错或取消时放弃；合并前文件不可见，失败后删除本次的待上传记录。
+- `Overwrite=false` 时先查同名，存在报 `ErrExist`，创建时再用 `refuse` 防并发；`Overwrite=true` 用 `overwrite`。
+
+## 错误归类
+
+`NotFound.*` → `ErrNotExist`；`AlreadyExist.*` → `ErrExist`；`QuotaExhausted.*` → `ErrQuotaExceeded`；`TooManyRequests` / 429 → `ErrRateLimited`（带 `Retry`）；`Forbidden*` / 403 → `ErrPermission`；令牌类错误 / 401 → `ErrAuthExpired`；5xx → `ErrUnavailable`；其他 4xx → `ErrConflict`。错误说明只保留服务端的 code / message（截掉 `http` 之后的内容并限长），不包含请求地址（下载、上传地址带签名）与任何令牌。
+
+## 测试
+
+- `aliyundrive_test.go` + `fake_test.go`：httptest 模拟两套接口（含 refresh_token 轮换、secp256k1 验签、分片顺序与 Content-Type 校验、秒传 proof_code 校验、回收站、分享、搜索），对网页端、开放平台、开放平台子目录根三种配置各跑一遍 `vfstest.Run`；另有扫码状态机（两种方式）、令牌先保存后使用、保存失败暂存、会话重建、外部改名失效、分片 503 重试、secp256k1 测试向量等单测。
+- 真实账号：`scripts/manual/aliyundrive.sh login|test`（凭据只在 `.secrets/`）。

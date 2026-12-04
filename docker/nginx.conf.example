@@ -1,0 +1,37 @@
+# Nginx 反向代理示例（HTTPS 证书自行准备，例如 certbot）。LemuniDrive 默认监听 127.0.0.1:7800，
+# 与 Nginx 在同一台机器时不需要 trusted_proxies；在不同机器 / 容器时把 Nginx 的地址写进 LEMUNI_TRUSTED_PROXIES。
+# 同时设置 LEMUNI_PUBLIC_URL=https://drive.example.com 。
+
+server {
+    listen 80;
+    server_name drive.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name drive.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/drive.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/drive.example.com/privkey.pem;
+
+    # 大文件上传与下载
+    client_max_body_size 0;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+
+    location / {
+        proxy_pass http://127.0.0.1:7800;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        # 事件流（SSE）与 MCP 流式响应
+        proxy_set_header Connection "";
+        add_header X-Accel-Buffering no;
+    }
+}

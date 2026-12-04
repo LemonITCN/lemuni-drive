@@ -255,6 +255,8 @@ type Features struct {
 	NameMaxLen int
 	// ForbiddenChars 文件名里不允许出现的字符。
 	ForbiddenChars string
+	// NoTrailingDotSpace 文件名不能以点或空格结尾（Windows 文件系统会悄悄去掉结尾的点和空格）。
+	NoTrailingDotSpace bool
 }
 
 // AuthStep 是交互授权的一步，界面按它展示。

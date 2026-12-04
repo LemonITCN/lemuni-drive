@@ -1,0 +1,184 @@
+// Package aliyundrive 是阿里云盘驱动（docs/drivers/aliyundrive.md）。
+//
+// 两种登录方式：
+//   - web_qrcode：阿里云盘网页 / App 扫码拿 refresh_token，走网页端接口（api.alipan.com），带设备会话签名；
+//   - openapi：阿里云盘开放平台（openapi.alipan.com），用户自己的 client_id / client_secret 扫码授权。
+//
+// 阿里云盘按 file_id 寻址，驱动内部维护「路径 → file_id」缓存（pathcache.go）。
+// 只使用账号本身的权益，不实现任何绕过限速、风控、会员限制的功能。
+package aliyundrive
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
+)
+
+const (
+	modeWeb  = "web_qrcode"
+	modeOpen = "openapi"
+
+	driveBackup   = "backup"
+	driveResource = "resource"
+)
+
+// endpoints 是各接口的根地址。测试里替换成 httptest 服务器。
+type endpoints struct {
+	API      string // 网页端业务接口
+	Auth     string // 网页端换取令牌
+	Passport string // 网页扫码登录
+	Open     string // 开放平台
+	// OpenQR 是开放平台扫码授权页（二维码内容的前缀，后接 sid）。
+	OpenQR string
+}
+
+var defaultEndpoints = endpoints{
+	API:      "https://api.alipan.com",
+	Auth:     "https://auth.alipan.com",
+	Passport: "https://passport.alipan.com",
+	Open:     "https://openapi.alipan.com",
+	OpenQR:   "https://www.alipan.com/o/oauth/authorize?sid=",
+}
+
+var (
+	epMu sync.RWMutex
+	eps  = defaultEndpoints
+)
+
+func currentEndpoints() endpoints {
+	epMu.RLock()
+	defer epMu.RUnlock()
+	return eps
+}
+
+// setEndpoints 只供测试使用。
+func setEndpoints(e endpoints) {
+	epMu.Lock()
+	eps = e
+	epMu.Unlock()
+}
+
+type driver struct{}
+
+func init() { vfs.Register(driver{}) }
+
+var (
+	_ vfs.Driver        = driver{}
+	_ vfs.Authenticator = driver{}
+)
+
+func (driver) Info() vfs.DriverInfo {
+	webOnly := map[string]any{"login_mode": modeWeb}
+	openOnly := map[string]any{"login_mode": modeOpen}
+	return vfs.DriverInfo{
+		ID:      "aliyundrive",
+		Name:    "阿里云盘",
+		NameEN:  "Aliyun Drive",
+		Group:   "netdisk",
+		Network: true,
+		Icon:    "aliyundrive",
+		Auth:    &vfs.AuthInfo{Modes: []string{modeWeb, modeOpen}, ModeField: "login_mode"},
+		Fields: []vfs.Field{
+			{Key: "login_mode", Label: "登录方式", LabelEN: "Login method", Type: "select", Required: true, Default: modeWeb, Endpoint: true,
+				Options: []vfs.Option{
+					{Value: modeWeb, Label: "网页扫码登录", LabelEN: "Scan QR code (web)"},
+					{Value: modeOpen, Label: "开放平台授权", LabelEN: "Open platform"},
+				},
+				Help:   "网页扫码登录：用阿里云盘 App 扫码，无需申请开发者。开放平台授权：需要在阿里云盘开放平台创建应用，填入自己的 client_id 与 client_secret 后扫码授权。",
+				HelpEN: "Web: scan with the Aliyun Drive app. Open platform: requires your own client_id and client_secret from the Aliyun Drive open platform."},
+			{Key: "client_id", Label: "Client ID", LabelEN: "Client ID", Type: "text", ShowIf: openOnly, Endpoint: true,
+				Help: "阿里云盘开放平台应用的 client_id（App ID）。", HelpEN: "client_id of your open platform app."},
+			{Key: "client_secret", Label: "Client Secret", LabelEN: "Client Secret", Type: "password", Secret: true, ShowIf: openOnly,
+				Help: "开放平台应用的 client_secret（App Secret），加密保存。", HelpEN: "client_secret of your open platform app."},
+			{Key: "drive", Label: "空间", LabelEN: "Drive", Type: "select", Default: driveBackup,
+				Options: []vfs.Option{
+					{Value: driveBackup, Label: "备份盘", LabelEN: "Backup drive"},
+					{Value: driveResource, Label: "资源库", LabelEN: "Resource drive"},
+				},
+				Help: "阿里云盘把空间分为备份盘与资源库，选择本存储使用哪一个。", HelpEN: "Which Aliyun Drive space this storage uses."},
+			{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "root", Advanced: true,
+				Help: "只挂载某个文件夹时填它的 file_id；默认 root 为整个空间。", HelpEN: "file_id of the folder to use as root; default root."},
+			{Key: "drive_id", Label: "Drive ID", LabelEN: "Drive ID", Type: "text", Advanced: true,
+				Help: "直接指定 drive_id，填写后忽略「空间」选项。", HelpEN: "Explicit drive_id; overrides the Drive option."},
+			{Key: "refresh_token", Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
+				Help: "扫码登录后自动填写，加密保存。令牌失效时重新扫码即可。", HelpEN: "Filled in by QR login."},
+			{Key: "user_id", Label: "用户 ID", LabelEN: "User ID", Type: "text", FromAuth: true, Advanced: true},
+			{Key: "nickname", Label: "昵称", LabelEN: "Nickname", Type: "text", FromAuth: true, Advanced: true},
+			{Key: "device_id", Label: "设备 ID", LabelEN: "Device ID", Type: "text", FromAuth: true, Advanced: true, ShowIf: webOnly},
+			{Key: "device_key", Label: "设备密钥", LabelEN: "Device key", Type: "password", Secret: true, FromAuth: true, Advanced: true, ShowIf: webOnly,
+				Help: "网页端设备会话签名用的私钥，首次连接时自动生成。", HelpEN: "Generated automatically for the web device session."},
+		},
+	}
+}
+
+// partSize 是默认分片大小。
+const partSize = 10 << 20
+
+func (driver) Features(cfg vfs.Config) vfs.Features {
+	return vfs.Features{
+		NeedHash:   []string{vfs.HashSHA1},
+		NameMaxLen: 1024,
+		DirMtime:   true,
+	}
+}
+
+func loginMode(cfg vfs.Config) string {
+	if cfg.String("login_mode") == modeOpen {
+		return modeOpen
+	}
+	return modeWeb
+}
+
+func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Storage, error) {
+	mode := loginMode(cfg)
+	if deps.HTTPClient == nil {
+		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "缺少 HTTP 客户端")
+	}
+	if cfg.String("refresh_token") == "" {
+		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "尚未登录，请先扫码登录")
+	}
+	if mode == modeOpen {
+		if err := cfg.Require("client_id", "client_secret"); err != nil {
+			return nil, err
+		}
+	}
+	drive := cfg.String("drive")
+	if drive != driveResource {
+		drive = driveBackup
+	}
+	root := cfg.String("root_folder_id")
+	if root == "" {
+		root = "root"
+	}
+	if strings.ContainsAny(root, "/\\\"") {
+		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "根目录 ID 格式不正确")
+	}
+	s := &storage{
+		mode:         mode,
+		ep:           currentEndpoints(),
+		hc:           deps.HTTPClient,
+		deps:         deps,
+		clientID:     cfg.String("client_id"),
+		clientSecret: cfg.Raw("client_secret"),
+		refreshToken: cfg.Raw("refresh_token"),
+		userID:       cfg.String("user_id"),
+		deviceID:     cfg.String("device_id"),
+		deviceKeyHex: cfg.Raw("device_key"),
+		driveSel:     drive,
+		driveID:      cfg.String("drive_id"),
+		rootID:       root,
+		cache:        newPathCache(),
+		links:        map[string]cachedLink{},
+	}
+	return s, nil
+}
+
+// webHeaders 是网页端请求共有的头。
+func webHeaders(h http.Header) {
+	h.Set("Origin", "https://www.alipan.com")
+	h.Set("Referer", "https://www.alipan.com/")
+	h.Set("X-Canary", "client=web,app=adrive,version=v6.4.2")
+}

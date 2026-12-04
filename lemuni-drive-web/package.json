@@ -1,0 +1,37 @@
+{
+  "name": "lemuni-drive-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "dev:mock": "LEMUNI_MOCK=1 vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "build:fast": "vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "build:embed": "npm run build && node scripts/embed.mjs"
+  },
+  "dependencies": {
+    "markdown-it": "^15.0.3",
+    "pinia": "^4.1.0",
+    "qrcode": "^1.5.4",
+    "reka-ui": "^2.11.0",
+    "vue": "^3.5.0",
+    "vue-i18n": "^11.4.23",
+    "vue-router": "^5.5.1"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "@vue/test-utils": "^2.4.6",
+    "happy-dom": "^20.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.1",
+    "vue-tsc": "^3.3.14"
+  }
+}

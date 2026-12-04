@@ -1,0 +1,26 @@
+# 构建上下文是仓库根目录：密钥与本机数据绝不进镜像构建上下文
+.secrets
+**/.secrets
+**/*.p12
+**/*.pem
+**/*.key
+**/*.keystore
+**/*.jks
+**/.env
+**/.env.*
+**/signing.local.json
+.git
+.github
+dist
+build
+**/node_modules
+lemuni-drive-web/dist
+lemuni-drive-core/lemuni-drive
+lemuni-drive-core/internal/web/dist
+lemuni-drive-macos
+lemuni-drive-windows
+lemuni-drive-linux
+lemuni-drive-android
+lemuni-drive-ios
+lemuni-drive-harmony
+**/.DS_Store
