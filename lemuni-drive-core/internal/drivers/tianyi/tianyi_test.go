@@ -13,7 +13,9 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs/vfstest"
 )
 
-func netdiskItem(id, n string, dir bool) netdisk.Item { return netdisk.Item{ID: id, Name: n, IsDir: dir} }
+func netdiskItem(id, n string, dir bool) netdisk.Item {
+	return netdisk.Item{ID: id, Name: n, IsDir: dir}
+}
 
 func openTest(t *testing.T, f *fake, cookie string) vfs.Storage {
 	t.Helper()

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -462,5 +461,3 @@ func (b *backend) CancelShare(ctx context.Context, id string) error {
 	}
 	return b.c.web(ctx, http.MethodPost, "/api/portal/cancelShare.action", url.Values{"shareIdList": {id}, "cancelType": {"1"}}, nil, true)
 }
-
-var _ = io.EOF

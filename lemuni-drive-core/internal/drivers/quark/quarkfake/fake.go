@@ -6,7 +6,6 @@
 package quarkfake
 
 import (
-	"bytes"
 	"crypto/md5"
 	"crypto/sha1"
 	"encoding/base64"
@@ -677,5 +676,3 @@ func (f *Fake) ShareCount() int {
 	}
 	return n
 }
-
-var _ = bytes.NewReader

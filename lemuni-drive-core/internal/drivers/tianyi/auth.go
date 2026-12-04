@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -421,5 +420,3 @@ func (s *qrSession) finish(ctx context.Context, redirect string) (map[string]any
 	}
 	return verifyCookie(ctx, s.ep, s.hc, strings.Join(parts, "; "), modeQR)
 }
-
-var _ = io.EOF
