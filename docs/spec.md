@@ -577,7 +577,7 @@ lemuni-drive-core/
     remote/               远程服务器客户端（lemuni 驱动的传输层）
     auth/                 账号、密码、两步验证、会话、设备令牌、限速（复用 Lemi）
     tokens/               MCP 令牌与授权范围
-    oauth/                MCP OAuth（复用 Lemi；尚未实现）
+    oauth/                MCP OAuth 2.1 授权服务器（从 Lemi 改造，§13.1）
     audit/                审计
     api/                  HTTP 接口（路由、中间件、各资源处理器）
     web/                  嵌入 Web 产物、安全响应头
