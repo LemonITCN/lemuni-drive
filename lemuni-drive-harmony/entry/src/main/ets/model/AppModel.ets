@@ -1,5 +1,6 @@
 import core from 'liblemunidrive_napi.so';
-import { common } from '@kit.AbilityKit';
+import { common, ConfigurationConstant, Want } from '@kit.AbilityKit';
+import { systemShare } from '@kit.ShareKit';
 import { window } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -7,7 +8,7 @@ import { api, errText, itemsOf } from '../core/Api';
 import { i18nState, t } from '../core/I18n';
 import { masterKey } from '../core/MasterKey';
 import { DriverInfo, Info, Remote, StorageInfo } from '../core/Types';
-import { theme } from '../theme/Theme';
+import { ACCENT_SYSTEM, theme } from '../theme/Theme';
 import { prefs } from './Prefs';
 
 const TAG = 'LemuniDrive';
@@ -26,13 +27,14 @@ export enum PageId {
   TOKENS = 'tokens',
   SERVER = 'server',
   SETTINGS = 'settings',
+  APPEARANCE = 'appearance',
   ABOUT = 'about',
   /** 手机上的设置首页（分类列表） */
   SETTINGS_HOME = 'settings_home'
 }
 
 /** 设置里的分类页（顺序与桌面端设置窗口一致）。 */
-export const SETTINGS_PAGES: string[] = [PageId.SETTINGS, PageId.STORAGES, PageId.REMOTES, PageId.SERVER, PageId.TOKENS,
+export const SETTINGS_PAGES: string[] = [PageId.SETTINGS, PageId.APPEARANCE, PageId.STORAGES, PageId.REMOTES, PageId.SERVER, PageId.TOKENS,
   PageId.ABOUT];
 
 /** 主界面的页。 */
@@ -61,12 +63,28 @@ export class ToastItem {
   }
 }
 
-/** 对话框：确认或输入一行文字。 */
+/** 同名冲突时的选择：replace 替换 / keep 保留两者 / skip 跳过；all 为「对其余项同样处理」。 */
+export class ConflictChoice {
+  action: string;
+  all: boolean;
+
+  constructor(action: string, all: boolean) {
+    this.action = action;
+    this.all = all;
+  }
+}
+
+/** 对话框：确认、输入一行文字，或在几个选项里选一个（可带一个勾选框）。 */
 @ObservedV2
 export class DialogReq {
   title: string = '';
   message: string = '';
   input: boolean = false;
+  /** 选项（键与文字一一对应）；非空时不显示确定按钮，点哪个选项就以它的键结束 */
+  choiceKeys: string[] = [];
+  choiceLabels: string[] = [];
+  checkLabel: string = '';
+  @Trace checked: boolean = false;
   @Trace value: string = '';
   placeholder: string = '';
   okText: string = '';
@@ -130,9 +148,14 @@ export class AppModel {
   @Trace menu: MenuReq | null = null;
   @Trace drivers: DriverInfo[] = [];
   @Trace storages: StorageInfo[] = [];
-  /** 文件页要打开的目录（从存储页「打开」等跳转时设置） */
-  @Trace openPath: string = '';
-  @Trace openPathSeq: number = 0;
+  /** 别的应用分享进来、等待选目录上传的文件（uri） */
+  @Trace incoming: string[] = [];
+  /** 自测模式（--ps selftest 1）：不启动内核，按顺序渲染各页面写 PNG */
+  @Trace selftest: boolean = false;
+  /** 存储列表刷新后（文件浏览模型注册：读侧栏卡片的容量与桶数量） */
+  storagesHook: ((list: StorageInfo[]) => void) | null = null;
+  /** 文件页打开目录（由文件浏览模型注册：在有焦点的窗格打开） */
+  openHandler: ((path: string) => void) | null = null;
   /** 返回键交给当前页处理（文件页回上一级等）：返回 true 表示已处理 */
   backHandlers: Map<string, () => boolean> = new Map();
 
@@ -174,14 +197,43 @@ export class AppModel {
     return this.section === PageId.SETTINGS_HOME || SETTINGS_PAGES.includes(this.section);
   }
 
+  /** 启动参数：自测；别的应用分享进来的文件（系统分享面板 → 本应用）。 */
+  handleWant(want: Want): void {
+    const ps = want.parameters;
+    if (ps !== undefined && ps !== null && (ps['selftest'] === '1' || ps['selftest'] === true || ps['selftest'] === 'true')) {
+      this.selftest = true;
+      return;
+    }
+    if (want.action === 'ohos.want.action.sendData') {
+      systemShare.getSharedData(want).then((d: systemShare.SharedData) => {
+        const uris: string[] = [];
+        d.getRecords().forEach((r: systemShare.SharedRecord) => {
+          if (r.uri !== undefined && r.uri.length > 0) {
+            uris.push(r.uri);
+          }
+        });
+        this.incoming = uris;
+        if (uris.length > 0) {
+          this.go(PageId.FILES);
+        }
+      }).catch(() => {
+        hilog.warn(0x4c44, TAG, 'shared data unavailable');
+      });
+    }
+  }
+
   // ---------------- 内核 ----------------
 
   init(ctx: common.UIAbilityContext): void {
     this.context = ctx;
     prefs.load(ctx);
     i18nState.apply(prefs.language);
+    this.applyAppearance();
     this.dataDir = ctx.filesDir + '/lemuni-drive';
-    this.start();
+    // 自测模式不启动内核（EntryAbility 先解析启动参数再 init）
+    if (!this.selftest) {
+      this.start();
+    }
   }
 
   /** 启动进程内内核并读取 /info。失败时显示错误页（可重试）。 */
@@ -293,6 +345,9 @@ export class AppModel {
       const list = itemsOf<StorageInfo>(await api.get<Object>('/storages'));
       list.sort((a: StorageInfo, b: StorageInfo) => a.name.localeCompare(b.name));
       this.storages = list;
+      if (this.storagesHook !== null) {
+        this.storagesHook(list);
+      }
     } catch (e) {
       // 页面自己会显示错误
     }
@@ -361,8 +416,9 @@ export class AppModel {
   }
 
   openFiles(path: string): void {
-    this.openPath = path;
-    this.openPathSeq++;
+    if (this.openHandler !== null) {
+      this.openHandler(path);
+    }
     this.go(PageId.FILES);
   }
 
@@ -452,6 +508,20 @@ export class AppModel {
     });
   }
 
+  /** 粘贴时同名：替换 / 保留两者 / 跳过；multi 时显示「对其余项同样处理」。取消返回 null。 */
+  chooseConflict(name: string, multi: boolean): Promise<ConflictChoice | null> {
+    return new Promise<ConflictChoice | null>((resolve) => {
+      const d = new DialogReq();
+      d.title = t('conflict.title');
+      d.message = t('conflict.message', name);
+      d.choiceKeys = ['replace', 'keep', 'skip'];
+      d.choiceLabels = [t('conflict.replace'), t('conflict.keep'), t('conflict.skip')];
+      d.checkLabel = multi ? t('conflict.applyAll') : '';
+      d.resolve = (v: string | null) => resolve(v === null ? null : new ConflictChoice(v, d.checked));
+      this.dialog = d;
+    });
+  }
+
   showMenu(title: string, items: MenuItem[]): void {
     this.menu = new MenuReq(title, items);
   }
@@ -474,6 +544,44 @@ export class AppModel {
       return;
     }
     c.openLink(u, { appLinkingOnly: false }).catch(() => this.copy(u, t('login.urlCopied')));
+  }
+
+  /**
+   * 应用外观设置（§5）：外观（跟随系统 / 浅色 / 深色，同时设置应用的颜色模式，系统控件跟着变）、强调色、密度。
+   */
+  applyAppearance(): void {
+    theme.mode = prefs.appearance;
+    theme.accent = prefs.accent;
+    theme.compact = prefs.density === 'compact';
+    if (prefs.accent === ACCENT_SYSTEM) {
+      this.readSystemAccent();
+    }
+    const c = this.context;
+    if (c !== null) {
+      try {
+        const mode = prefs.appearance === 'dark' ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK :
+          (prefs.appearance === 'light' ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT :
+          ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+        c.getApplicationContext().setColorMode(mode);
+      } catch (e) {
+        hilog.warn(0x4c44, TAG, 'set color mode failed');
+      }
+    }
+    this.applySystemBars();
+  }
+
+  /** 系统强调色（主题的强调色资源）；读不到时「跟随系统」退回柠檬绿。 */
+  readSystemAccent(): void {
+    const c = this.context;
+    if (c === null) {
+      return;
+    }
+    try {
+      const v = c.resourceManager.getColorSync($r('sys.color.ohos_id_color_emphasize').id);
+      theme.systemAccent = '#' + ((v >>> 0) & 0xFFFFFF).toString(16).padStart(6, '0').toUpperCase();
+    } catch (e) {
+      theme.systemAccent = '';
+    }
   }
 
   applySystemBars(): void {

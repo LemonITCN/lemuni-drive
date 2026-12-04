@@ -100,17 +100,53 @@ struct DialogCard {
           })
           .onSubmit(() => this.onDone(true))
       }
-      Row({ space: 10 }) {
-        Blank()
-        Btn({ label: t('common.cancel'), onTap: () => this.onDone(false) })
-        Btn({
-          label: this.d.okText.length > 0 ? this.d.okText : t('common.ok'),
-          kind: this.d.danger ? BtnKind.DANGER : BtnKind.PRIMARY,
-          disabled: this.d.input && this.d.value.trim().length === 0,
-          onTap: () => this.onDone(true)
-        })
+      if (this.d.choiceKeys.length > 0) {
+        if (this.d.checkLabel.length > 0) {
+          Row({ space: 8 }) {
+            Checkbox()
+              .select(this.d.checked)
+              .selectedColor(theme.c.accent)
+              .width(18)
+              .height(18)
+              .onChange((v: boolean) => {
+                this.d.checked = v;
+              })
+            Text(this.d.checkLabel).fontSize(Type.footnote).fontColor(theme.c.text2)
+          }
+          .width('100%')
+          .onClick(() => {
+            this.d.checked = !this.d.checked;
+          })
+        }
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
+          Btn({ label: t('common.cancel'), kind: BtnKind.PLAIN, onTap: () => this.onDone(false) })
+            .margin({ left: 8, top: 4 })
+          ForEach(this.d.choiceKeys, (k: string, i: number) => {
+            Btn({
+              label: this.d.choiceLabels[i],
+              kind: i === 0 ? BtnKind.PRIMARY : BtnKind.SECONDARY,
+              onTap: () => {
+                this.d.value = k;
+                this.onDone(true);
+              }
+            })
+              .margin({ left: 8, top: 4 })
+          }, (k: string) => k)
+        }
+        .width('100%')
+      } else {
+        Row({ space: 10 }) {
+          Blank()
+          Btn({ label: t('common.cancel'), onTap: () => this.onDone(false) })
+          Btn({
+            label: this.d.okText.length > 0 ? this.d.okText : t('common.ok'),
+            kind: this.d.danger ? BtnKind.DANGER : BtnKind.PRIMARY,
+            disabled: this.d.input && this.d.value.trim().length === 0,
+            onTap: () => this.onDone(true)
+          })
+        }
+        .width('100%')
       }
-      .width('100%')
     }
     .width('86%')
     .constraintSize({ maxWidth: 420 })

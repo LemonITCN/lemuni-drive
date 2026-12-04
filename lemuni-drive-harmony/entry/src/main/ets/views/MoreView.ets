@@ -24,6 +24,7 @@ export class SettingsItem {
 export function settingsItems(): SettingsItem[] {
   const out: SettingsItem[] = [
     new SettingsItem(PageId.SETTINGS, t('nav.general'), Icons.settings),
+    new SettingsItem(PageId.APPEARANCE, t('nav.appearance'), Icons.palette),
     new SettingsItem(PageId.STORAGES, t('nav.storages'), Icons.drive),
   ];
   if (app.managing === null) {

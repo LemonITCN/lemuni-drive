@@ -9,7 +9,7 @@ import { extOf, mimeOf } from '../core/Format';
 import { t } from '../core/I18n';
 import { Entry } from '../core/Types';
 import { app } from './AppModel';
-import { files } from './FilesModel';
+import { browser } from './Browser';
 import { transfers, uploadSummary } from './Transfers';
 
 /**
@@ -28,7 +28,8 @@ function nameFromUri(uri: string): string {
   }
 }
 
-async function uploadAll(uris: string[], dir: string): Promise<void> {
+/** 上传一组本机文件（uri）到 dir：系统选择器选的、别的应用分享进来的。 */
+export async function uploadAll(uris: string[], dir: string): Promise<void> {
   if (uris.length === 0) {
     return;
   }
@@ -43,9 +44,7 @@ async function uploadAll(uris: string[], dir: string): Promise<void> {
     }
   }
   app.showToast(uploadSummary(ok, failed), failed > 0);
-  if (files.path === dir) {
-    files.reload(true);
-  }
+  browser.refreshDir(dir);
 }
 
 /** 从系统文件管理选文件上传到 dir。 */
@@ -135,25 +134,49 @@ export function uriOf(path: string): string {
   return fileUri.getUriFromPath(path);
 }
 
+function utdOf(name: string): string {
+  let utd = '';
+  try {
+    utd = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension('.' + extOf(name));
+  } catch (err) {
+    utd = '';
+  }
+  return utd.length > 0 ? utd : uniformTypeDescriptor.UniformDataType.FILE;
+}
+
 /** 分享给其他应用（系统分享面板）。 */
 export async function shareFile(e: Entry): Promise<void> {
+  await shareFiles([e]);
+}
+
+/** 把几个文件一起交给系统分享面板（文件先下载到缓存目录；目录跳过）。手机上「拷到别的应用」走这里。 */
+export async function shareFiles(items: Entry[]): Promise<void> {
+  const list = items.filter((e: Entry) => !e.is_dir);
+  if (list.length === 0) {
+    app.showToast(t('share.noFiles'), true);
+    return;
+  }
   try {
     app.showToast(t('share.preparing'));
-    const path = await cacheFile(e, 'share');
-    const ext = extOf(e.name);
-    let utd = '';
-    try {
-      utd = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension('.' + ext);
-    } catch (err) {
-      utd = '';
+    let data: systemShare.SharedData | null = null;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      const path = await cacheFile(e, 'share');
+      const rec: systemShare.SharedRecord = { utd: utdOf(e.name), uri: uriOf(path), title: e.name };
+      if (data === null) {
+        data = new systemShare.SharedData(rec);
+      } else {
+        data.addRecord(rec);
+      }
     }
-    if (utd.length === 0) {
-      utd = uniformTypeDescriptor.UniformDataType.FILE;
+    if (data === null) {
+      return;
     }
-    const rec: systemShare.SharedRecord = { utd: utd, uri: uriOf(path), title: e.name };
-    const data = new systemShare.SharedData(rec);
     const ctl = new systemShare.ShareController(data);
-    await ctl.show(app.context!, { previewMode: systemShare.SharePreviewMode.DEFAULT, selectionMode: systemShare.SelectionMode.SINGLE });
+    await ctl.show(app.context!, {
+      previewMode: systemShare.SharePreviewMode.DEFAULT,
+      selectionMode: list.length > 1 ? systemShare.SelectionMode.BATCH : systemShare.SelectionMode.SINGLE
+    });
   } catch (err) {
     app.fail(err as Error);
   }

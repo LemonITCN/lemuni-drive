@@ -62,7 +62,7 @@ export struct Btn {
     .justifyContent(FlexAlign.Center)
     .height(this.small ? 32 : 40)
     .padding({ left: this.small ? 12 : 16, right: this.small ? 12 : 16 })
-    .borderRadius(this.small ? 8 : 10)
+    .borderRadius(8)
     .backgroundColor(this.bg())
     .width(this.block ? '100%' : undefined)
     .opacity(this.disabled ? 0.45 : 1)
@@ -87,11 +87,11 @@ export struct IconBtn {
 
   build() {
     Stack() {
-      Icon({ d: this.icon, fillD: this.fillIcon, iconSize: 21, color: this.color ?? (this.active ? theme.c.accent : theme.c.text) })
+      Icon({ d: this.icon, fillD: this.fillIcon, iconSize: 19, color: this.color ?? (this.active ? theme.c.accentInk : theme.c.text2) })
     }
-    .width(40)
-    .height(40)
-    .borderRadius(10)
+    .width(36)
+    .height(36)
+    .borderRadius(8)
     .backgroundColor(this.active ? theme.c.accentSoft : Color.Transparent)
     .opacity(this.disabled ? 0.35 : 1)
     .enabled(!this.disabled)

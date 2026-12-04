@@ -16,6 +16,8 @@ export interface Entry {
   kind?: string;
   driver?: string;
   status?: string;
+  /** 驱动私有的展示信息：账号型存储的桶有 region、storage_class、created；缩略图地址（thumb / thumbnail，https） */
+  extra?: Record<string, Object>;
 }
 
 export interface EntryPage {
@@ -71,6 +73,8 @@ export interface DriverAuth {
   modes?: string[];
   mode_field?: string;
   webview_modes?: string[];
+  /** 登录方式 → 动作（qrcode / webview / paste_cookie / paste_token / device / authorize / none），决定登录按钮文字与图标 */
+  mode_actions?: Record<string, string>;
 }
 
 export interface DriverInfo {

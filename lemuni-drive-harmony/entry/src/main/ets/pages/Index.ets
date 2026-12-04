@@ -5,6 +5,7 @@ import { Icons } from '../theme/Icons';
 import { EmptyState } from '../components/Controls';
 import { ToastHost, DialogHost, MenuHost } from '../components/Overlays';
 import { Shell } from '../views/Shell';
+import { SelfTestPage } from '../views/SelfTest';
 
 /** 应用根：内核启动中 / 启动失败 / 主界面，以及全局的提示条、对话框、操作菜单。 */
 @Entry
@@ -12,7 +13,9 @@ import { Shell } from '../views/Shell';
 struct Index {
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      if (app.phase === 'ready') {
+      if (app.selftest) {
+        SelfTestPage()
+      } else if (app.phase === 'ready') {
         Shell()
       } else if (app.phase === 'failed') {
         Column() {

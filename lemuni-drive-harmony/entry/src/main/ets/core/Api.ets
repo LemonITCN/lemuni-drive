@@ -135,6 +135,8 @@ export function errorFrom(status: number, text: string): ApiError {
 export class ApiClient {
   /** 管理目标：0 为本机；否则为远程服务器 ID。 */
   target: number = 0;
+  /** 自测模式：内核没有启动，请求一律失败（界面显示示例数据） */
+  offline: boolean = false;
 
   /** 组装完整地址。path 相对 /api/v1（以 / 开头，可带查询参数）；local=true 时忽略远程管理目标。 */
   url(path: string, local: boolean = false): string {
@@ -162,6 +164,9 @@ export class ApiClient {
   /** 原始请求（不检查状态码）。 */
   async raw(method: string, path: string, body: string | ArrayBuffer | null, extra?: Record<string, string>,
     local: boolean = false): Promise<RawResponse> {
+    if (this.offline) {
+      throw new Error('offline');
+    }
     const r = body === null
       ? await core.call(method, this.url(path, local), this.headers(extra))
       : await core.call(method, this.url(path, local), this.headers(extra), body);

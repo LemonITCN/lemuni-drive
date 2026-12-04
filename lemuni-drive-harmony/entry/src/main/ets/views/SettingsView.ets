@@ -6,6 +6,7 @@ import { i18nState, t } from '../core/I18n';
 import { Settings } from '../core/Types';
 import { theme, Type } from '../theme/Theme';
 import { Icons } from '../theme/Icons';
+import { Icon } from '../components/Icon';
 import { Btn, BtnKind, EmptyState, Field2, Note, PageHeader, SegOption, Segmented, SwitchRow } from '../components/Controls';
 
 class SettingsPatch {
@@ -160,11 +161,14 @@ export struct SettingsView {
               })
             }
             .width('100%')
-            Row() {
+            Row({ space: 6 }) {
               Text(t('settings.appearance')).fontSize(Type.callout).fontColor(theme.c.text).layoutWeight(1)
-              Text(t('settings.followSystemTheme')).fontSize(Type.footnote).fontColor(theme.c.text3)
+              Text(t('settings.appearanceHint')).fontSize(Type.footnote).fontColor(theme.c.text3)
+              Icon({ d: Icons.chevronRight, iconSize: 14, color: theme.c.text3, weight: 2 })
             }
             .width('100%')
+            .height(32)
+            .onClick(() => app.openSettings(PageId.APPEARANCE))
             Row() {
               Column({ space: 2 }) {
                 Text(t('settings.cache')).fontSize(Type.callout).fontColor(theme.c.text)
