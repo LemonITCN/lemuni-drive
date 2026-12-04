@@ -504,15 +504,15 @@ SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `
 
 ## 18. 打包与发布
 
-- 推 main / PR：`ci.yml` 跑前端类型检查、构建、vitest 与 npm audit；Go 的 gofmt、`go mod tidy -diff`、vet、test（Linux / macOS / Windows，Linux 与 macOS 另跑 -race；S3 / COS / OSS 用进程内 gofakes3，WebDAV / SFTP 用进程内测试服务器，不需要容器）；Linux 真实 FUSE 挂载（`-tags fuse_e2e`，跳过即失败）；8 个平台交叉编译与 Linux / macOS 冒烟测试（`scripts/smoke.sh`）；gitleaks（全部历史 + 工作区）；govulncheck；Docker 镜像构建与自测（不推送）。
+- 推 main / PR：`ci.yml` 跑前端类型检查、构建、vitest 与 npm audit；Go 的 gofmt、`go mod tidy -diff`、vet、test（Linux / macOS / Windows，Linux 与 macOS 另跑 -race；S3 / COS / OSS 用进程内 gofakes3，WebDAV / SFTP 用进程内测试服务器，不需要容器）；Linux 真实 FUSE 挂载（`-tags fuse_e2e`，跳过即失败）；8 个平台交叉编译与 Linux / macOS 冒烟测试（`scripts/smoke.sh`）；macOS 客户端（`swift test` 含连真实守护进程的接口冒烟与 File Provider 集成测试、`scripts/build-macos.sh --selftest` 出临时签名的通用 .app 与 DMG 并离屏自测、`codesign --verify --deep --strict`）；gitleaks（全部历史 + 工作区）；govulncheck；Docker 镜像构建与自测（不推送）。
 - 推 `v*` 标签：`release.yml` 全端打包、签名、发 Release：
   - 无头版：`lemuni-drive-<版本>-<linux|darwin|windows|freebsd>-<amd64|arm64>.tar.gz|zip`（共 8 个，全部 CGO 关闭静态编译，包内一层目录 `lemuni-drive-<版本>-<系统>-<架构>/` 放 `lemuni-drive(.exe)`、README.md、LICENSE）；macOS 程序用下面的 20 年自签名证书签名（标识符 `cn.lemonit.lemunidrive.cli`）；`SHA256SUMS` + `SHA256SUMS.sig`。本地同样用 `scripts/build.sh --package all` 生成。
-  - macOS：`LemuniDrive-<版本>-macos-universal.dmg`，用 20 年自签名证书签名（`MACOS_CERT_P12`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`），File Provider 扩展按 §9.2。
+  - macOS 客户端：`LemuniDrive-<版本>-macos-universal.dmg`（作业 `client-macos`，`scripts/build-macos.sh`）：.app 里的界面、内核（标识符 `cn.lemonit.lemunidrive.core`）、File Provider 扩展与 DMG 本身都用 20 年自签名证书签名（`MACOS_CERT_P12`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`，导入临时钥匙串，用完删除），`codesign --verify --deep --strict` 通过；Gatekeeper（`spctl`）拒绝自签名包是预期，用户首次打开需右键「打开」或在系统设置里允许（README）。扩展可另用苹果证书签（`--fp-sign`，§9.2）。DMG 进 `SHA256SUMS`，随之被 Ed25519 签名。
   - Windows：安装包 `LemuniDrive-<版本>-windows-x64-setup.exe`（含 WinFsp），ARM64 版。
   - Linux 图形版：`.deb`、`.rpm`、`.AppImage`（x86_64、ARM64）。
   - Android：APK + AAB（keystore 在 Secrets）；iOS：TestFlight（后续）；HarmonyOS：.app（后续）。
   - Docker 镜像（ghcr.io/lemonitcn/lemuni-drive:<版本>，正式版另打 latest；linux/amd64 + arm64），无头版 + 对外服务：非 root（10001）、数据卷 /data、`LEMUNI_SERVER_ENABLED=true`、默认监听 0.0.0.0:7800，仍需 `LEMUNI_TRUSTED_PROXIES` 或 `LEMUNI_ALLOW_PLAIN_HTTP` 才会真正对外（§10.2）。
-  - 当前（第一期）release.yml 只发布无头版与 Docker 镜像；macOS / Windows / Linux 图形版与手机端的作业在文件末尾以注释占位。
+  - 当前 release.yml 发布无头版、macOS 客户端与 Docker 镜像；Windows / Linux 图形版与手机端的作业在文件末尾以注释占位。
 - 所有密钥只在 Secrets；本机备份在 `~/.lemuni-drive-secrets/`（0700）。
 
 ## 19. 测试

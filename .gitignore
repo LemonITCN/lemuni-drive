@@ -28,3 +28,6 @@ lemuni-drive-web/dist/
 **/oh_modules/
 .DS_Store
 *.log
+
+# Claude Code 的 worktree 与本机设置
+.claude/

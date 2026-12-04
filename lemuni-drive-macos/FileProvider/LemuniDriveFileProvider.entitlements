@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 扩展的权限：File Provider 扩展必须在 App Sandbox 里；App Group 用来连守护进程在组容器里的 socket、写日志与保留记录。 -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.cn.lemonit.lemunidrive</string>
+	</array>
+</dict>
+</plist>

@@ -2,18 +2,20 @@
 #
 #   packages     编译无头版全部平台（linux / darwin / windows / freebsd × amd64 / arm64，CGO 关闭，嵌入前端）
 #   macos-sign   macOS 程序用固定的自签名证书签名（标识符 cn.lemonit.lemunidrive.cli），并在 macOS 上自测
+#   client-macos macOS 客户端 LemuniDrive.app（界面 + 内核 + File Provider 扩展，通用二进制）用同一张自签名证书签名，
+#                出 LemuniDrive-<版本>-macos-universal.dmg（DMG 本身也签名），离屏自测通过后交给 release
 #   release      打包 lemuni-drive-<版本>-<系统>-<架构>.tar.gz|zip（Windows 为 zip，包内 lemuni-drive(.exe) + README.md + LICENSE）、
-#                SHA256SUMS、SHA256SUMS.sig（Ed25519；程序在线升级只认这个签名），核对包布局，创建 GitHub Release
+#                SHA256SUMS（含 macOS 客户端 DMG）、SHA256SUMS.sig（Ed25519；程序在线升级只认这个签名），核对包布局，创建 GitHub Release
 #   docker       ghcr.io/lemonitcn/lemuni-drive:<版本>（linux/amd64、linux/arm64）；正式版另打 latest，版本号带 - 的为预发布
 #
-# 图形客户端与手机端在后续阶段加入（见文件末尾的占位注释）。
+# 其余图形客户端与手机端在后续阶段加入（见文件末尾的占位注释）。
 #
 # Secrets（只在这里使用，仓库里没有任何密钥；维护者本机备份在 ~/.lemuni-drive-secrets/，0700）：
 #   LEMUNI_RELEASE_SIGNING_KEY   发布签名私钥（Ed25519 种子 base64）。公钥编在 lemuni-drive-core/internal/selfupdate/pubkey.go，
 #                                签名前会核对私钥与内置公钥匹配；换了它，已安装的旧版本就无法在线升级。
 #   MACOS_CERT_P12               macOS 自签名代码签名证书（20 年有效，PKCS#12，base64）
 #   MACOS_CERT_PASSWORD          上面 p12 的口令
-#   MACOS_SIGN_IDENTITY          codesign 使用的签名身份（证书通用名）
+#   MACOS_SIGN_IDENTITY          codesign 使用的签名身份（证书通用名，"LemuniDrive Code Signing"）；无头版与客户端共用
 #   GITHUB_TOKEN                 Actions 自带，用于创建 Release 与推送 ghcr.io 镜像
 #
 # 脚本注意：macOS 自带 bash 3.2 会把紧跟在 $变量 后面的中文字节当成变量名的一部分，变量后接中文一律写 ${V}。
@@ -138,9 +140,98 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  client-macos:
+    name: macOS 客户端（签名、DMG、自测）
+    needs: packages
+    runs-on: macos-26
+    env:
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      DMGBUILD_VERSION: 1.6.5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # CFBundleVersion 用提交数
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-all
+          path: dist/build
+      - name: 工具版本
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: 安装 dmgbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgvenv"
+          "$RUNNER_TEMP/dmgvenv/bin/pip" install --quiet "dmgbuild==${DMGBUILD_VERSION}"
+          echo "DMGBUILD=$RUNNER_TEMP/dmgvenv/bin/dmgbuild" >> "$GITHUB_ENV"
+      - name: 导入签名证书（临时钥匙串）
+        env:
+          IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ] || [ -z "$IDENTITY" ]; then
+            echo "::error::发布版本必须用固定证书签名（检查 Secrets MACOS_CERT_P12 / MACOS_CERT_PASSWORD / MACOS_SIGN_IDENTITY）"
+            exit 1
+          fi
+          KC="$RUNNER_TEMP/client-sign.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+          rm -f "$RUNNER_TEMP/cert.p12"
+          # 构建脚本用 --keychain 指定钥匙串，不改搜索列表
+          { echo "SIGN_IDENTITY=$IDENTITY"; echo "SIGN_KEYCHAIN=$KC"; } >> "$GITHUB_ENV"
+      - name: 构建、签名、出 DMG 并离屏自测
+        run: |
+          chmod +x dist/build/darwin-*/lemuni-drive
+          # 内核用 packages 作业编好的两个架构（未签名），由脚本以标识符 cn.lemonit.lemunidrive.core 重新签名后放进 .app
+          scripts/build-macos.sh --version "$GITHUB_REF_NAME" --core-dir dist/build \
+            --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" --selftest
+      - name: 核对（签名、架构、版本、自测报告、DMG 内的程序）
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          APP=dist/macos/LemuniDrive.app
+          DMG="dist/LemuniDrive-${V}-macos-universal.dmg"
+          test -s "$DMG"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --verify --strict --verbose=1 "$DMG"
+          codesign -d --verbose=2 "$APP" 2>&1 | grep -q "^Authority=${SIGN_IDENTITY}$"
+          "$APP/Contents/Helpers/lemuni-drive-core" version | grep -q "^LemuniDrive ${V} "
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LemuniDriveVersion' "$APP/Contents/Info.plist")" = "$V"
+          python3 -c 'import json,sys; r=json.load(open("dist/macos/selftest/report.json")); sys.exit(0 if r["ok"] else 1)'
+          MNT="$RUNNER_TEMP/dmg"
+          mkdir -p "$MNT"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" -quiet
+          codesign --verify --deep --strict "$MNT/LemuniDrive.app"
+          test -L "$MNT/Applications"
+          hdiutil detach "$MNT" -quiet
+          # 自签名证书不被 Gatekeeper 接受是预期（README：首次打开右键「打开」）；这里只记录结果
+          spctl --assess --type execute -vv "$APP" || true
+      - name: 删除临时钥匙串
+        if: always()
+        run: |
+          if [ -n "${SIGN_KEYCHAIN:-}" ]; then security delete-keychain "$SIGN_KEYCHAIN" || true; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: client-macos-selftest
+          path: dist/macos/selftest
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-macos-dmg
+          path: dist/LemuniDrive-*-macos-universal.dmg
+          if-no-files-found: error
+          retention-days: 5
+
   release:
     name: 打包、签名并发布 Release
-    needs: [packages, macos-sign]
+    needs: [packages, macos-sign, client-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -160,8 +251,20 @@ jobs:
         with:
           name: bin-darwin-signed
           path: dist/build
-      - name: 打包与 SHA256SUMS
-        run: scripts/build.sh --package-only --version "$GITHUB_REF_NAME" all
+      - name: macOS 客户端 DMG
+        uses: actions/download-artifact@v8
+        with:
+          name: client-macos-dmg
+          path: dist
+      - name: 打包与 SHA256SUMS（无头版各包 + macOS 客户端 DMG）
+        run: |
+          scripts/build.sh --package-only --version "$GITHUB_REF_NAME" all
+          V="${GITHUB_REF_NAME#v}"
+          cd dist
+          test -s "LemuniDrive-${V}-macos-universal.dmg"
+          sha256sum "LemuniDrive-${V}-macos-universal.dmg" >> SHA256SUMS
+          LC_ALL=C sort -k2 -o SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
       - name: 发布签名（Ed25519，私钥必须与程序内置公钥匹配）
         working-directory: lemuni-drive-core
         env:
@@ -173,7 +276,7 @@ jobs:
           fi
           go run ./internal/selfupdate/releasesign sign ../dist/SHA256SUMS
           go run ./internal/selfupdate/releasesign verify ../dist/SHA256SUMS
-      - name: 核对（8 个包、校验和、在线升级要求的包布局）
+      - name: 核对（8 个包 + macOS DMG、校验和、在线升级要求的包布局）
         run: |
           V="${GITHUB_REF_NAME#v}"
           cd dist
@@ -181,6 +284,7 @@ jobs:
                    windows-amd64.zip windows-arm64.zip freebsd-amd64.tar.gz freebsd-arm64.tar.gz; do
             test -s "lemuni-drive-${V}-${p}" || { echo "::error::缺少 lemuni-drive-${V}-${p}"; exit 1; }
           done
+          grep -q " LemuniDrive-${V}-macos-universal.dmg$" SHA256SUMS
           sha256sum -c SHA256SUMS
           mkdir -p "$RUNNER_TEMP/t"
           tar -xzf "$PWD/lemuni-drive-${V}-linux-amd64.tar.gz" -C "$RUNNER_TEMP/t"
@@ -205,12 +309,16 @@ jobs:
             echo "lemuni-drive            # 交互式菜单"
             echo '```'
             echo
+            echo "macOS 客户端：\`LemuniDrive-${V}-macos-universal.dmg\`（macOS 13 起，Apple 芯片与 Intel 通用）。"
+            echo "安装包用项目自己的证书签名（未经苹果公证），第一次打开时在「应用程序」里右键 LemuniDrive 选「打开」，"
+            echo "或在「系统设置 → 隐私与安全性」里点「仍要打开」。"
+            echo
             echo "Docker：\`docker pull ${IMAGE}:${V}\`（部署示例见仓库 docker/ 目录）"
             echo
             echo "校验：\`sha256sum -c SHA256SUMS\`；SHA256SUMS.sig 是 Ed25519 签名，程序在线升级（\`lemuni-drive update\`）会自动验证。"
           } > "$RUNNER_TEMP/notes.md"
           shopt -s nullglob
-          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/SHA256SUMS dist/SHA256SUMS.sig)
+          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/LemuniDrive-"$V"-macos-universal.dmg dist/SHA256SUMS dist/SHA256SUMS.sig)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "LemuniDrive $V" --notes-file "$RUNNER_TEMP/notes.md"
@@ -273,9 +381,8 @@ jobs:
 
   # ---------- 后续阶段（docs/spec.md §18、§20），各端工程建好后在这里加作业，产物并入 release 的 SHA256SUMS ----------
   #
-  # client-macos:      macos-26；lemuni-drive-macos（Swift/AppKit + File Provider 扩展）→ LemuniDrive-<版本>-macos-universal.dmg
-  #                    主程序用 MACOS_CERT_P12 / MACOS_CERT_PASSWORD / MACOS_SIGN_IDENTITY 的 20 年自签名证书；
-  #                    File Provider 扩展按 spec §9.2 用 Apple 签发的证书（APPLE_* Secrets，届时再加）。
+  # client-macos 已加入（见上）。File Provider 扩展目前与主程序同用自签名证书；改用苹果证书时给 build-macos.sh 加
+  #                    --fp-sign（或环境变量 MACOS_FP_SIGN_IDENTITY），证书另用 Secrets 导入（docs/desktop.md §9.2）。
   # client-windows:    windows-2025；lemuni-drive-windows（WPF net48）→ LemuniDrive-<版本>-windows-x64-setup.exe 与 ARM64 版，内置 WinFsp。
   # client-linux:      ubuntu-24.04 与 ubuntu-24.04-arm；lemuni-drive-linux（Rust + GTK4）→ .deb / .rpm / .AppImage（x86_64、ARM64）。
   # client-android:    ubuntu-24.04；lemuni-drive-android → APK + AAB（ANDROID_KEYSTORE_* Secrets）。

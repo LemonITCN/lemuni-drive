@@ -114,7 +114,7 @@
   - Linux：deb / rpm 安装时建 `/usr/bin/lemuni-drive` 软链；AppImage 提示手动建。
   软链名是 `lemuni-drive`，但它指向 `lemuni-drive-core`，因此 `lemuni-drive update` 会提示「随客户端升级」。
 - macOS 包内其余：`Contents/Info.plist`（Bundle ID `cn.lemonit.lemunidrive`，`LSUIElement` 为 false，`LSMinimumSystemVersion` 13.0）、`Contents/Resources/AppIcon.icns`、`Contents/Resources/{zh-Hans,en}.lproj`。扩展 Bundle ID `cn.lemonit.lemunidrive.fileprovider`，与主程序同一个 App Group（扩展连守护进程的 socket、扩展日志、域记录与「始终保留」记录都放在组容器里，§9.2）。App Group 的取值：用带团队 ID 的苹果证书签名时为 `<团队 ID>.cn.lemonit.lemunidrive`（不需要描述文件），自签 / 临时签名时为 `group.cn.lemonit.lemunidrive`；实际值写进主程序与扩展 Info.plist 的 `LemuniDriveAppGroup`，两边必须一致（`FileProvider/build.sh` 自动推断并输出两份 entitlements）。
-- 签名（spec §9.2、§18）：主程序与内核用 20 年自签名证书「LemuniDrive Code Signing」；File Provider 扩展的签名实测结论与建议见 §9.2「签名与权限」。
+- 签名（spec §9.2、§18）：主程序、内核与 DMG 用 20 年自签名证书「LemuniDrive Code Signing」；File Provider 扩展默认用同一张证书，可用 `--fp-sign` 另用苹果证书（此时 App Group 取该证书的团队 ID 前缀，主程序的 entitlements 与 `LemuniDriveAppGroup` 跟着变），实测结论与建议见 §9.2「签名与权限」。自签名包 `spctl --assess` 被拒是预期：没有苹果公证，用户首次打开需右键「打开」或在「系统设置 → 隐私与安全性」里允许（README「macOS 客户端」）。
 
 ## 6. 主窗口
 
@@ -249,6 +249,16 @@
 2. 本机开发：`FileProvider/build.sh --sign "Apple Development: …"`（自动用团队 ID 前缀的 App Group），主程序用同一身份签名。
 3. 只有自签证书时：扩展照样能编出、签好并打进 .app，但系统能否加载它未确认；不能加载时「挂载 → 系统级占位」应提示「此版本的 LemuniDrive 未使用苹果证书签名，系统级占位不可用，请使用虚拟盘」，虚拟盘（spec §9.1）不受影响。
 
+完整安装包签名流程（2026-12-04 本机实测，`scripts/build-macos.sh`）：
+
+| 签法 | 结果 |
+|---|---|
+| 临时签名（默认，CI 的 ci.yml 用） | 三层都是 `adhoc`，App Group `group.cn.lemonit.lemunidrive`；`codesign --verify --deep --strict` 通过；`--selftest` 148/148 |
+| 全部用「LemuniDrive Code Signing」（临时钥匙串导入 `macos-codesign.p12`，`--keychain` 指定，不改搜索列表，用完删除；release.yml 同样做法） | 内核、扩展、主程序 `Authority=LemuniDrive Code Signing`、`TeamIdentifier=not set`，App Group `group.cn.lemonit.lemunidrive`；整包与 DMG `--verify --strict` 通过，DMG 内的 .app `--deep --strict` 通过；`spctl` 拒绝（预期）；签名后的程序 `--selftest` 148/148 |
+| 主程序与内核自签、扩展用 Apple Development（`--fp-sign`） | 扩展 `TeamIdentifier=7XU74H895V`，App Group 自动取 `7XU74H895V.cn.lemonit.lemunidrive`，主程序 entitlements 与 Info.plist 跟着一致；整包 `--deep --strict` 通过，`--selftest` 148/148 |
+
+三种签法下系统是否真的加载扩展都**没有验证**（下面的步骤会改变系统状态）。另外内核还没有组容器 socket（「内核待办」1），即使系统加载了扩展，扩展也连不上守护进程。
+
 真机验证步骤（需要用户操作或明确授权，会改变系统状态）：用 Apple Development 或自签证书打出完整的 LemuniDrive.app → 放到 `/Applications`（或任意位置后运行一次让 LaunchServices 登记）→ `pluginkit -m -v -i cn.lemonit.lemunidrive.fileprovider` 应能列出扩展 → 在「挂载 → 系统级占位」新建一个域 → Finder 侧栏「位置」出现该域、能浏览与打开文件 → `log stream --predicate 'subsystem == "com.apple.FileProvider"'` 里没有签名 / 权限错误。两种证书各做一遍，结论写回本节与 spec §9.2。
 
 #### 内核待办（扩展需要、本阶段未改内核）
@@ -321,11 +331,18 @@ lemuni-drive/
   lemuni-drive-core/            内核（客户端安装包里的 lemuni-drive-core）
   lemuni-drive-macos/           Package.swift；Sources/LemuniDrive（界面）、Sources/LemuniDriveKit（通道客户端、模型）、Tests/；
                                 FileProvider/（扩展的独立 SwiftPM 包：Sources/{Kit,Extension,Main}、Shared、Tests、build.sh、
-                                Info.plist 与 entitlements 模板）；scripts/build-macos.sh、make-macos-icon.swift
+                                Info.plist 与 entitlements 模板）；scripts/make-macos-icon.swift、make-dmg-background.swift
+  scripts/build-macos.sh        macOS 打包（.app + DMG，签名）
   lemuni-drive-windows/         LemuniDrive.csproj（纯代码 WPF）、安装程序脚本
   lemuni-drive-linux/           Cargo.toml、打包脚本
   docs/spec.md  docs/desktop.md
 ```
 
-- macOS 打包（`lemuni-drive-macos/scripts/build-macos.sh`）：`swift build -c release --arch arm64 --arch x86_64` 出界面与扩展；内核用 `scripts/build.sh` 交叉编译 darwin/amd64 与 darwin/arm64 后 `lipo` 合成通用二进制放进 `Contents/Helpers/`；组装 .app 与 .appex（扩展由 `lemuni-drive-macos/FileProvider/build.sh --out <暂存目录> --version <版本> --build <构建号> [--sign <身份> | --no-sign]` 产出 `LemuniDriveFileProvider.appex` 与两份 entitlements，复制到 `Contents/PlugIns/`；扩展的 `Info.plist` 声明 `NSExtensionPointIdentifier = com.apple.fileprovider-nonui`、`NSExtensionPrincipalClass = LemuniDriveFileProviderExtension`、`NSExtensionFileProviderDocumentGroup = <App Group>`、`LemuniDriveAppGroup`）；签名顺序由内到外：内核 → 扩展（带 entitlements：App Sandbox、App Group）→ 主程序（带 entitlements：App Group）；`--sign <身份>` 可选本机 Apple Development 证书或「LemuniDrive Code Signing」自签证书；最后 `hdiutil` 出 DMG。
-- CI：推 main / PR 时在 macOS 运行器上构建通用 .app 并跑 `--selftest`（上传截图与 `report.json`），Windows、Linux 同理（各自阶段加入）；Release 时签名并发布 spec §18 的安装包。
+- macOS 打包脚本在仓库根目录 `scripts/build-macos.sh`（图标与 DMG 背景生成脚本在 `lemuni-drive-macos/scripts/`）：
+  - 界面：`swift build -c release --triple {arm64,x86_64}-apple-macosx13.0`（每个架构单独的构建目录）后 `lipo`；
+  - 内核：`scripts/build.sh` 交叉编译 darwin/amd64 与 darwin/arm64（或 `--core-dir` 用已编好的）后 `lipo` 合成通用二进制放进 `Contents/Helpers/`；
+  - 扩展：调用 `lemuni-drive-macos/FileProvider/build.sh --out <暂存目录> --version <版本> --build <构建号> --sign <扩展身份> --app-group auto`，产出已签名的 `LemuniDriveFileProvider.appex` 与两份 entitlements，`ditto` 到 `Contents/PlugIns/`；扩展的 `Info.plist` 声明 `NSExtensionPointIdentifier = com.apple.fileprovider-nonui`、`NSExtensionPrincipalClass = LemuniDriveFileProviderExtension`、`NSExtensionFileProviderDocumentGroup = <App Group>`、`LemuniDriveAppGroup`；脚本把同一个 `LemuniDriveAppGroup` 写进主程序 Info.plist；
+  - 签名由内到外：内核（hardened runtime，标识符 `cn.lemonit.lemunidrive.core`）→ 扩展（App Sandbox + App Group，由 FileProvider/build.sh 签）→ 主程序（`LemuniDrive.host.entitlements`：同一个 App Group，不进沙盒）→ DMG；之后 `codesign --verify --deep --strict` 整包核对、核对两边签名里的 App Group，`spctl --assess` 只打印结果；
+  - 选项：`--sign <身份>`（默认 `MACOS_SIGN_IDENTITY`，否则临时签名）、`--fp-sign <身份>`（默认同 `--sign`）、`--keychain <钥匙串>`（临时导入的证书，不必加进搜索列表）、`--core-dir`、`--version`、`--no-fp`、`--no-dmg`、`--debug`、`--selftest`；
+  - DMG：`LemuniDrive-<版本>-macos-universal.dmg`（HFS+、UDZO），内含 LemuniDrive.app 与指向 /Applications 的快捷方式；装了 `dmgbuild`（CI 固定 1.6.5）时再加 600×380 的浅色背景（箭头 + 一行中英文安装提示，1x/2x 合成 TIFF）、图标位置与隐藏工具栏——dmgbuild 直接写 `.DS_Store`，不经 Finder、不弹窗口；没有 dmgbuild 时退回无布局的 DMG。深色模式下 Finder 图标标签在浅色背景上的可读性没有目视确认（不允许在开发机上打开 Finder 窗口）。
+- CI：`ci.yml` 的 `macos-client` 作业在 macos-26 上构建临时签名的通用 .app 与 DMG、跑 `--selftest`（报告有失败页或缺失翻译键即失败，上传截图与 `report.json`）、`swift test`（`LEMUNI_CORE` / `LEMUNI_FP_CORE` 指向包内内核，跑真实守护进程的接口冒烟与扩展集成测试）；`release.yml` 的 `client-macos` 作业用自签名证书签名后出 DMG、核对（签名、架构、版本、DMG 内的程序），交给 `release` 并入 `SHA256SUMS`。Windows、Linux 各自阶段加入。

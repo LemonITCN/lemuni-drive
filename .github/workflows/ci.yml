@@ -6,6 +6,8 @@
 #                （macOS 上 internal/mount 会真实挂载一次本机 NFS，不允许时测试自己跳过）
 #   fuse         Linux 真实 FUSE 挂载端到端测试（-tags fuse_e2e，跳过即失败）
 #   cross        6 个发布平台 + FreeBSD 交叉编译（CGO 关闭、嵌入前端）、Linux / macOS 无头版冒烟测试（scripts/smoke.sh）
+#   macos-client macOS 客户端：swift test（界面侧接口冒烟连真实守护进程、File Provider 扩展含真实内核集成测试）、
+#                scripts/build-macos.sh 出通用 .app + DMG（临时签名）、codesign --verify --deep --strict、离屏 --selftest
 #   gitleaks     扫描全部 git 历史中的密钥泄露，发现即失败
 #   govulncheck  Go 依赖漏洞检查
 #   docker       构建镜像并自测（非 root、只读根文件系统、健康检查、初始化令牌），不推送
@@ -181,6 +183,80 @@ jobs:
           dist/build/darwin-arm64/lemuni-drive version
           # RUNNER_TEMP 路径较长，Unix socket 路径有长度上限，用系统临时目录
           RUNNER_TEMP= scripts/smoke.sh dist/build/darwin-arm64/lemuni-drive 17812
+
+  macos-client:
+    name: macOS 客户端（构建、测试、离屏自测）
+    needs: web
+    runs-on: macos-26
+    env:
+      # DMG 窗口布局工具（直接写 .DS_Store，不经 Finder），固定版本
+      DMGBUILD_VERSION: 1.6.5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: 工具版本
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: 安装 dmgbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgvenv"
+          "$RUNNER_TEMP/dmgvenv/bin/pip" install --quiet "dmgbuild==${DMGBUILD_VERSION}"
+          echo "DMGBUILD=$RUNNER_TEMP/dmgvenv/bin/dmgbuild" >> "$GITHUB_ENV"
+      - name: 构建 LemuniDrive.app 与 DMG（临时签名）并离屏自测
+        run: scripts/build-macos.sh --selftest
+      - name: 核对产物
+        run: |
+          APP=dist/macos/LemuniDrive.app
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          for f in "$APP/Contents/MacOS/LemuniDrive" "$APP/Contents/Helpers/lemuni-drive-core" \
+                   "$APP/Contents/PlugIns/LemuniDriveFileProvider.appex/Contents/MacOS/LemuniDriveFileProvider"; do
+            lipo "$f" -verify_arch arm64 x86_64
+          done
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LemuniDriveAppGroup' "$APP/Contents/Info.plist")" = \
+               "$(/usr/libexec/PlistBuddy -c 'Print :LemuniDriveAppGroup' "$APP/Contents/PlugIns/LemuniDriveFileProvider.appex/Contents/Info.plist")"
+          ls dist/LemuniDrive-*-macos-universal.dmg
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open("dist/macos/selftest/report.json"))
+          bad = [p for p in r.get("pages", []) if not p.get("ok", False)]
+          missing = sum(len(v) for v in (r.get("missing_keys") or {}).values())
+          unknown = len(r.get("unknown_keys") or [])
+          print(f"selftest ok={r['ok']} pages={len(r.get('pages', []))} failed={len(bad)} missing_keys={missing} unknown_keys={unknown}")
+          if not r["ok"] or bad or missing or unknown:
+              print(json.dumps(bad, ensure_ascii=False, indent=1))
+              sys.exit(1)
+          PY
+      - name: 界面侧单元测试与接口冒烟（真实守护进程）
+        working-directory: lemuni-drive-macos
+        run: |
+          # Unix socket 路径有长度上限，测试自己在 /tmp 下建短路径数据目录
+          LEMUNI_CORE="$GITHUB_WORKSPACE/dist/macos/LemuniDrive.app/Contents/Helpers/lemuni-drive-core" swift test
+      - name: File Provider 扩展测试（含真实内核集成测试）
+        working-directory: lemuni-drive-macos/FileProvider
+        run: LEMUNI_FP_CORE="$GITHUB_WORKSPACE/dist/macos/LemuniDrive.app/Contents/Helpers/lemuni-drive-core" swift test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-client-selftest
+          path: dist/macos/selftest
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-client-dmg-unsigned
+          path: dist/LemuniDrive-*-macos-universal.dmg
+          if-no-files-found: error
+          retention-days: 3
 
   gitleaks:
     name: 密钥泄露扫描（全部历史）

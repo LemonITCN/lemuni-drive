@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 主程序 LemuniDrive.app 的权限模板（打包脚本签主程序时用；App Group 改了要与扩展一起改）：与扩展同一个 App Group，不进沙盒。 -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.cn.lemonit.lemunidrive</string>
+	</array>
+</dict>
+</plist>
