@@ -193,9 +193,7 @@ impl FilesPage {
         paned.set_resize_end_child(true);
         let head = ui::hbox(6);
         let label = gtk::Label::new(None);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-        label.set_max_width_chars(24);
-        label.set_width_chars(8);
+        label.set_single_line_mode(true);
         head.append(&label);
         let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
@@ -309,7 +307,9 @@ impl FilesPage {
     fn update_tab_label(&self, tab: &Rc<Tab>) {
         let titles: Vec<String> = tab.panes.borrow().iter().map(|p| p.title()).collect();
         let text = if titles.len() > 1 { format!("{} | {}", titles[0], titles[1]) } else { titles.first().cloned().unwrap_or_default() };
-        tab.label.set_text(&text);
+        // 标签宽度按文字走，过长时截断（不用省略号省略方式：GtkNotebook 会把可省略的标签压到最小宽度）
+        let short: String = if text.chars().count() > 28 { text.chars().take(27).chain(std::iter::once('…')).collect() } else { text };
+        tab.label.set_text(&short);
         tab.head.set_tooltip_text(Some(&tab.panes.borrow().iter().map(|p| p.path()).collect::<Vec<_>>().join("\n")));
     }
 

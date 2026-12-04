@@ -81,6 +81,9 @@ pub fn factory(ctx: Rc<CardCtx>) -> gtk::SignalListItemFactory {
         };
         let card = gtk::Overlay::new();
         card.add_css_class("lmd-card");
+        // 卡片按用户设的宽度居中放在格子里，不随列宽拉伸（大小滑块所见即所得）
+        card.set_halign(gtk::Align::Center);
+        card.set_valign(gtk::Align::Start);
         let v = ui::vbox(0);
         let thumb = gtk::Stack::new();
         thumb.add_css_class("lmd-thumb");

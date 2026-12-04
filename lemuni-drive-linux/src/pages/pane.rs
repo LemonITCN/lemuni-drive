@@ -155,6 +155,8 @@ pub struct Pane {
     flash_gen: Cell<u64>,
     size_gen: Cell<u64>,
     hook: RefCell<Option<Rc<dyn Fn(PaneEvent)>>>,
+    /// 所在标签已分屏：顶栏收起卡片大小滑块（仍可 Ctrl+滚轮 / Ctrl+= 调），两个窗格放得下
+    split: Cell<bool>,
 }
 
 impl Pane {
@@ -231,7 +233,7 @@ impl Pane {
         let search = gtk::SearchEntry::new();
         search.add_css_class("lmd-pane-search");
         search.set_placeholder_text(Some(&tr("browse.search_ph")));
-        search.set_width_chars(16);
+        search.set_width_chars(10);
         search.set_valign(gtk::Align::Center);
         bar.append(&search);
         let seg = ui::hbox(0);
@@ -253,7 +255,7 @@ impl Pane {
         small.add_css_class("lmd-faint");
         let size = gtk::Scale::with_range(gtk::Orientation::Horizontal, CARD_MIN as f64, CARD_MAX as f64, 4.0);
         size.set_draw_value(false);
-        size.set_size_request(96, -1);
+        size.set_size_request(72, -1);
         size.set_valign(gtk::Align::Center);
         size.set_tooltip_text(Some(&format!("{} (Ctrl+= / Ctrl+-)", tr("browse.card_size"))));
         let big = ui::icon("view-grid-symbolic", 16);
@@ -393,6 +395,7 @@ impl Pane {
             flash_gen: Cell::new(0),
             size_gen: Cell::new(0),
             hook: RefCell::new(None),
+            split: Cell::new(false),
         });
         *p.me.borrow_mut() = Rc::downgrade(&p);
         p.wire(&cancel, &grid_scroll);
@@ -792,6 +795,8 @@ impl Pane {
 
     pub fn set_split_active(&self, on: bool) {
         self.guard.set(true);
+        self.split.set(on);
+        self.size_box.set_visible(self.view.borrow().view == "cards" && !on);
         self.split_btn.set_active(on);
         self.split_btn.set_tooltip_text(Some(&format!("{} (Ctrl+\\)", if on { tr("browse.unsplit") } else { tr("browse.split") })));
         self.guard.set(false);
@@ -827,7 +832,7 @@ impl Pane {
         self.seg_cards.set_active(st.view == "cards");
         self.seg_list.set_active(st.view == "list");
         self.size.set_value(st.card as f64);
-        self.size_box.set_visible(st.view == "cards");
+        self.size_box.set_visible(st.view == "cards" && !self.split.get());
         if self.cards.size.get() != st.card {
             self.cards.size.set(st.card);
             self.grid.set_factory(Some(&cards::factory(self.cards.clone())));
@@ -1082,6 +1087,8 @@ impl Pane {
                     let _ = had_cache;
                     let t = e.text();
                     *me.error.borrow_mut() = Some(t.clone());
+                    me.status.set_text("");
+                    me.status_right.set_text("");
                     let w = me.weak();
                     me.show_state(
                         "dialog-warning-symbolic",

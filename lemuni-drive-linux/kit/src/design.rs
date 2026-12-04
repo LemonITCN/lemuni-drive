@@ -297,6 +297,15 @@ window.lmd-main headerbar {{ background: {win}; box-shadow: none; border-bottom:
 .lmd-step.current {{ opacity: 1; font-weight: bold; }}
 .lmd-preview-text {{ font-family: monospace; }}
 .accent {{ color: {ink}; }}
+/* GTK 自带控件跟强调色（4.6 的默认主题有些地方不读命名颜色） */
+button.suggested-action {{ background: {acc}; color: #FFFFFF; border-color: transparent; box-shadow: none; text-shadow: none; }}
+button.suggested-action:hover {{ background: {acc_hover}; }}
+button.suggested-action label {{ color: #FFFFFF; }}
+scale trough highlight {{ background: {acc}; border-color: {acc}; }}
+check:checked, radio:checked {{ background: {acc}; border-color: {acc}; color: #FFFFFF; }}
+switch:checked {{ background: {acc}; border-color: {acc}; }}
+progressbar progress {{ background: {acc}; border-color: {acc}; }}
+selection {{ background: {soft}; color: {ink}; }}
 
 /* 侧栏（§2） */
 .lmd-side {{ background: {side}; border-right: 1px solid {line}; }}
@@ -305,6 +314,7 @@ window.lmd-main headerbar {{ background: {win}; box-shadow: none; border-bottom:
 .lmd-side row:hover {{ background: {hover}; }}
 .lmd-side row:selected {{ background: {sel_row}; color: {ink}; }}
 .lmd-side row:selected label {{ color: {ink}; }}
+.lmd-side row:selected label.lmd-brand, .lmd-side label.lmd-brand {{ color: #FFFFFF; }}
 .lmd-side-group {{ font-size: smaller; font-weight: 600; color: {fg3}; margin: 14px 22px 4px 22px; }}
 .lmd-scard {{ padding: {side_pad}px 10px; }}
 .lmd-scard-name {{ font-weight: 600; }}
@@ -363,7 +373,7 @@ gridview.lmd-cards > child:selected .lmd-card-name {{ color: {ink}; }}
 .lmd-tag-page {{ background: {surface}; border: 1px solid {line}; border-radius: 6px 14px 6px 6px; }}
 
 /* 列表视图（§3） */
-columnview.lmd-list {{ background: {surface}; }}
+columnview.lmd-list, columnview.lmd-list > listview {{ background: {surface}; }}
 columnview.lmd-list > header > button {{ padding: 6px 10px; color: {fg2}; font-weight: 600; font-size: smaller; background: {surface}; border-bottom: 1px solid {line}; border-right: none; box-shadow: none; }}
 columnview.lmd-list > listview > row {{ padding: {row_pad}px 0; border-radius: 0; }}
 columnview.lmd-list > listview > row:nth-child(even) {{ background: {zebra}; }}
@@ -404,6 +414,7 @@ columnview.lmd-list > listview > row > cell {{ padding: 0 10px; }}
         shadow1 = Rgb(0, 0, 0).alpha(shadow_a),
         shadow2 = Rgb(0, 0, 0).alpha(shadow_b),
         zebra = n.surface.mix(n.surface2, 0.5).css(),
+        acc_hover = a.accent.mix(if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) }, 0.08).css(),
     ));
     // 每种文件类型标签与强调色样式类
     for cat in ["pdf", "doc", "sheet", "slide", "archive", "code", "image", "video", "audio", "text", "other"] {

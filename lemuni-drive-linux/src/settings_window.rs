@@ -80,6 +80,7 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     fn new() -> Rc<SettingsWindow> {
         let window = gtk::Window::builder().title(tr("nav.settings")).default_width(1000).default_height(680).icon_name(crate::app::APP_ID).build();
+        window.add_css_class("lmd-main");
         window.set_size_request(820, 520);
         window.set_hide_on_close(true);
         if let Some(app) = crate::window::main().and_then(|w| w.window.application()) {
