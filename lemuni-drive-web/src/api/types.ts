@@ -102,6 +102,8 @@ export interface Field {
   endpoint?: boolean
 }
 
+export type ModeAction = 'qrcode' | 'webview' | 'paste_cookie' | 'paste_token' | 'device' | 'authorize' | 'none'
+
 export interface DriverInfo {
   id: string
   name: string
@@ -109,7 +111,11 @@ export interface DriverInfo {
   group: 'netdisk' | 'object' | 'protocol' | 'local' | 'lemuni' | string
   fields: Field[]
   /** webview_modes：需要客户端内嵌官方登录页的方式，Web 界面不显示（docs/drivers.md §3.2）。 */
-  auth?: { modes: string[]; mode_field?: string; webview_modes?: string[] } | null
+  /**
+   * mode_actions：登录方式 → 界面动作（qrcode / webview / paste_cookie / paste_token / device / authorize / none），
+   * 决定登录按钮的文字与图标；没有该键时按方式名推断（lib/driverForm.ts loginAction）。
+   */
+  auth?: { modes: string[]; mode_field?: string; webview_modes?: string[]; mode_actions?: Record<string, ModeAction> } | null
   admin_only?: boolean
   network: boolean
   icon: string

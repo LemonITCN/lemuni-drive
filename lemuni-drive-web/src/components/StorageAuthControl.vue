@@ -10,7 +10,7 @@ import { t } from '@/i18n'
 const props = defineProps<{ action: LoginAction; state: AuthState; account?: string; hideButton?: boolean }>()
 defineEmits<{ login: [] }>()
 
-const ICONS: Record<LoginAction, string> = { qr: 'qrcode', web: 'globe', cookie: 'paste', token: 'paste', device: 'monitor', auth: 'external-link' }
+const ICONS: Record<LoginAction, string> = { qr: 'qrcode', web: 'globe', cookie: 'paste', token: 'key', device: 'monitor', auth: 'external-link', none: 'check' }
 const text = computed(() => {
   if (props.state === 'ok') return props.account ? t('storages.authOkAs', { account: props.account }) : t('storages.authOk')
   if (props.state === 'expired') return t('storages.authExpired')
@@ -21,7 +21,7 @@ const text = computed(() => {
 
 <template>
   <div class="sac">
-    <Btn v-if="!hideButton" size="md" :variant="state === 'none' || state === 'expired' ? 'primary' : 'secondary'" :icon="ICONS[action]"
+    <Btn v-if="!hideButton && action !== 'none'" size="md" :variant="state === 'none' || state === 'expired' ? 'primary' : 'secondary'" :icon="ICONS[action]"
       :disabled="state === 'save_first'" data-login-btn @click="$emit('login')">
       {{ $t('storages.loginAction.' + action) }}
     </Btn>

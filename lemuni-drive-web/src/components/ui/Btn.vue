@@ -20,7 +20,7 @@ withDefaults(defineProps<{ variant?: 'primary' | 'secondary' | 'ghost' | 'danger
 .primary { background: var(--accent); color: #fff; }
 .primary:not(:disabled):hover { background: var(--accent-hover); }
 html[data-theme="dark"][data-accent="graphite"] .primary { color: #191919; }
-.secondary { background: var(--bg); border-color: var(--border-strong); color: var(--text); }
+.secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
 .secondary:not(:disabled):hover { background: var(--bg-hover); }
 .ghost { background: transparent; color: var(--text-2); }
 .ghost:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }

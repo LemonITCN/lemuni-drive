@@ -189,12 +189,18 @@ export function currentMode(auth: DriverInfo['auth'], fields: Field[], values: F
 }
 
 /**
- * 登录按钮的动作，决定按钮文字（docs/desktop.md §6.1.1）：
- * qr 扫码登录、web 打开官方登录页、cookie 粘贴 Cookie、token 粘贴令牌、device 设备码授权、auth 授权。
- * 按各驱动方式取值的命名约定判断（web_qrcode / open_qrcode、paste_cookie、paste_token、device_code / openapi_device），其余为「授权」。
+ * 登录按钮的动作，决定按钮文字与图标（docs/desktop.md §6.1.1）：
+ * qr 扫码登录、web 打开官方登录页、cookie 粘贴 Cookie、token 粘贴令牌、device 设备码授权、auth 授权、none 不需要登录（不显示按钮）。
+ * 优先用内核给的 AuthInfo.mode_actions；没有该键时按各驱动方式取值的命名约定推断
+ * （web_qrcode / open_qrcode、paste_cookie、paste_token、device_code / openapi_device），其余为「授权」。
  */
-export type LoginAction = 'qr' | 'web' | 'cookie' | 'token' | 'device' | 'auth'
+export type LoginAction = 'qr' | 'web' | 'cookie' | 'token' | 'device' | 'auth' | 'none'
+const FROM_MODE_ACTION: Record<string, LoginAction> = {
+  qrcode: 'qr', webview: 'web', paste_cookie: 'cookie', paste_token: 'token', device: 'device', authorize: 'auth', none: 'none',
+}
 export function loginAction(auth: DriverInfo['auth'], mode: string): LoginAction {
+  const declared = auth?.mode_actions?.[mode]
+  if (declared && FROM_MODE_ACTION[declared]) return FROM_MODE_ACTION[declared]
   if (isWebViewMode(auth, mode)) return 'web'
   const m = mode.toLowerCase()
   if (m.includes('qrcode') || m === 'qr') return 'qr'
@@ -218,7 +224,7 @@ export type AuthState = 'none' | 'ok' | 'expired' | 'save_first'
 /**
  * 登录按钮右边的状态：未登录 / 已登录（：账号）/ 需要重新登录 / 先保存再登录。
  * - 添加：完成登录（authorized）前为未登录；
- * - 编辑：改了登录方式时要先保存（重新登录用的是已保存的配置）；本次刚重新登录过为已登录；
+ * - 编辑：改了登录方式时用表单里的新方式直接登录（不必先保存），登录前为未登录；本次刚重新登录过为已登录；
  *   存储状态为 auth_expired 时需要重新登录；其余为已登录，账号取已保存配置。
  */
 export function authState(o: {
@@ -230,7 +236,8 @@ export function authState(o: {
   modeChanged?: boolean
 }): { state: AuthState; account: string } {
   if (o.mode === 'create') return o.authorized ? { state: 'ok', account: o.account || '' } : { state: 'none', account: '' }
-  if (o.modeChanged) return { state: 'save_first', account: '' }
+  // 改了登录方式：可以直接用表单里的新方式登录（login/start 带上未保存的配置），登录前为未登录
+  if (o.modeChanged) return o.authorized ? { state: 'ok', account: o.account || '' } : { state: 'none', account: '' }
   if (o.authorized) return { state: 'ok', account: o.account || o.savedAccount || '' }
   if (o.storageStatus === 'auth_expired') return { state: 'expired', account: '' }
   return { state: 'ok', account: o.savedAccount || '' }

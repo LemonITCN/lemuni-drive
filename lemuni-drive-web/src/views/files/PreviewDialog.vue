@@ -111,14 +111,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 </template>
 
 <style scoped>
-.pv { position: fixed; inset: 0; z-index: 980; background: var(--bg); display: flex; flex-direction: column; }
+.pv { position: fixed; inset: 0; z-index: 980; background: var(--surface); display: flex; flex-direction: column; }
 .head { height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px; padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--border); flex: none; }
 .ficon { color: var(--text-2); }
 .meta { min-width: 0; }
 .name { font-weight: 600; font-size: 14px; max-width: 50vw; }
 .sub { font-size: 12px; color: var(--text-3); }
 .body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; background: var(--bg-sunken); }
-.body.text, .body.code, .body.markdown { align-items: stretch; justify-content: stretch; background: var(--bg); }
+.body.text, .body.code, .body.markdown { align-items: stretch; justify-content: stretch; background: var(--surface); }
 img, video { max-width: 100%; max-height: 100%; object-fit: contain; }
 .audio { display: flex; flex-direction: column; align-items: center; gap: 24px; color: var(--text-3); }
 .audio audio { width: min(480px, 90vw); }

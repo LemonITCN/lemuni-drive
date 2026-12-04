@@ -31,7 +31,7 @@ const runs = computed(() => (valid.value ? nextRuns(model.value, 3) : []))
 <style scoped>
 .cron { display: flex; flex-direction: column; gap: 8px; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { border: 1px solid var(--border-strong); background: var(--bg); border-radius: 14px; height: 28px; padding: 0 12px; font-size: 12.5px; color: var(--text-2); }
+.chip { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 14px; height: 28px; padding: 0 12px; font-size: 12.5px; color: var(--text-2); }
 .chip:hover { background: var(--bg-hover); }
 .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .bad { border-color: var(--danger) !important; }

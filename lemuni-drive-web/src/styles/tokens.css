@@ -1,71 +1,151 @@
-/* 设计令牌：主题通过 html[data-theme] 切换（默认跟随系统，见 lib/theme.ts） */
+/*
+ * 设计令牌（docs/design.md §1，七端统一）。
+ * - 主题：html[data-theme=light|dark]，默认跟随系统（lib/theme.ts）；
+ * - 强调色：html[data-accent=lemon|sea|indigo|coral|graphite|system]（lib/prefs.ts）；
+ * - 密度：html[data-density=comfortable|compact]。
+ * 新令牌名与规范一致（--bg、--win、--side、--surface、--surface-2、--line、--fg…），
+ * 旧组件用到的名字（--text、--border、--bg-elev…）在下面映射到新令牌，不再单独取值。
+ */
 :root {
-  --app-zoom: 1; 
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
-    --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
-  --radius-xs: 3px;
-  --radius-s: 4px;
-  --radius-m: 6px;
-  --radius-l: 10px;
-  --rail-w: 52px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  /* 圆角：窗口 16，卡片 12，按钮与小块 8，胶囊 999 */
+  --radius-win: 16px;
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-pill: 999px;
+  --radius-xs: 4px;
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --ui-size: 14px;
   --content-size: 16px;
+  /* 密度：舒适 */
+  --row-h: 36px;
+  --side-card-pad: 10px;
+  --card-pad: 10px;
+}
+html[data-density="compact"] {
   --row-h: 28px;
+  --side-card-pad: 7px;
+  --card-pad: 6px;
 }
 
 html, html[data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --bg-elev: #ffffff;
-  --bg-soft: #f8f8f7;
-  --bg-sunken: #f2f1ee;
-  --bg-hover: rgba(55, 53, 47, .06);
-  --bg-active: rgba(55, 53, 47, .1);
-  --text: #2b2b2a;
-  --text-2: #64635f;
-  --text-3: #9a9994;
-  --text-inverse: #ffffff;
-  --border: rgba(55, 53, 47, .1);
-  --border-strong: rgba(55, 53, 47, .18);
-  --overlay: rgba(15, 15, 15, .38);
-  --shadow-pop: 0 0 0 1px rgba(15, 15, 15, .05), 0 3px 6px rgba(15, 15, 15, .08), 0 9px 24px rgba(15, 15, 15, .14);
-  --shadow-soft: 0 1px 2px rgba(15, 15, 15, .06);
-  --danger: #d44c47;
-  --danger-bg: rgba(212, 76, 71, .1);
-  --success: #2f8a5b;
-  --warning: #c27c0e;
-  --code-bg: rgba(135, 131, 120, .14);
-  --code-text: #c4554d;
-
+  --bg: #EEF1EE;
+  --win: #F8FAF8;
+  --side: #F1F4F1;
+  --surface: #FFFFFF;
+  --surface-2: #F4F7F4;
+  --line: #E1E7E1;
+  --fg: #17201A;
+  --fg-2: #5C685F;
+  --fg-3: #8B968E;
+  --warn: #C27A12;
+  --warn-soft: #FBF0DD;
+  --danger: #C8463C;
+  --danger-soft: #F8E4E2;
+  --shadow-card: 0 1px 2px rgba(23, 32, 26, .05), 0 8px 24px rgba(23, 32, 26, .07);
+  --shadow-pop: 0 0 0 1px rgba(23, 32, 26, .06), 0 4px 8px rgba(23, 32, 26, .08), 0 12px 32px rgba(23, 32, 26, .14);
+  --shadow-soft: 0 1px 2px rgba(23, 32, 26, .07);
+  --hover: rgba(23, 32, 26, .045);
+  --press: rgba(23, 32, 26, .08);
+  --overlay: rgba(15, 19, 17, .38);
+  --zebra: rgba(23, 32, 26, .022);
+  --skeleton: #E8ECE8;
+  --skeleton-hi: #F3F6F3;
+  --success: #2F9E57;
+  --code-bg: rgba(92, 104, 95, .12);
+  --code-text: #B4483F;
+  /* 文件类型色（文件标签） */
+  --ft-pdf: #D2483D;
+  --ft-doc: #2F6FDE;
+  --ft-sheet: #2A9255;
+  --ft-slide: #D46A1E;
+  --ft-archive: #C28A12;
+  --ft-code: #6E62A8;
+  --ft-image: #2B8F8A;
+  --ft-video: #8E4FB8;
+  --ft-audio: #C2477E;
+  --ft-text: #6B7770;
+  --ft-other: #8B968E;
 }
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #191919;
-  --bg-elev: #252525;
-  --bg-soft: #202020;
-  --bg-sunken: #161616;
-  --bg-hover: rgba(255, 255, 255, .055);
-  --bg-active: rgba(255, 255, 255, .09);
-  --text: #e6e6e3;
-  --text-2: #a3a29e;
-  --text-3: #73726e;
-  --text-inverse: #191919;
-  --border: rgba(255, 255, 255, .09);
-  --border-strong: rgba(255, 255, 255, .16);
+  --bg: #0F1311;
+  --win: #161B18;
+  --side: #131815;
+  --surface: #1C221E;
+  --surface-2: #212823;
+  --line: #2A322D;
+  --fg: #E8EEE9;
+  --fg-2: #A3ADA6;
+  --fg-3: #6F7A72;
+  --warn: #E0A54A;
+  --warn-soft: #3A2E18;
+  --danger: #E36B60;
+  --danger-soft: #3A2120;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px rgba(0, 0, 0, .38);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, .06), 0 4px 8px rgba(0, 0, 0, .35), 0 12px 32px rgba(0, 0, 0, .5);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, .35);
+  --hover: rgba(232, 238, 233, .05);
+  --press: rgba(232, 238, 233, .09);
   --overlay: rgba(0, 0, 0, .55);
-  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, .06), 0 3px 6px rgba(0, 0, 0, .3), 0 9px 24px rgba(0, 0, 0, .45);
-  --shadow-soft: 0 1px 2px rgba(0, 0, 0, .3);
-  --danger: #e66a64;
-  --danger-bg: rgba(230, 106, 100, .14);
-  --success: #4fb37f;
-  --warning: #e0a53a;
-  --code-bg: rgba(135, 131, 120, .2);
-  --code-text: #e8837b;
-
+  --zebra: rgba(232, 238, 233, .022);
+  --skeleton: #242B26;
+  --skeleton-hi: #2D352F;
+  --success: #4CC277;
+  --code-bg: rgba(163, 173, 166, .14);
+  --code-text: #EC8A80;
+  --ft-pdf: #EB6A5F;
+  --ft-doc: #5C93F0;
+  --ft-sheet: #4CBF7A;
+  --ft-slide: #EE8B45;
+  --ft-archive: #E0A54A;
+  --ft-code: #A096DB;
+  --ft-image: #4DBDB6;
+  --ft-video: #B57CDB;
+  --ft-audio: #E278A6;
+  --ft-text: #98A39C;
+  --ft-other: #7C877F;
 }
 
-/* 强调色：沉稳的蓝，与 Finder / Google Drive 质感一致 */
-html { --accent: #2f6fde; --accent-hover: #2a62c4; --accent-soft: rgba(47, 111, 222, .12); --select-bg: rgba(47, 111, 222, .1); }
-html[data-theme="dark"] { --accent: #4c8bf0; --accent-hover: #6a9ff3; --accent-soft: rgba(76, 139, 240, .18); --select-bg: rgba(76, 139, 240, .18); }
+/* ---- 强调色（§5）：每种在深浅色下各一套 accent / accent-soft / accent-ink ---- */
+html, html[data-accent="lemon"] { --accent: #2F9E57; --accent-soft: #E3F3E8; --accent-ink: #1F7A40; }
+html[data-theme="dark"], html[data-theme="dark"][data-accent="lemon"] { --accent: #4CC277; --accent-soft: #1D3325; --accent-ink: #7FDCA0; }
+html[data-accent="sea"] { --accent: #2F6FDE; --accent-soft: #E3ECFB; --accent-ink: #1F52AE; }
+html[data-theme="dark"][data-accent="sea"] { --accent: #5C93F0; --accent-soft: #1B2840; --accent-ink: #9BBEF7; }
+html[data-accent="indigo"] { --accent: #6A55D8; --accent-soft: #ECE8FB; --accent-ink: #4E3AB4; }
+html[data-theme="dark"][data-accent="indigo"] { --accent: #9585F0; --accent-soft: #262140; --accent-ink: #BEB3F7; }
+html[data-accent="coral"] { --accent: #D9603A; --accent-soft: #FBE9E2; --accent-ink: #A9431F; }
+html[data-theme="dark"][data-accent="coral"] { --accent: #EE8460; --accent-soft: #3A241B; --accent-ink: #F6B49C; }
+html[data-accent="graphite"] { --accent: #4F5A53; --accent-soft: #E7EBE8; --accent-ink: #333C36; }
+html[data-theme="dark"][data-accent="graphite"] { --accent: #A3ADA6; --accent-soft: #2A312C; --accent-ink: #D3DAD5; }
+/* 跟随系统强调色：浏览器支持 CSS AccentColor 时使用，否则退回柠檬绿（lib/prefs.ts 只在支持时提供该选项） */
+html[data-accent="system"] {
+  --accent: AccentColor;
+  --accent-soft: color-mix(in srgb, AccentColor 14%, var(--surface));
+  --accent-ink: color-mix(in srgb, AccentColor 78%, var(--fg));
+}
+
+/* ---- 旧令牌名映射到新令牌（组件逐步改名期间保持兼容） ---- */
+html {
+  --bg-elev: var(--surface);
+  --bg-soft: var(--side);
+  --bg-sunken: var(--surface-2);
+  --bg-hover: var(--hover);
+  --bg-active: var(--press);
+  --text: var(--fg);
+  --text-2: var(--fg-2);
+  --text-3: var(--fg-3);
+  --text-inverse: var(--surface);
+  --border: var(--line);
+  --border-strong: color-mix(in srgb, var(--line) 60%, var(--fg-3));
+  --danger-bg: var(--danger-soft);
+  --warning: var(--warn);
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--fg));
+  --select-bg: var(--accent-soft);
+}

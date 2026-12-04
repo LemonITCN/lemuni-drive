@@ -150,7 +150,12 @@ function savedWebview(s: StorageInfo): string {
 }
 function startLogin() {
   if (!ed.driver) return
-  loginFor.value = ed.editing ? { id: ed.editing.id, webviewSaved: savedWebview(ed.editing) } : { id: null, driver: ed.driver.id, config: authPrefill(formFields.value, ed.values) }
+  // 编辑时换了登录方式：带上表单里尚未保存的配置直接登录（内核 login/start 接受 config），不必先保存
+  loginFor.value = ed.editing
+    ? modeChanged.value
+      ? { id: ed.editing.id, config: authPrefill(formFields.value, ed.values) }
+      : { id: ed.editing.id, webviewSaved: savedWebview(ed.editing) }
+    : { id: null, driver: ed.driver.id, config: authPrefill(formFields.value, ed.values) }
   loginOpen.value = true
 }
 function onSwitchMode() {
@@ -390,7 +395,7 @@ td .ld-badge + .ld-badge { margin-left: 4px; }
 .dgroup + .dgroup { margin-top: 16px; }
 .dgtitle { font-size: 12px; font-weight: 600; color: var(--text-3); margin-bottom: 8px; }
 .dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.dcard { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--bg); text-align: left; min-width: 0; }
+.dcard { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--surface); text-align: left; min-width: 0; }
 .dcard:hover { border-color: var(--accent); background: var(--accent-soft); }
 .dicon { width: 34px; height: 34px; border-radius: 9px; background: var(--bg-sunken); color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .dicon.sm { width: 26px; height: 26px; border-radius: 7px; }
