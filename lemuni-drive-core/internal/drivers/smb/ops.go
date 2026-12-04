@@ -423,7 +423,8 @@ func (s *Storage) copyFile(ctx context.Context, fsys *smb2.Share, sn, dn string)
 	if path.Dir(dn) == "." {
 		tmp = tmpPrefix + randHex()
 	}
-	out, err := fsys.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// 服务端复制（SRV_COPYCHUNK）要求目标句柄也有读权限
+	out, err := fsys.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -435,7 +436,22 @@ func (s *Storage) copyFile(ctx context.Context, fsys *smb2.Share, sn, dn string)
 		}
 	}()
 	if _, err := out.ReadFrom(in); err != nil {
-		return err
+		if isConnErr(err) || ctx.Err() != nil {
+			return err
+		}
+		// 服务器拒绝服务端复制：从头经本机读写一遍
+		if _, err := in.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err := out.Truncate(0); err != nil {
+			return err
+		}
+		if _, err := out.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if _, err := io.Copy(struct{ io.Writer }{out}, struct{ io.Reader }{in}); err != nil {
+			return err
+		}
 	}
 	if err := out.Close(); err != nil {
 		return err
