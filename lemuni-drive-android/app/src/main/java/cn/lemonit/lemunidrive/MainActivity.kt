@@ -17,6 +17,7 @@ import cn.lemonit.lemunidrive.transfer.TransferManager
 import cn.lemonit.lemunidrive.transfer.TransferService
 import cn.lemonit.lemunidrive.transfer.TasksRepo
 import cn.lemonit.lemunidrive.ui.Dest
+import cn.lemonit.lemunidrive.ui.files.ShareInbox
 import cn.lemonit.lemunidrive.ui.LemuniApp
 import cn.lemonit.lemunidrive.ui.theme.LemuniTheme
 
@@ -30,7 +31,7 @@ class MainActivity : ComponentActivity() {
         handle(intent)
         setContent {
             LemuniTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = cn.lemonit.lemunidrive.ui.theme.Lemuni.colors.win) {
                     LemuniApp(calculateWindowSizeClass(this), openRequest) { openRequest = null }
                 }
             }
@@ -50,6 +51,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(i: Intent?) {
         if (i?.getStringExtra(EXTRA_OPEN) == OPEN_TRANSFERS) openRequest = Dest.TRANSFERS
+        // 从其他应用分享进来的文件：回到文件页，底部出现「上传到这里」
+        if (ShareInbox.accept(i)) openRequest = Dest.FILES
     }
 
     companion object {

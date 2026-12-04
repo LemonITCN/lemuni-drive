@@ -55,6 +55,8 @@ import kotlinx.serialization.json.JsonObject
  */
 class LoginBar(
     val label: String,
+    /** 按钮图标（随登录动作：扫码、官方登录页、粘贴、设备码、授权）。 */
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     val state: DriverForm.LoginState,
     val account: String,
     val busy: Boolean,
@@ -141,7 +143,10 @@ private fun WithLogin(login: LoginBar, field: @Composable () -> Unit) {
 private fun LoginButton(login: LoginBar) {
     Button(onClick = login.onClick, enabled = !login.busy, contentPadding = PaddingValues(horizontal = 16.dp)) {
         if (login.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-        else Text(login.label, maxLines = 1)
+        else {
+            login.icon?.let { Icon(it, null, modifier = Modifier.size(18.dp).padding(end = 6.dp)) }
+            Text(login.label, maxLines = 1)
+        }
     }
 }
 

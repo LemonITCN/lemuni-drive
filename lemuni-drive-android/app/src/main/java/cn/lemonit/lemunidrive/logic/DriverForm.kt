@@ -149,14 +149,17 @@ object DriverForm {
         return out
     }
 
-    /** 当前登录方式是否需要交互授权。 */
+    /** 当前登录方式是否需要交互授权（mode_actions 声明为 none 的不需要）。 */
     fun needsInteractiveAuth(auth: AuthInfo?, fields: List<Field>, values: Map<String, Any?>): Boolean {
         if (auth == null || auth.modes.isEmpty()) return false
-        if (auth.modeField.isEmpty()) return true
+        if (auth.modeField.isEmpty()) return auth.modeActions[auth.modes.first()] != "none"
         val f = fields.firstOrNull { it.key == auth.modeField }
-        val v = values[auth.modeField] ?: f?.let { defaultOf(it) }
-        return asString(v) in auth.modes
+        val v = asString(values[auth.modeField] ?: f?.let { defaultOf(it) })
+        return v in auth.modes && auth.modeActions[v] != "none"
     }
+
+    /** 内核是否支持「已保存的存储带未保存的配置开始登录」（与 mode_actions 同一批加入）。 */
+    fun supportsLoginWithConfig(auth: AuthInfo?): Boolean = auth != null && auth.modeActions.isNotEmpty()
 
     /** 当前选中的登录方式；驱动只有一种方式（没有 mode_field）时就是那一种。 */
     fun currentMode(auth: AuthInfo?, fields: List<Field>, values: Map<String, Any?>): String {
@@ -170,10 +173,19 @@ object DriverForm {
     enum class LoginAction { QRCODE, WEBVIEW, COOKIE, TOKEN, DEVICE, AUTHORIZE }
 
     /**
-     * 按登录方式的取值推断按钮文字：webview_modes 里的为「打开官方登录页」，其余按取值的惯用写法
+     * 登录按钮的动作。内核给了 mode_actions 时直接用；没有时按登录方式的取值推断：webview_modes 里的为「打开官方登录页」，其余按取值的惯用写法
      * （*qrcode*、*cookie*、*token*、*device*），都不像时为「授权」（开放平台、授权码、OAuth）。
      */
     fun loginAction(auth: AuthInfo?, mode: String): LoginAction {
+        // 内核声明了 mode_actions 时以它为准
+        when (auth?.modeActions?.get(mode)) {
+            "qrcode" -> return LoginAction.QRCODE
+            "webview" -> return LoginAction.WEBVIEW
+            "paste_cookie" -> return LoginAction.COOKIE
+            "paste_token" -> return LoginAction.TOKEN
+            "device" -> return LoginAction.DEVICE
+            "authorize" -> return LoginAction.AUTHORIZE
+        }
         val m = mode.lowercase()
         return when {
             auth != null && mode in auth.webviewModes -> LoginAction.WEBVIEW

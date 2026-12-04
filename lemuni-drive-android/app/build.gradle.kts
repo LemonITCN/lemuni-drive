@@ -91,6 +91,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // 界面截图测试（Robolectric + Roborazzi，JVM 上离屏渲染 Compose，不开模拟器）要读资源
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // 截图测试每次都重新生成 PNG（app/build/outputs/roborazzi/）
+            test.systemProperty("roborazzi.test.record", findProperty("roborazzi.record")?.toString() ?: "true")
+            test.maxHeapSize = "3g"
+        }
     }
 
     lint {
@@ -151,5 +158,13 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
+    // 界面截图测试：JVM 上用 Robolectric 渲染 Compose，Roborazzi 存 PNG（自测页，见 README「截图自测」）
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.43.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.43.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:1.43.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }
