@@ -192,6 +192,7 @@ internal static class SelfTest
             pane().SetViewMode("list");
             pane().SelectFirstForTest(2);
             ShotMain("files-list");
+            pane().SetViewMode("cards");
         });
         Page("files-list-compact", () =>
         {
@@ -203,6 +204,7 @@ internal static class SelfTest
             try { ShotMain("files-list-compact"); }
             finally
             {
+                pane().SetViewMode("cards");
                 Prefs.Density = "comfortable";
                 Theme.Apply(dark);
                 Prefs.AppearanceChanged.Notify();
@@ -226,6 +228,7 @@ internal static class SelfTest
             pane().Navigate("/Archive/Documents");
             pane().SetViewMode("list");
             ShotMain("files-split");
+            pane().SetViewMode("cards");
             w.ActiveTab!.ToggleSplit(pane());
         });
         Page("files-tabs", () =>

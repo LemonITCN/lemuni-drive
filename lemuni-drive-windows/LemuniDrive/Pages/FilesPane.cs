@@ -237,6 +237,11 @@ internal sealed class FilesPane : Border
         }
         var changed = p != path;
         path = p;
+        if (changed)
+        {
+            cards.Scroll.ScrollToTop();
+            list.ScrollToTop();
+        }
         query = "";
         if (search.Text.Length > 0) search.Text = "";
         view = Prefs.ViewFor(p);

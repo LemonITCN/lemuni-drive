@@ -278,6 +278,8 @@ internal sealed class DetailsList : Grid
 
     public void SelectAll() => List.SelectAll();
 
+    public void ScrollToTop() => FindScroll(List)?.ScrollToTop();
+
     private static JObj? RowAt(DependencyObject? d)
     {
         while (d != null && d is not ListBoxItem) d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);

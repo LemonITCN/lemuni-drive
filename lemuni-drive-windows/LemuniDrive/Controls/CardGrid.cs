@@ -473,7 +473,7 @@ internal class Card : Border
     public readonly Grid Thumb = new();
     public readonly TextBlock NameText;
     public readonly TextBlock Sub;
-    private readonly Border ring = new() { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly Border ring = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     public readonly StackPanel Actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 8, 0), Visibility = Visibility.Collapsed };
     private bool selected, hover, drop;
     public readonly double Scale;
@@ -503,7 +503,7 @@ internal class Card : Border
         g.Children.Add(meta);
         g.Children.Add(Actions);
         Grid.SetRowSpan(ring, 2);
-        ring.Margin = new Thickness(-1);
+        ring.Margin = new Thickness(0);
         ring.SetResourceReference(Border.BorderBrushProperty, TK.Accent);
         g.Children.Add(ring);
         // 圆角裁剪：缩略图（图片）不能盖住卡片的圆角
@@ -543,7 +543,7 @@ internal class Card : Border
     private void UpdateLook()
     {
         ring.Visibility = selected || drop ? Visibility.Visible : Visibility.Collapsed;
-        BorderBrush = Theme.BrushOf(hover || drop ? Colors2.Mix(Theme.Line, Theme.Accent, 0.45) : Theme.Line);
+        BorderBrush = Theme.BrushOf(selected || drop ? Theme.Accent : hover ? Colors2.Mix(Theme.Line, Theme.Accent, 0.45) : Theme.Line);
         Actions.Visibility = hover && Actions.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
