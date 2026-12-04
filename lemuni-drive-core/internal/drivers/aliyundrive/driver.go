@@ -86,7 +86,9 @@ func (driver) Info() vfs.DriverInfo {
 		Network: true,
 		Icon:    "aliyundrive",
 		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeWebLogin, modeToken, modeOpen}, ModeField: "login_mode",
-			WebViewModes: []string{modeWebLogin}},
+			WebViewModes: []string{modeWebLogin},
+			ModeActions: map[string]string{modeWeb: vfs.ModeActionQRCode, modeWebLogin: vfs.ModeActionWebView,
+				modeToken: vfs.ModeActionPasteToken, modeOpen: vfs.ModeActionQRCode}},
 		// 四种登录方式都会填写昵称（扫码结果、换令牌接口或开放平台用户信息接口）。
 		AccountField: "nickname",
 		Fields: []vfs.Field{

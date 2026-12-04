@@ -74,7 +74,8 @@ func (driver) Info() vfs.DriverInfo {
 		Group:   "netdisk",
 		Network: true,
 		Icon:    "cloud115",
-		Auth:    &vfs.AuthInfo{Modes: []string{modeQR, modeToken}, ModeField: "login_mode"},
+		Auth: &vfs.AuthInfo{Modes: []string{modeQR, modeToken}, ModeField: "login_mode",
+			ModeActions: map[string]string{modeQR: vfs.ModeActionQRCode, modeToken: vfs.ModeActionPasteToken}},
 		// 两种方式最后都经 finishTokens 查用户信息，填写 user_name。
 		AccountField: "user_name",
 		Fields: []vfs.Field{

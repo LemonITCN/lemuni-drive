@@ -146,6 +146,12 @@ func auditErr(err error) string {
 func (e *Engine) publishChanged(l *loc, inner string) {
 	rec := l.inst.record()
 	dir := vfs.Dir(inner)
+	// 目录内容变了：丢弃父目录与（目录被移动 / 删除时）它自身及子目录的列表缓存
+	tree := inner
+	if inner == "/" {
+		tree = ""
+	}
+	l.inst.dirs.drop(dir, tree)
 	e.runChangeHooks(l.uni(dir))
 	e.bus.Publish(Event{Type: "fs.changed", UserID: rec.OwnerID, Data: map[string]any{"path": l.uni(dir)}})
 }

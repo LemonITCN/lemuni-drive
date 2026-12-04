@@ -99,7 +99,8 @@ func (driver) Info() vfs.DriverInfo {
 	codeOnly := map[string]any{"login_mode": modeCode}
 	return vfs.DriverInfo{
 		ID: "onedrive", Name: "OneDrive", NameEN: "OneDrive", Group: "netdisk", Network: true, Icon: "onedrive",
-		Auth: &vfs.AuthInfo{Modes: []string{modeDevice, modeCode}, ModeField: "login_mode"},
+		Auth: &vfs.AuthInfo{Modes: []string{modeDevice, modeCode}, ModeField: "login_mode",
+			ModeActions: map[string]string{modeDevice: vfs.ModeActionDevice, modeCode: vfs.ModeActionAuthorize}},
 		// 两种方式授权完成时都查 Graph /me，填写账户（邮箱或显示名）。
 		AccountField: "account",
 		Fields: []vfs.Field{

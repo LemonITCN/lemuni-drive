@@ -59,7 +59,7 @@ const modeCode = "auth_code"
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
 		ID: "dropbox", Name: "Dropbox", NameEN: "Dropbox", Group: "netdisk", Network: true, Icon: "dropbox",
-		Auth: &vfs.AuthInfo{Modes: []string{modeCode}},
+		Auth: &vfs.AuthInfo{Modes: []string{modeCode}, ModeActions: map[string]string{modeCode: vfs.ModeActionAuthorize}},
 		// 授权完成时查 users/get_current_account，填写邮箱（没有时用显示名）。
 		AccountField: "account",
 		Fields: []vfs.Field{

@@ -75,7 +75,7 @@ var (
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
 		ID: "googledrive", Name: "Google 云端硬盘", NameEN: "Google Drive", Group: "netdisk", Network: true, Icon: "googledrive",
-		Auth: &vfs.AuthInfo{Modes: []string{modeCode}},
+		Auth: &vfs.AuthInfo{Modes: []string{modeCode}, ModeActions: map[string]string{modeCode: vfs.ModeActionAuthorize}},
 		// 授权完成时查 about.user，填写邮箱。
 		AccountField: "account",
 		Fields: []vfs.Field{

@@ -93,6 +93,16 @@ func (d Driver) modes() []string {
 	return []string{ModeLogin, ModeCookie}
 }
 
+// modeActions 是各登录方式的界面动作（docs/drivers.md §3.4）。
+func modeActions(modes []string) map[string]string {
+	act := map[string]string{ModeQR: vfs.ModeActionQRCode, ModeLogin: vfs.ModeActionWebView, ModeCookie: vfs.ModeActionPasteCookie}
+	out := map[string]string{}
+	for _, m := range modes {
+		out[m] = act[m]
+	}
+	return out
+}
+
 func (d Driver) Info() vfs.DriverInfo {
 	v := d.v
 	opts := []vfs.Option{}
@@ -126,7 +136,8 @@ func (d Driver) Info() vfs.DriverInfo {
 	}
 	info := vfs.DriverInfo{
 		ID: v.ID, Name: v.Name, NameEN: v.NameEN, Group: "netdisk", Network: true, Icon: v.Icon,
-		Auth:   &vfs.AuthInfo{Modes: d.modes(), ModeField: "login_mode", WebViewModes: []string{ModeLogin}},
+		Auth: &vfs.AuthInfo{Modes: d.modes(), ModeField: "login_mode", WebViewModes: []string{ModeLogin},
+			ModeActions: modeActions(d.modes())},
 		Fields: fields,
 	}
 	// 只有有账号信息接口（Pan）的网盘才能取到昵称（夸克）；UC 网盘没有查证到这个接口，不留永远为空的账号字段。

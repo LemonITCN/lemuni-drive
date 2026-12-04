@@ -2,7 +2,10 @@ package api
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,12 +35,75 @@ func (s *Server) hList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	res, err := s.eng.List(r.Context(), principal(r), path, vfs.ListOptions{Cursor: r.URL.Query().Get("cursor"), Limit: limit, Refresh: qBool(r, "refresh")})
+	q := r.URL.Query()
+	if q.Get("cache") == "only" {
+		// 只读守护进程里的目录缓存（不访问存储，立即返回）：界面先显示它，再不带 cache 参数刷新。
+		res, hit, err := s.eng.ListCached(r.Context(), principal(r), path, int(limit))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		out := listResp{Items: res.Items, NextCursor: res.NextCursor, Cached: &hit}
+		if out.Items == nil {
+			out.Items = []engine.Entry{}
+		}
+		if hit {
+			out.ListedAt = res.ListedAt
+			out.ETag = listETag(out.Items, out.NextCursor)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		ok(w, out)
+		return
+	}
+	res, err := s.eng.List(r.Context(), principal(r), path, vfs.ListOptions{Cursor: q.Get("cursor"), Limit: limit, Refresh: qBool(r, "refresh")})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	ok(w, items(res.Items, res.NextCursor))
+	out := listResp{Items: res.Items, NextCursor: res.NextCursor, ListedAt: res.ListedAt}
+	if out.Items == nil {
+		out.Items = []engine.Entry{}
+	}
+	out.ETag = listETag(out.Items, out.NextCursor)
+	w.Header().Set("ETag", out.ETag)
+	w.Header().Set("Cache-Control", "no-store")
+	if inm := r.Header.Get("If-None-Match"); inm != "" && etagMatch(inm, out.ETag) {
+		// 内容与界面手里的那一份（上次的列表或 cache=only 的结果）相同：不必重画
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	ok(w, out)
+}
+
+// listResp 是 /fs/list 的响应：items / next_cursor 与其他分页接口一致；listed_at 是内容从存储读出的时间；
+// etag 与响应头 ETag 相同（按内容计算），cache=only 时 cached 表示是否命中缓存（docs/spec.md §7.4）。
+type listResp struct {
+	Items      []engine.Entry `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	ListedAt   time.Time      `json:"listed_at,omitzero"`
+	ETag       string         `json:"etag,omitempty"`
+	Cached     *bool          `json:"cached,omitempty"`
+}
+
+// listETag 按目录内容算弱 ETag（与读出时间无关，同样的内容得到同样的值）。
+func listETag(items []engine.Entry, next string) string {
+	h := sha256.New()
+	_ = json.NewEncoder(h).Encode(struct {
+		I []engine.Entry `json:"i"`
+		N string         `json:"n"`
+	}{items, next})
+	return `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+}
+
+// etagMatch 判断 If-None-Match（可以是逗号分隔的多个值或 *）是否包含 etag，按弱比较。
+func etagMatch(header, etag string) bool {
+	strip := func(s string) string { return strings.TrimPrefix(strings.TrimSpace(s), "W/") }
+	for _, v := range strings.Split(header, ",") {
+		if strings.TrimSpace(v) == "*" || strip(v) == strip(etag) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) hStat(w http.ResponseWriter, r *http.Request) {

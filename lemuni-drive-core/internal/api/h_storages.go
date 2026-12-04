@@ -140,7 +140,16 @@ func (s *Server) hLoginStart(w http.ResponseWriter, r *http.Request) {
 	if !okID {
 		return
 	}
-	sess, step, err := s.eng.Storages().StartLogin(clientCtx(r), principal(r), id, "", nil)
+	// 可选 {"config": {...}}：表单里尚未保存的改动（例如换了登录方式），按「已保存配置 + 补丁」开始登录，
+	// 登录成功后补丁与结果一起写回（docs/spec.md §6.2）。没有请求体时沿用已保存配置。
+	var in struct {
+		Config map[string]any `json:"config"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sess, step, err := s.eng.Storages().StartLogin(clientCtx(r), principal(r), id, "", in.Config)
 	if err != nil {
 		s.fail(w, r, err)
 		return

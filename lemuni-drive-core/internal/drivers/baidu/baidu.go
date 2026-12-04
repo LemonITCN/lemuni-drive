@@ -46,7 +46,9 @@ func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
 		ID: driverID, Name: "百度网盘", NameEN: "Baidu Netdisk", Group: "netdisk", Network: true, Icon: "baidu",
 		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeWebLogin, modeCookie, modeOpenAPI}, ModeField: "login_mode",
-			WebViewModes: []string{modeWebLogin}},
+			WebViewModes: []string{modeWebLogin},
+			ModeActions: map[string]string{modeWeb: vfs.ModeActionQRCode, modeWebLogin: vfs.ModeActionWebView,
+				modeCookie: vfs.ModeActionPasteCookie, modeOpenAPI: vfs.ModeActionDevice}},
 		// 网页三种方式经 gettemplatevariable、开放平台经 uinfo 取百度账号名（2026-12-04 用户实测扫码后账号为空，已改为统一取网盘接口的账号名）。
 		AccountField: "username",
 		Fields: []vfs.Field{

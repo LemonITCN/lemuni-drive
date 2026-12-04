@@ -408,8 +408,22 @@ func (webViewDriver) Info() vfs.DriverInfo {
 			{Key: "login_mode", Label: "登录方式", Type: "select", Default: "qrcode",
 				Options: []vfs.Option{{Value: "qrcode", Label: "扫码"}, {Value: "web_login", Label: "内嵌登录页"}}},
 			{Key: "bucket", Label: "桶", Type: "text", Required: true},
+			{Key: "server", Label: "服务器", Type: "text", Endpoint: true},
+			{Key: "app_secret", Label: "应用密钥", Type: "password", Secret: true},
 			{Key: "token", Label: "令牌", Type: "password", Secret: true, FromAuth: true, Required: true},
 		}}
+}
+
+var (
+	lastAuthMu  sync.Mutex
+	lastAuthCfg vfs.Config
+)
+
+// LastWebViewAuthConfig 返回 memwebview 最近一次 StartAuth 收到的配置（测试核对「已保存配置 + 补丁」用）。
+func LastWebViewAuthConfig() vfs.Config {
+	lastAuthMu.Lock()
+	defer lastAuthMu.Unlock()
+	return lastAuthCfg.Clone()
 }
 
 func (webViewDriver) Features(vfs.Config) vfs.Features { return vfs.Features{} }
@@ -427,6 +441,9 @@ var WebViewTestSpec = vfs.WebViewSpec{URL: "https://login.example.test/sign-in",
 	AfterURLs:      []string{"https://login.example.test/after"}, CookieDomains: []string{"example.test"}, TimeoutSec: 300}
 
 func (webViewDriver) StartAuth(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.AuthSession, error) {
+	lastAuthMu.Lock()
+	lastAuthCfg = cfg.Clone()
+	lastAuthMu.Unlock()
 	if cfg.String("login_mode") != "web_login" {
 		return &authSession{}, nil
 	}
