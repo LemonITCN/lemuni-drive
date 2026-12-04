@@ -11,6 +11,9 @@
 #   gitleaks     扫描全部 git 历史中的密钥泄露，发现即失败
 #   govulncheck  Go 依赖漏洞检查
 #   docker       构建镜像并自测（非 root、只读根文件系统、健康检查、初始化令牌），不推送
+#   mobile       手机绑定层（lemuni-drive-core/mobile）：go vet、go test -race、Android AAR（scripts/build-mobile-android.sh）
+#   mobile-ios   iOS XCFramework（scripts/build-mobile-ios.sh）
+#                HarmonyOS 产物需要 DevEco / OpenHarmony SDK，GitHub runner 上没有，只在本机用 scripts/build-mobile-harmony.sh 构建
 #
 # 本工作流不读取任何 Secrets。
 #
@@ -351,3 +354,47 @@ jobs:
           fi
           docker stop -t 30 lmd lmd-closed
           docker rm lmd lmd-closed
+
+  mobile:
+    name: 手机绑定层（测试、Android AAR）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/mobile/go.sum
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: go.mod 是否整洁、go vet、go test -race
+        working-directory: lemuni-drive-core/mobile
+        run: |
+          go mod tidy -diff || { echo "::error::mobile/go.mod / go.sum 需要 go mod tidy"; exit 1; }
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Android AAR（arm64-v8a / armeabi-v7a / x86_64，minSdk 26，核对导出符号）
+        run: |
+          # runner 自带 Android SDK 与 NDK（ANDROID_HOME、ANDROID_NDK_LATEST_HOME）
+          scripts/build-mobile-android.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-android
+          path: dist/mobile/android
+          if-no-files-found: error
+          retention-days: 3
+
+  mobile-ios:
+    name: 手机绑定层（iOS XCFramework）
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/mobile/go.sum
+      - name: iOS XCFramework（ios + iossimulator，iOS 16，核对导出符号）
+        run: scripts/build-mobile-ios.sh
