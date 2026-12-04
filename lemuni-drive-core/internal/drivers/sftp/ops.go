@@ -542,6 +542,12 @@ func (s *Storage) Quota(ctx context.Context) (vfs.Quota, error) {
 		}
 		st, err := c.sc.StatVFS(s.abs("/"))
 		if err != nil {
+			// 声明了 statvfs@openssh.com 却笼统地回 SSH_FX_FAILURE：服务器所在的系统或文件系统给不出容量
+			// （例如 Windows 上的服务端），按不支持处理，不当成拒绝访问
+			var se *sftp.StatusError
+			if errors.As(err, &se) && se.Code == fxFailure {
+				return vfs.Errorf("quota", "/", vfs.ErrNotSupported, "服务器无法查询容量")
+			}
 			return err
 		}
 		bs := st.Frsize
