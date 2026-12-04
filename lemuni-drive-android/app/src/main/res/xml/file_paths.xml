@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 预览与分享缓存（FileCache） -->
+    <cache-path name="preview" path="preview/" />
+    <!-- Android 8 / 9 下载到公共目录（DownloadTarget） -->
+    <external-path name="downloads" path="Download/LemuniDrive/" />
+</paths>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 界面全部由 Compose 绘制；这里只决定启动时窗口的底色（跟随系统深浅色，避免闪白）。 -->
+    <style name="Theme.LemuniDrive" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="window_background">#FFFAFAFB</color>
+    <color name="ic_launcher_background">#FF1D2430</color>
+</resources>

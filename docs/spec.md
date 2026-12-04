@@ -398,7 +398,7 @@ lemuni-drive version
 
 ### 14.3 手机端
 
-- 状态：绑定层已完成（三个产物本机可构建，见 `lemuni-drive-core/mobile/README.md`）；三端 App 还没有开始（spec §20 第 5–7 期）。
+- 状态：绑定层已完成（三个产物本机可构建，见 `lemuni-drive-core/mobile/README.md`）；Android App 已完成第一版（`lemuni-drive-android/README.md`：文件、传输、回收站、存储与交互登录含内嵌官方登录页、远程服务器、MCP 令牌、对外服务、设置、关于、DocumentsProvider）；iOS、HarmonyOS App 还没有开始（spec §20 第 6–7 期）。
 - Android：gomobile 生成 AAR（`cn.lemonit.lemunidrive.mobile.Mobile`，arm64-v8a / armeabi-v7a / x86_64，minSdk 26）；iOS：gomobile 生成 XCFramework（Objective-C 前缀 `LMD`，iOS 16 起）；HarmonyOS NEXT：用 OHOS SDK 的 clang 交叉编译 `-buildmode=c-shared` 的 `libLemuniDriveCore.so`（C 接口 `lmd_*`）+ NAPI 适配层 `liblemunidrive_napi.so`（arm64-v8a）。构建脚本 `scripts/build-mobile-{android,ios,harmony}.sh`，产物在 `dist/mobile/`、不进 git，脚本会核对导出符号。
 - 绑定层（`lemuni-drive-core/mobile`，独立 Go 模块，`replace` 指向内核模块）只暴露：
   - `Start(dataDir, optionsJSON)`、`Stop()`、`IsRunning()`、`Version()`：进程内启动 / 停止内核（`daemon.Options.Embedded`）；同一时间一个实例，Stop 后可再 Start；
@@ -407,7 +407,7 @@ lemuni-drive version
   - 手机界面调用的就是 §15 接口，身份为本机所有者；不监听端口、不建 socket（对外服务仍可在 App 里经 `PATCH /api/v1/server` 打开）。
 - 手机端关闭：挂载（嵌入模式不建挂载管理器）、开机自启与自升级（不接入）、本机文件桥（`engine.DisableHostBridge()`：`/host/*`、MCP host_* 工具、本机路径的传输与定时任务一律拒绝）。配置只来自 optionsJSON 与数据目录里的配置文件，不读进程环境变量；临时目录默认 `<数据目录>/tmp`。
 - HarmonyOS 风险：Go c-shared 在 linux/arm64 用 initial-exec TLS，标准 musl 的 dlopen 会拒绝；HarmonyOS 上是否能加载须真机确认（README 写了确认与替代办法）。
-- 手机端不提供挂载与系统服务；iOS 用 File Provider 扩展把存储接入「文件」App（后续阶段）；Android 用 DocumentsProvider 接入系统文件选择器（后续阶段）；HarmonyOS 对应 FileAccessExtension（后续阶段）。
+- 手机端不提供挂载与系统服务；iOS 用 File Provider 扩展把存储接入「文件」App（后续阶段）；Android 用 DocumentsProvider 接入系统文件选择器（已实现，可随机读取、流式写入）；HarmonyOS 对应 FileAccessExtension（后续阶段）。
 
 ## 15. HTTP 接口约定
 
@@ -518,7 +518,7 @@ SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `
   - Linux 图形版：`.deb`、`.rpm`、`.AppImage`（x86_64、ARM64）。
   - Android：APK + AAB（keystore 在 Secrets）；iOS：TestFlight（后续）；HarmonyOS：.app（后续）。
   - Docker 镜像（ghcr.io/lemonitcn/lemuni-drive:<版本>，正式版另打 latest；linux/amd64 + arm64），无头版 + 对外服务：非 root（10001）、数据卷 /data、`LEMUNI_SERVER_ENABLED=true`、默认监听 0.0.0.0:7800，仍需 `LEMUNI_TRUSTED_PROXIES` 或 `LEMUNI_ALLOW_PLAIN_HTTP` 才会真正对外（§10.2）。
-  - 当前 release.yml 发布无头版、macOS 客户端与 Docker 镜像；Windows / Linux 图形版与手机端的作业在文件末尾以注释占位。
+  - 当前 release.yml 发布无头版、macOS 客户端、安卓 APK / AAB（作业 `client-android`，Secrets `LEMUNI_ANDROID_KEYSTORE_BASE64` / `_PASSWORD` / `LEMUNI_ANDROID_KEY_ALIAS` / `LEMUNI_ANDROID_KEY_PASSWORD`）与 Docker 镜像；Windows / Linux 图形版、iOS、HarmonyOS 的作业在文件末尾以注释占位。
 - 所有密钥只在 Secrets；本机备份在 `~/.lemuni-drive-secrets/`（0700）。
 
 ## 19. 测试
