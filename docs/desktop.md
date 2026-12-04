@@ -139,7 +139,7 @@
 | 传输 | `views/TransfersView.vue` | `/tasks*`、事件 `task.progress`、`task.done` | 进行中 / 已完成 / 失败分组，速度、剩余时间，取消、重试、打开所在位置 |
 | 回收站 | `views/TrashView.vue` | `/trash*` | 按存储筛选，还原（冲突策略）、永久删除、到期时间 |
 | 定时任务 | `views/JobsView.vue` | `/jobs*` | copy / sync / backup / upload 四类，cron 或间隔，过滤条件，运行记录 |
-| 存储管理与扫码登录 | `views/StoragesView.vue` | `/drivers`、`/storages*`、`/storages/*/login/*` | 驱动表单按 `/drivers` 的字段声明通用渲染（不为某个驱动写死字段），密钥字段只写不读，测试连接，扫码登录（二维码由界面用原生库生成：macOS `CIQRCodeGenerator`，Windows 内置 QR 编码，GTK 用 `qrcode` crate），状态与重新登录 |
+| 存储管理与扫码登录 | `views/StoragesView.vue` | `/drivers`、`/storages*`、`/storages/*/login/*` | 驱动表单按 `/drivers` 的字段声明通用渲染（不为某个驱动写死字段），密钥字段只写不读，测试连接，扫码登录（二维码由界面用原生库生成：macOS `CIQRCodeGenerator`，Windows 内置 QR 编码，GTK 用 `qrcode` crate）；`input` 步骤带 `url` 时（OAuth 授权码登录）在输入框上方显示「打开授权页」按钮（用系统浏览器打开）；状态与重新登录 |
 | 挂载 | `views/MountsView.vue` | `/mounts*` | 方式（`/mounts/backends`）、挂载点选择（Mac 默认 `~/LemuniDrive/<名字>`、Windows 盘符）、缓存模式、只读、释放缓存 / 固定、失败重试；另有「系统级占位」一栏（§9：Mac 的 File Provider 域、Windows 同步根）在这里新建与移除 |
 | 远程服务器与管理代理 | `views/RemotesView.vue` | `/remotes*` | 添加（地址、账号、密码、两步验证码；明文 http 二次确认）、重新登录、删除、进入「管理服务器」模式 |
 | 账号与授权 | `views/admin/UsersView.vue` | `/admin/users*`、`/grants` | 新建、停用、重置密码 / 两步验证、解锁、按存储授权（read / write / delete / manage + 子目录） |

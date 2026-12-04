@@ -31,6 +31,7 @@
 - 界面每隔 `PollAfter` 调一次 `Poll`；扫码后 `Status` 变为 `scanned`，确认后 `Kind=done`，`Result()` 返回要写进配置的字段（Cookie、refresh_token、用户名等，标记了 `FromAuth` 的字段）。
 - 过期返回 `Kind=expired`，界面提供「刷新二维码」（重新 `StartAuth`）。
 - 粘贴类登录方式（粘贴 Cookie / 令牌）也走交互授权：第一步是 `Kind=input`（`Fields` 里是要粘贴的密钥字段），`Poll` 带上填写内容后驱动调接口确认有效才 `done`；无效时仍停在 `input`、`Message` 写明原因，用户改了再交。驱动用 `vfs.NewInputSession` 实现。
+- 授权码类登录（OAuth 2 授权码 + PKCE，用于 OneDrive、Google 云端硬盘、Dropbox 等没有或不适合设备码的网盘）也是 `Kind=input`：步骤的 `url` 字段是授权页地址（`message` 里同时写一遍），界面应在输入框上方给出「打开授权页」按钮或链接；用户在浏览器里登录同意后，把页面显示的授权码或浏览器跳转到的完整地址粘贴进输入框（字段 `auth_code`）提交。驱动核对 state、用 PKCE 换令牌。设备码类登录用 `Kind=url`（`url` 是验证页，`user_code` 是代码），按 `poll_after` 轮询。三个网盘驱动共用的实现在 `internal/drivers/onedrive/oauthflow`。
 - `Field.ShowIf` 的值可以是数组（等于其中任一个即显示），例如 Cookie 字段在多种网页登录方式下都显示：`{"login_mode": ["web_qrcode", "web_login", "paste_cookie"]}`。
 
 ### 3.1 登录方式与界面
