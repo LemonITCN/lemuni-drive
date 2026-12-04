@@ -175,10 +175,30 @@ fn write_report(out: &Path, started: Instant, fatal: Option<&str>) -> bool {
         "pages": pages,
         "missing_keys": missing,
         "unknown_keys": unknown,
+        // 只作提示（不影响 ok）：存储表单里显示、却没有 help / help_en 的驱动字段（docs/drivers.md §3.3 要求都有）
+        "form_audit": form_audit(),
     });
     let _ = std::fs::write(out.join("report.json"), serde_json::to_vec_pretty(&rep).unwrap_or_default());
     println!("selftest: {} 张图，输出 {}{}", rep.at("pages").as_array().map(|a| a.len()).unwrap_or(0), out.display(), fatal.map(|f| format!("，失败：{f}")).unwrap_or_default());
     ok
+}
+
+fn form_audit() -> Value {
+    let mut out = Vec::new();
+    for d in state::drivers() {
+        if d.b("hidden") {
+            continue;
+        }
+        let missing: Vec<String> = lemuni_kit::form::editor_fields(&d, true, "")
+            .iter()
+            .filter(|f| f.s("help").trim().is_empty() || f.s("help_en").trim().is_empty())
+            .map(|f| f.s("key"))
+            .collect();
+        if !missing.is_empty() {
+            out.push(json!({"driver": d.s("id"), "fields_without_help": missing}));
+        }
+    }
+    Value::Array(out)
 }
 
 async fn run(app: &gtk::Application, data: &Path) -> Option<String> {
@@ -307,6 +327,21 @@ fn seed(c: &Client, data: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 设置窗口的一类 → 截图（等这一类加载完）。
+async fn settings_shot(id: &str, name: &str) -> Option<Rc<dyn Page>> {
+    let sw = crate::settings_window::open(Some(id));
+    sw.window.set_default_size(1000, 680);
+    let p = sw.page(id);
+    let p2 = p.clone();
+    if !wait_until(20, move || p2.base().ready()).await {
+        fail(name, "timeout");
+        return None;
+    }
+    let err = p.base().state().is_error().then(|| p.base().state().error_text());
+    shot(name, &sw.window, err).await;
+    Some(p)
+}
+
 async fn page_shot(w: &Rc<MainWindow>, id: &str, path: Option<&str>, name: &str) -> Option<Rc<dyn Page>> {
     w.show(id, path.map(String::from));
     let p = w.page(id);
@@ -336,6 +371,7 @@ async fn pages(app: &gtk::Application) {
     if let Some(old) = window::main() {
         old.window.destroy();
     }
+    crate::settings_window::discard();
     crate::transfers::clear_finished();
     crate::transfers::inject_demo("Holiday Video.mov", "/Workspace/Videos", "/home/user/Videos/Holiday Video.mov", 734_003_200, 281_018_368);
     let w = MainWindow::new(app);
@@ -391,7 +427,18 @@ async fn pages(app: &gtk::Application) {
         sheet_shot(&s, "08c-job-runs", 700).await;
         close(&s);
     }
-    page_shot(&w, "storages", None, "09-storages").await;
+    // 「添加存储…」先选类型
+    {
+        let s = Sheet::new(&tr("storages.add"), "", 380);
+        s.ok.set_visible(false);
+        s.body.append(&crate::pages::storages::driver_picker(Rc::new(|_: Value| {}), Rc::new(|| {})));
+        sheet_shot(&s, "08d-add-storage-picker", 300).await;
+        close(&s);
+    }
+
+    // 设置窗口（docs/desktop.md §6.1）：管理功能都在这里
+    settings_shot("general", "15-settings-general").await;
+    settings_shot("storages", "09-storages").await;
     match state::driver("s3") {
         Some(d) => {
             let s = crate::pages::storages::storage_editor(d, None, || {});
@@ -400,9 +447,13 @@ async fn pages(app: &gtk::Application) {
         }
         None => fail("09b-storage-s3", "no s3 driver"),
     }
-    if let Some(d) = state::driver("baidu") {
+    // 每个需要登录的驱动各画一张表单（登录按钮紧跟登录方式、不画 from_auth 字段）
+    let mut auth_drivers: Vec<Value> = state::drivers().into_iter().filter(|d| !d.b("hidden") && !d.at("auth").arr("modes").is_empty()).collect();
+    auth_drivers.sort_by_key(|d| d.s("id"));
+    for d in auth_drivers {
+        let name = format!("09c-storage-{}", d.s("id"));
         let s = crate::pages::storages::storage_editor(d, None, || {});
-        sheet_shot(&s, "09c-storage-baidu", 300).await;
+        sheet_shot(&s, &name, 300).await;
         close(&s);
     }
     let exp = fmt::rfc3339(fmt::now() + 118);
@@ -416,17 +467,27 @@ async fn pages(app: &gtk::Application) {
         "webview": {"url": "https://passport.baidu.com/v2/?login", "success_cookies": [{"domain": "baidu.com", "name": "BDUSS"}], "cookie_domains": ["baidu.com"], "timeout_sec": 600}}));
     sheet_shot(&d.sheet, "09f-login-webview", 300).await;
     close(&d.sheet);
+    // 粘贴类方式：粘贴框在登录步骤里，带 url 时有「打开授权页」
+    let d = crate::login::LoginDialog::fixed(json!({"kind": "input", "url": "https://pan.baidu.com/", "message": "Paste the cookie copied from pan.baidu.com",
+        "fields": [{"key": "cookie", "label": "登录 Cookie", "label_en": "Cookie", "type": "textarea", "secret": true, "required": true,
+            "help": "在浏览器登录 pan.baidu.com 后复制 Cookie（至少包含 BDUSS）。", "help_en": "Copy the cookie from pan.baidu.com after signing in (must include BDUSS)."}]}));
+    sheet_shot(&d.sheet, "09g-login-paste", 300).await;
+    close(&d.sheet);
+    let d = crate::login::LoginDialog::fixed(json!({"kind": "done", "account": "lemon_user"}));
+    sheet_shot(&d.sheet, "09h-login-done", 300).await;
+    close(&d.sheet);
     if state::has("mounts") {
-        page_shot(&w, "mounts", None, "10-mounts").await;
+        settings_shot("mounts", "10-mounts").await;
         let s = crate::pages::mounts::mount_editor(|| {});
         sheet_shot(&s, "10b-mount-editor", 700).await;
         close(&s);
     }
-    page_shot(&w, "remotes", None, "11-remotes").await;
+    settings_shot("remotes", "11-remotes").await;
     let s = crate::pages::remotes::remote_editor(None, || {});
     sheet_shot(&s, "11b-remote-add", 300).await;
     close(&s);
-    page_shot(&w, "users", None, "12-users").await;
+    settings_shot("server", "15c-settings-server").await;
+    settings_shot("users", "12-users").await;
     if let Some(bob) = state::api::lget("/admin/users", vec![]).await.ok().and_then(|r| r.items().into_iter().find(|u| u.s("username") == "bob")) {
         let id = bob.i("id");
         let s = crate::pages::users::grants_sheet(
@@ -437,7 +498,7 @@ async fn pages(app: &gtk::Application) {
         sheet_shot(&s, "12b-grants", 700).await;
         close(&s);
     }
-    page_shot(&w, "tokens", None, "13-tokens").await;
+    settings_shot("tokens", "13-tokens").await;
     let s = crate::pages::tokens::token_editor(None, || {});
     sheet_shot(&s, "13b-token-new", 400).await;
     close(&s);
@@ -446,18 +507,8 @@ async fn pages(app: &gtk::Application) {
         sheet_shot(&s, "13c-token-created", 300).await;
         close(&s);
     }
-    page_shot(&w, "audit", None, "14-audit").await;
-    if let Some(p) = page_shot(&w, "settings", None, "15-settings-general").await {
-        if let Some(s) = p.as_settings() {
-            s.select_tab("core");
-            settle(w.window.upcast_ref(), 400).await;
-            shot("15b-settings-core", &w.window, None).await;
-            s.select_tab("server");
-            settle(w.window.upcast_ref(), 400).await;
-            shot("15c-settings-server", &w.window, None).await;
-            s.select_tab("general");
-        }
-    }
+    settings_shot("audit", "14-audit").await;
+    settings_shot("advanced", "15b-settings-advanced").await;
     let wiz = crate::pages::settings::setup_wizard(|| {});
     sheet_shot(&wiz.sheet, "15d-setup-account", 300).await;
     wiz.show_step("totp", "JBSWY3DPEHPK3PXPJBSWY3DP", "otpauth://totp/LemuniDrive:admin?secret=JBSWY3DPEHPK3PXPJBSWY3DP&issuer=LemuniDrive", Vec::new());
@@ -465,7 +516,10 @@ async fn pages(app: &gtk::Application) {
     wiz.show_step("codes", "", "", (1..=10).map(|i| format!("selft-{:05}", i * 7919 % 100000)).collect());
     sheet_shot(&wiz.sheet, "15f-setup-codes", 300).await;
     close(&wiz.sheet);
-    page_shot(&w, "about", None, "16-about").await;
+    settings_shot("about", "16-about").await;
+    if let Some(sw) = crate::settings_window::get() {
+        sw.window.set_visible(false);
+    }
 
     // 托盘菜单：D-Bus 菜单不能离屏绘制，按同一份内容画成列表
     let tw = gtk::Window::builder().title("tray").default_width(360).build();

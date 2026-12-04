@@ -52,9 +52,6 @@ pub trait Page {
     fn as_files(self: Rc<Self>) -> Option<Rc<files::FilesPage>> {
         None
     }
-    fn as_settings(self: Rc<Self>) -> Option<Rc<settings::SettingsPage>> {
-        None
-    }
 }
 
 struct BaseInner {

@@ -1,6 +1,7 @@
-//! 主窗口（docs/desktop.md §6.1）：GTK 标题栏 HeaderBar（标题、页面操作、文件页的前进后退与搜索）、
-//! 左侧边栏（位置 / 文件 / 存储 / 管理四组，底部是当前身份）、横条（后台服务已停止、需要重启、正在管理服务器）、
-//! 右侧内容区按页切换。窗口最小 900 × 560，记住大小。
+//! 主窗口（docs/desktop.md §6.1）：只用来「用」存储。GTK 标题栏 HeaderBar（标题、页面操作、文件页的前进后退与搜索）、
+//! 左侧边栏（位置：全部文件、每个存储与远程服务器、「添加存储…」；文件：传输、回收站、定时任务；
+//! 底部是当前身份与齿轮按钮），横条（后台服务已停止、需要重启、正在管理服务器），右侧内容区按页切换。
+//! 存储、挂载、远程服务器、账号、令牌、审计、设置、关于都在设置窗口（settings_window.rs）。窗口最小 900 × 560，记住大小。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,11 +28,12 @@ pub fn main_window() -> Option<gtk::Window> {
     main().map(|m| m.window.clone().upcast())
 }
 
-/// 侧栏的一行：页面 id（文件页另带统一路径）。
+/// 侧栏的一行：页面 id（文件页另带统一路径；storage 记下存储名供右键菜单用）。
 #[derive(Clone)]
 struct SideEntry {
     id: String,
     path: Option<String>,
+    storage: Option<String>,
 }
 
 pub struct MainWindow {
@@ -170,9 +172,38 @@ impl MainWindow {
             }
             let e = w.side_entries.borrow().get(row.index() as usize).cloned().flatten();
             if let Some(e) = e {
+                if e.id == "add-storage" {
+                    // 不是页面：打开添加对话框，选中项回到当前页
+                    let cur = w.current.borrow().clone();
+                    w.select_sidebar(&cur, &w.files_path());
+                    crate::pages::storages::add_storage_dialog();
+                    return;
+                }
                 w.show(&e.id, e.path.clone());
             }
         });
+        // 侧栏右键：存储的重新登录 / 编辑 / 在设置中管理
+        let gesture = gtk::GestureClick::new();
+        gesture.set_button(3);
+        let weak = Rc::downgrade(self);
+        gesture.connect_pressed(move |g, _, x, y| {
+            let Some(w) = weak.upgrade() else { return };
+            let Some(row) = w.sidebar.row_at_y(y as i32) else { return };
+            let e = w.side_entries.borrow().get(row.index() as usize).cloned().flatten();
+            let Some(name) = e.and_then(|e| e.storage) else { return };
+            g.set_state(gtk::EventSequenceState::Claimed);
+            let (n1, n2) = (name.clone(), name);
+            let items = vec![
+                ui::mi(&tr("storages.relogin"), "dialog-password-symbolic", move || crate::pages::storages::relogin_by_name(n1.clone())),
+                ui::mi(&tr("common.edit"), "document-edit-symbolic", move || crate::pages::storages::edit_by_name(n2.clone())),
+                ui::sep(),
+                ui::mi(&tr("side.manage_in_settings"), "emblem-system-symbolic", || {
+                    crate::settings_window::open(Some("storages"));
+                }),
+            ];
+            ui::popup_menu(&w.sidebar, x, y, items);
+        });
+        self.sidebar.add_controller(gesture);
         let weak = Rc::downgrade(self);
         self.search.connect_search_changed(move |s| {
             let Some(w) = weak.upgrade() else { return };
@@ -225,7 +256,9 @@ impl MainWindow {
                 w.search.grab_focus();
             }
         }));
-        add("settings", Rc::new(|w| w.show("settings", None)));
+        add("settings", Rc::new(|_| {
+            crate::settings_window::open(None);
+        }));
         let files = |f: fn(&Rc<pages::files::FilesPage>)| -> Rc<dyn Fn(&Rc<MainWindow>)> {
             Rc::new(move |w: &Rc<MainWindow>| {
                 if w.current.borrow().as_str() == "files" {
@@ -315,14 +348,7 @@ impl MainWindow {
             "transfers" => pages::transfers::TransfersPage::new(),
             "trash" => pages::trash::TrashPage::new(),
             "jobs" => pages::jobs::JobsPage::new(),
-            "storages" => pages::storages::StoragesPage::new(),
-            "mounts" => pages::mounts::MountsPage::new(),
-            "remotes" => pages::remotes::RemotesPage::new(),
-            "users" => pages::users::UsersPage::new(),
-            "tokens" => pages::tokens::TokensPage::new(),
-            "audit" => pages::audit::AuditPage::new(),
-            "settings" => pages::settings::SettingsPage::new(),
-            _ => pages::about::AboutPage::new(),
+            _ => pages::files::FilesPage::new(),
         };
         let key: &'static str = p.id();
         self.stack.add_named(&p.root(), Some(key));
@@ -335,12 +361,13 @@ impl MainWindow {
         self.pages.borrow().get(cur.as_str()).cloned()
     }
 
-    pub fn current_id(&self) -> String {
-        self.current.borrow().clone()
-    }
-
     /// 切到某一页（文件页可带路径）。
     pub fn show(self: &Rc<Self>, id: &str, path: Option<String>) {
+        // 管理类页面在设置窗口里
+        if crate::settings_window::is_settings_id(id) {
+            crate::settings_window::open(Some(id));
+            return;
+        }
         let p = self.page(id);
         let changed = self.current.borrow().as_str() != p.id();
         *self.current.borrow_mut() = p.id().to_string();
@@ -393,8 +420,6 @@ impl MainWindow {
             self.sidebar.remove(&c);
         }
         let mut entries: Vec<Option<SideEntry>> = Vec::new();
-        let admin = state::is_admin();
-        let managing = state::is_managing();
         let add_group = |entries: &mut Vec<Option<SideEntry>>, title: &str| {
             let row = gtk::ListBoxRow::new();
             row.set_selectable(false);
@@ -405,7 +430,7 @@ impl MainWindow {
             self.sidebar.append(&row);
             entries.push(None);
         };
-        let add_item = |entries: &mut Vec<Option<SideEntry>>, id: &str, path: Option<String>, title: &str, icon: &str, tint: Option<&str>, attention: bool, badge: String| {
+        let add_item = |entries: &mut Vec<Option<SideEntry>>, e: SideEntry, title: &str, icon: &str, tint: Option<&str>, attention: bool, badge: String| {
             let row = gtk::ListBoxRow::new();
             let h = ui::hbox(8);
             let i = ui::icon(icon, 16);
@@ -416,6 +441,9 @@ impl MainWindow {
             let l = ui::label(title);
             ui::ellipsize(&l);
             l.set_hexpand(true);
+            if let Some(t) = tint {
+                l.add_css_class(t);
+            }
             h.append(&l);
             if attention {
                 let w = ui::icon("dialog-warning-symbolic", 14);
@@ -433,10 +461,11 @@ impl MainWindow {
             row.set_child(Some(&h));
             row.set_tooltip_text(Some(title));
             self.sidebar.append(&row);
-            entries.push(Some(SideEntry { id: id.into(), path }));
+            entries.push(Some(e));
         };
+        let page = |id: &str| SideEntry { id: id.into(), path: None, storage: None };
         add_group(&mut entries, &tr("side.locations"));
-        add_item(&mut entries, "files", Some("/".into()), &tr("side.all_files"), "view-grid-symbolic", None, false, String::new());
+        add_item(&mut entries, SideEntry { id: "files".into(), path: Some("/".into()), storage: None }, &tr("side.all_files"), "view-grid-symbolic", None, false, String::new());
         let roots = state::with(|s| s.root_entries.clone());
         for e in roots {
             let remote = e.s("kind") == "remote";
@@ -447,33 +476,31 @@ impl MainWindow {
                 "disabled" => (Some("dim-label"), false),
                 _ => (None, false),
             };
-            add_item(&mut entries, "files", Some(e.s("path")), &e.s("name"), if remote { "network-workgroup-symbolic" } else { pages::icons::driver(&e.s("driver")) }, tint, attention, String::new());
+            let storage = if remote { None } else { Some(e.s("name")) };
+            add_item(&mut entries, SideEntry { id: "files".into(), path: Some(e.s("path")), storage }, &e.s("name"), if remote { "network-workgroup-symbolic" } else { pages::icons::driver(&e.s("driver")) }, tint, attention, String::new());
+        }
+        // 末尾「添加存储…」：直接打开添加对话框
+        {
+            let row = gtk::ListBoxRow::new();
+            let h = ui::hbox(8);
+            let i = ui::icon("list-add-symbolic", 16);
+            i.add_css_class("dim-label");
+            h.append(&i);
+            let l = ui::label(&tr("side.add_storage"));
+            l.add_css_class("dim-label");
+            ui::ellipsize(&l);
+            h.append(&l);
+            row.set_child(Some(&h));
+            self.sidebar.append(&row);
+            entries.push(Some(page("add-storage")));
         }
         add_group(&mut entries, &tr("side.files"));
         let n = state::with(|s| s.running.len()) + crate::transfers::active_count();
-        add_item(&mut entries, "transfers", None, &tr("nav.transfers"), "network-transmit-receive-symbolic", None, false, if n > 0 { n.to_string() } else { String::new() });
-        add_item(&mut entries, "trash", None, &tr("nav.trash"), "user-trash-symbolic", None, false, String::new());
+        add_item(&mut entries, page("transfers"), &tr("nav.transfers"), "network-transmit-receive-symbolic", None, false, if n > 0 { n.to_string() } else { String::new() });
+        add_item(&mut entries, page("trash"), &tr("nav.trash"), "user-trash-symbolic", None, false, String::new());
         if state::has("jobs") {
-            add_item(&mut entries, "jobs", None, &tr("nav.jobs"), "alarm-symbolic", None, false, String::new());
+            add_item(&mut entries, page("jobs"), &tr("nav.jobs"), "alarm-symbolic", None, false, String::new());
         }
-        add_group(&mut entries, &tr("side.storage"));
-        add_item(&mut entries, "storages", None, &tr("nav.storages"), "drive-harddisk-symbolic", None, false, String::new());
-        if admin && state::has("mounts") {
-            add_item(&mut entries, "mounts", None, &tr("nav.mounts"), "media-removable-symbolic", None, false, String::new());
-        }
-        if state::is_local_owner() || (!managing && admin) {
-            add_item(&mut entries, "remotes", None, &tr("nav.remotes"), "network-workgroup-symbolic", None, false, String::new());
-        }
-        add_group(&mut entries, &tr("side.admin"));
-        if admin {
-            add_item(&mut entries, "users", None, &tr("nav.users"), "system-users-symbolic", None, false, String::new());
-        }
-        add_item(&mut entries, "tokens", None, &tr("nav.tokens"), "dialog-password-symbolic", None, false, String::new());
-        if admin {
-            add_item(&mut entries, "audit", None, &tr("nav.audit"), "view-list-symbolic", None, false, String::new());
-            add_item(&mut entries, "settings", None, &tr("nav.settings"), "emblem-system-symbolic", None, false, String::new());
-        }
-        add_item(&mut entries, "about", None, &tr("nav.about"), "help-about-symbolic", None, false, String::new());
         *self.side_entries.borrow_mut() = entries;
         self.suppress_side.set(false);
         let cur = self.current.borrow().clone();
@@ -530,8 +557,14 @@ impl MainWindow {
             let who = state::with(|s| if s.info.b("local_owner") { tr("side.local_owner") } else { s.info.at("user").s("username") });
             let l = ui::secondary(&who);
             ui::ellipsize(&l);
+            l.set_hexpand(true);
             self.side_footer.append(&l);
         }
+        let gear = ui::icon_button("emblem-system-symbolic", &tr("nav.settings"), || {
+            crate::settings_window::open(None);
+        });
+        gear.set_valign(gtk::Align::Center);
+        self.side_footer.append(&gear);
     }
 
     // ---------- 横条 ----------

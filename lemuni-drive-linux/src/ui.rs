@@ -145,19 +145,42 @@ pub fn info(text: &str) -> gtk::MenuButton {
     mb.set_valign(gtk::Align::Center);
     let pop = gtk::Popover::new();
     let l = wrap(text);
+    // 换行标签在弹出框里要给最小宽度，否则可能被压成一条窄缝
+    l.set_width_chars(28);
     l.set_max_width_chars(48);
-    margin(&l, 6);
+    l.set_xalign(0.0);
+    l.set_selectable(true);
+    margin(&l, 8);
     pop.set_child(Some(&l));
     mb.set_popover(Some(&pop));
     mb
 }
 
-/// 控件后面跟一个「i」气泡。
+/// 控件后面跟一个「i」气泡；没有说明文字时不显示「i」（docs/desktop.md §6.1.1）。
 pub fn with_info(w: &impl IsA<gtk::Widget>, text: &str) -> gtk::Box {
     let h = hbox(4);
     h.append(w);
-    h.append(&info(text));
+    if !text.trim().is_empty() {
+        h.append(&info(text));
+    }
     h
+}
+
+/// 对话框的父窗口：当前在前台的窗口（设置窗口、另一个对话框），没有时设置窗口（打开着的话），再没有用主窗口。
+pub fn parent_window() -> Option<gtk::Window> {
+    for o in gtk::Window::list_toplevels() {
+        if let Ok(w) = o.downcast::<gtk::Window>() {
+            if w.is_visible() && w.is_active() {
+                return Some(w);
+            }
+        }
+    }
+    if let Some(s) = crate::settings_window::get() {
+        if s.window.is_visible() {
+            return Some(s.window.clone());
+        }
+    }
+    crate::window::main_window()
 }
 
 /// 状态标记：彩色圆点 + 文字。kind：ok / warn / error / muted。
@@ -957,7 +980,7 @@ pub struct Sheet {
 impl Sheet {
     pub fn new(title: &str, ok_label: &str, width: i32) -> Rc<Sheet> {
         let win = gtk::Window::builder().title(title).modal(true).resizable(true).default_width(width).build();
-        if let Some(p) = crate::window::main_window() {
+        if let Some(p) = parent_window() {
             win.set_transient_for(Some(&p));
         }
         win.set_destroy_with_parent(true);

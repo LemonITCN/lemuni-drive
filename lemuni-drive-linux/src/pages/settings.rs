@@ -17,13 +17,11 @@ use crate::ui::{self, Choice, Form, Sheet, TextArea};
 pub struct SettingsPage {
     base: PageBase,
     host: gtk::Box,
-    tabs: Vec<gtk::ToggleButton>,
-    current: RefCell<String>,
+    /// 设置窗口里的哪一类：general（通用）、core（高级：内核设置）、server（对外服务）
+    tab: &'static str,
     settings: RefCell<Value>,
     server: RefCell<Value>,
 }
-
-const TABS: [&str; 3] = ["general", "core", "server"];
 
 thread_local! {
     static GUARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -38,61 +36,25 @@ fn section(title: &str, f: &Form) -> gtk::Box {
 }
 
 impl SettingsPage {
-    pub fn new() -> Rc<SettingsPage> {
-        let seg = ui::hbox(0);
-        seg.add_css_class("linked");
-        seg.set_halign(gtk::Align::Center);
-        ui::margins(&seg, 12, 0, 6, 0);
-        let mut tabs: Vec<gtk::ToggleButton> = Vec::new();
-        for (i, k) in TABS.iter().enumerate() {
-            let b = gtk::ToggleButton::with_label(&tr(&format!("settings.tab.{k}")));
-            if i > 0 {
-                b.set_group(tabs.first());
-            }
-            seg.append(&b);
-            tabs.push(b);
-        }
-        tabs[0].set_active(true);
+    /// 设置窗口（docs/desktop.md §6.1）的一个分类页：tab 为 general / core / server。
+    pub fn new(tab: &'static str) -> Rc<SettingsPage> {
         let host = ui::vbox(0);
         host.set_vexpand(true);
-        let v = ui::vbox(0);
-        v.append(&seg);
-        v.append(&host);
-        let page = Rc::new(SettingsPage { base: PageBase::new(&v), host, tabs, current: RefCell::new("general".into()), settings: RefCell::new(Value::Null), server: RefCell::new(Value::Null) });
-        for (i, b) in page.tabs.iter().enumerate() {
-            let w = Rc::downgrade(&page);
-            b.connect_toggled(move |b| {
-                if b.is_active() {
-                    if let Some(p) = w.upgrade() {
-                        *p.current.borrow_mut() = TABS[i].into();
-                        p.render();
-                    }
-                }
-            });
-        }
-        page
-    }
-
-    pub fn select_tab(self: &Rc<Self>, tab: &str) {
-        if let Some(i) = TABS.iter().position(|t| *t == tab) {
-            self.tabs[i].set_active(true);
-        }
-        *self.current.borrow_mut() = tab.into();
-        self.render();
+        Rc::new(SettingsPage { base: PageBase::new(&host), host, tab, settings: RefCell::new(Value::Null), server: RefCell::new(Value::Null) })
     }
 
     fn render(self: &Rc<Self>) {
         while let Some(c) = self.host.first_child() {
             self.host.remove(&c);
         }
-        let content = match self.current.borrow().as_str() {
+        let content = match self.tab {
             "core" => self.core_tab(),
             "server" => self.server_tab(),
             _ => self.general_tab(),
         };
         content.set_halign(gtk::Align::Center);
-        content.set_size_request(640, -1);
-        ui::margins(&content, 16, 28, 28, 28);
+        content.set_size_request(600, -1);
+        ui::margins(&content, 20, 28, 28, 28);
         let sw = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&content).vexpand(true).build();
         self.host.append(&sw);
     }
@@ -458,27 +420,36 @@ impl SettingsPage {
 
 impl Page for SettingsPage {
     fn id(&self) -> &'static str {
-        "settings"
+        match self.tab {
+            "core" => "advanced",
+            "server" => "server",
+            _ => "general",
+        }
+    }
+    fn title(&self) -> String {
+        tr(&format!("settings.tab.{}", self.id()))
     }
     fn base(&self) -> &PageBase {
         &self.base
     }
     fn reload(self: Rc<Self>) {
         let me = self.clone();
+        let tab = self.tab;
         self.base.load(super::retry(&self), async move {
-            let s = api::get("/settings", vec![]).await?;
-            let v = api::get("/server", vec![]).await?;
-            *me.settings.borrow_mut() = s;
-            if !state::is_managing() {
-                state::with_mut(|st| st.server = v.clone());
+            // 通用只有本机客户端自己的选项，不需要请求；高级与对外服务各取各的
+            if tab == "core" {
+                *me.settings.borrow_mut() = api::get("/settings", vec![]).await?;
             }
-            *me.server.borrow_mut() = v;
+            if tab == "server" {
+                let v = api::get("/server", vec![]).await?;
+                if !state::is_managing() {
+                    state::with_mut(|st| st.server = v.clone());
+                }
+                *me.server.borrow_mut() = v;
+            }
             me.render();
             Ok(())
         });
-    }
-    fn as_settings(self: Rc<Self>) -> Option<Rc<SettingsPage>> {
-        Some(self)
     }
 }
 

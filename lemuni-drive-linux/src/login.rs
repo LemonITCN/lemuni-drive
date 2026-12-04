@@ -104,13 +104,14 @@ pub struct LoginDialog {
     content: gtk::Box,
     countdown: gtk::Label,
     input_form: RefCell<Option<Rc<DriverForm>>>,
-    on_done: Rc<dyn Fn(String)>,
+    /// 登录完成：（会话 ID，账号显示名 AuthStep.account，可能为空）
+    on_done: Rc<dyn Fn(String, String)>,
     fixed: Cell<bool>,
     helper_pid: std::sync::Arc<std::sync::atomic::AtomicI32>,
 }
 
 impl LoginDialog {
-    pub fn open(storage_id: Option<i64>, driver: Option<String>, config: Option<Value>, on_done: impl Fn(String) + 'static) -> Rc<LoginDialog> {
+    pub fn open(storage_id: Option<i64>, driver: Option<String>, config: Option<Value>, on_done: impl Fn(String, String) + 'static) -> Rc<LoginDialog> {
         let d = Self::build(storage_id, driver, config, Rc::new(on_done));
         d.start();
         d.sheet.present();
@@ -119,14 +120,14 @@ impl LoginDialog {
 
     /// 自测：直接给定步骤，不调用接口。
     pub fn fixed(step: Value) -> Rc<LoginDialog> {
-        let d = Self::build(None, Some("baidu".into()), None, Rc::new(|_| {}));
+        let d = Self::build(None, Some("baidu".into()), None, Rc::new(|_, _| {}));
         d.fixed.set(true);
         d.apply(step);
         d.sheet.present();
         d
     }
 
-    fn build(storage_id: Option<i64>, driver: Option<String>, config: Option<Value>, on_done: Rc<dyn Fn(String)>) -> Rc<LoginDialog> {
+    fn build(storage_id: Option<i64>, driver: Option<String>, config: Option<Value>, on_done: Rc<dyn Fn(String, String)>) -> Rc<LoginDialog> {
         let sheet = Sheet::new(&tr("storages.login_title"), &tr("storages.refresh_qr"), 440);
         sheet.cancel.set_label(&tr("common.close"));
         let content = ui::vbox(10);
@@ -226,9 +227,11 @@ impl LoginDialog {
         let kind = step.s("kind");
         if kind == "done" {
             self.stop();
-            (self.on_done)(self.session.borrow().clone());
-            let s = self.sheet.clone();
-            glib::timeout_add_local_once(Duration::from_millis(800), move || s.close());
+            (self.on_done)(self.session.borrow().clone(), step.s("account"));
+            if !self.fixed.get() {
+                let s = self.sheet.clone();
+                glib::timeout_add_local_once(Duration::from_millis(1200), move || s.close());
+            }
             return;
         }
         if self.fixed.get() {
@@ -442,7 +445,14 @@ impl LoginDialog {
                 if !message.is_empty() {
                     self.content.append(&Self::msg(&message));
                 }
-                let f = DriverForm::new(step.arr("fields"), &Value::Null, false, false);
+                // 需要先去某个页面拿 Cookie / 令牌时，步骤带 url：给一个「打开授权页」按钮
+                let url = step.s("url");
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let b = ui::button_icon("web-browser-symbolic", &tr("login.open_auth_page"), move || ui::open_uri(&url));
+                    b.set_halign(gtk::Align::Center);
+                    self.content.append(&b);
+                }
+                let f = DriverForm::new(step.arr("fields"), &Value::Null);
                 self.content.set_halign(gtk::Align::Fill);
                 self.content.append(&f.widget);
                 *self.input_form.borrow_mut() = Some(f);
@@ -476,6 +486,10 @@ impl LoginDialog {
                 l.set_xalign(0.5);
                 l.add_css_class("heading");
                 self.content.append(&l);
+                let account = step.s("account");
+                if !account.is_empty() {
+                    self.content.append(&Self::msg(&tr_args("storages.state_in_as", &[("account", account)])));
+                }
                 self.sheet.ok.set_visible(false);
             }
             k => {

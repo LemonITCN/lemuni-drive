@@ -21,6 +21,7 @@ mod login;
 mod pages;
 mod preview;
 mod selftest;
+mod settings_window;
 mod state;
 mod theme;
 mod transfers;

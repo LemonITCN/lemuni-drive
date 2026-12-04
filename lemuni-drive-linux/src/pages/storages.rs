@@ -120,7 +120,7 @@ impl StoragesPage {
 
     fn login(self: &Rc<Self>, s: &Value) {
         let w = Rc::downgrade(self);
-        crate::login::LoginDialog::open(Some(s.i("id")), None, None, move |_| {
+        crate::login::LoginDialog::open(Some(s.i("id")), None, None, move |_, _| {
             if let Some(p) = w.upgrade() {
                 p.reload();
             }
@@ -162,36 +162,17 @@ impl Page for StoragesPage {
         add.add_css_class("flat");
         add.set_tooltip_text(Some(&tr("storages.add")));
         let pop = gtk::Popover::new();
-        let v = ui::vbox(0);
+        let w = Rc::downgrade(&self);
+        let p2 = pop.clone();
+        let v = driver_picker(
+            Rc::new(move |d: Value| {
+                if let Some(p) = w.upgrade() {
+                    p.edit(None, Some(d));
+                }
+            }),
+            Rc::new(move || p2.popdown()),
+        );
         ui::margin(&v, 4);
-        let drivers: Vec<Value> = state::drivers().into_iter().filter(|d| !d.b("hidden") && d.s("group") != "lemuni").collect();
-        let mut first = true;
-        for g in ["netdisk", "object", "protocol", "local"] {
-            let ds: Vec<&Value> = drivers.iter().filter(|d| d.s("group") == g).collect();
-            if ds.is_empty() {
-                continue;
-            }
-            if !first {
-                v.append(&ui::separator());
-            }
-            first = false;
-            let h = ui::small(&tr(&format!("drivers.group.{g}")));
-            ui::margins(&h, 6, 8, 2, 8);
-            v.append(&h);
-            let items: Vec<ui::MenuItem> = ds
-                .into_iter()
-                .map(|d| {
-                    let (w, d2) = (Rc::downgrade(&self), d.clone());
-                    ui::mi(&bi(d, "name", "name_en"), icons::driver(&d.s("id")), move || {
-                        if let Some(p) = w.upgrade() {
-                            p.edit(None, Some(d2.clone()));
-                        }
-                    })
-                })
-                .collect();
-            let p2 = pop.clone();
-            v.append(&ui::menu_box(&items, Rc::new(move || p2.popdown())));
-        }
         pop.set_child(Some(&v));
         add.set_popover(Some(&pop));
         vec![super::refresh_button(&self), add.upcast()]
@@ -205,11 +186,7 @@ impl Page for StoragesPage {
             let r = api::get("/storages", vec![]).await?;
             let rows = r.items();
             me.table.set_rows(rows.clone());
-            if let Some(w) = crate::window::main() {
-                if w.current_id() == "storages" {
-                    w.refresh_header();
-                }
-            }
+            crate::settings_window::refresh_header_of("storages");
             me.base.show_empty(&rows, "drive-harddisk-symbolic", &tr("files.no_storages"), &tr("files.no_storages_detail"), None);
             Ok(())
         });
@@ -219,30 +196,33 @@ impl Page for StoragesPage {
 // ---------- 驱动表单 ----------
 
 /// 按 DriverInfo.Fields 通用渲染的表单（text / password / number / bool / select / textarea / path），show_if 联动，
-/// 高级字段折叠，帮助文字进「i」气泡。存储编辑与登录的 input 步骤共用。
+/// 高级字段折叠，帮助文字进「i」气泡（没有说明的字段不显示「i」）。存储编辑与登录的 input 步骤共用。
+/// 存储编辑时 from_auth 字段已由 form::editor_fields 去掉（docs/drivers.md §3.3）。
 pub struct DriverForm {
     pub widget: gtk::Box,
     fields: Vec<Value>,
     pub values: Rc<RefCell<Values>>,
     rows: RefCell<BTreeMap<String, (gtk::Label, gtk::Widget)>>,
+    main: ui::Form,
     on_change: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 impl DriverForm {
-    pub fn new(fields: Vec<Value>, config: &Value, editing: bool, hide_from_auth: bool) -> Rc<DriverForm> {
+    pub fn new(fields: Vec<Value>, config: &Value) -> Rc<DriverForm> {
+        Self::with_trailing(fields, config, None)
+    }
+
+    /// trailing：放在某个字段控件右边（同一行）的控件，例如登录方式下拉右边的登录按钮与状态（docs/desktop.md §6.1.1）。
+    pub fn with_trailing(fields: Vec<Value>, config: &Value, trailing: Option<(String, gtk::Widget)>) -> Rc<DriverForm> {
         let values = Rc::new(RefCell::new(form::initial_values(&fields, config)));
-        let main = ui::Form::new();
         let advf = ui::Form::new();
         let adv = gtk::Expander::new(Some(&tr("storages.advanced")));
         adv.set_child(Some(&advf.grid));
         let widget = ui::vbox(10);
-        widget.append(&main.grid);
-        let f = Rc::new(DriverForm { widget, fields: fields.clone(), values: values.clone(), rows: RefCell::new(BTreeMap::new()), on_change: RefCell::new(None) });
+        let f = Rc::new(DriverForm { widget, fields: fields.clone(), values: values.clone(), rows: RefCell::new(BTreeMap::new()), main: ui::Form::new(), on_change: RefCell::new(None) });
+        f.widget.append(&f.main.grid);
         let mut has_adv = false;
         for fd in &fields {
-            if hide_from_auth && fd.b("from_auth") && !fd.b("secret") && fd.b("advanced") && !editing {
-                continue;
-            }
             let key = fd.s("key");
             let req = if fd.b("required") { " *" } else { "" };
             let help = if !lemuni_kit::strings::is_zh() && !fd.s("help_en").is_empty() { fd.s("help_en") } else { fd.s("help") };
@@ -301,12 +281,22 @@ impl DriverForm {
                     }
                 }
             };
-            let shown: gtk::Widget = if help.is_empty() { control.clone() } else { ui::with_info(&control, &help).upcast() };
+            let extra = trailing.as_ref().filter(|(k, _)| *k == key).map(|(_, w)| w.clone());
+            let shown: gtk::Widget = if help.trim().is_empty() && extra.is_none() {
+                control.clone()
+            } else {
+                let h = ui::with_info(&control, &help);
+                if let Some(w) = extra {
+                    h.set_spacing(8);
+                    h.append(&w);
+                }
+                h.upcast()
+            };
             let target = if fd.b("advanced") {
                 has_adv = true;
                 &advf
             } else {
-                &main
+                &f.main
             };
             let label = target.add(&format!("{}{req}", bi(fd, "label", "label_en")), &shown);
             f.rows.borrow_mut().insert(key, (label, shown));
@@ -316,6 +306,11 @@ impl DriverForm {
         }
         f.refresh();
         f
+    }
+
+    /// 在主表单末尾加一行（不属于驱动字段，例如只有一种登录方式时的登录行）。
+    pub fn add_row(&self, label: &str, w: &impl IsA<gtk::Widget>) -> gtk::Label {
+        self.main.add(label, w)
     }
 
     pub fn set_on_change(&self, cb: impl Fn() + 'static) {
@@ -345,7 +340,55 @@ fn field_error_text(fields: &[Value], errors: &BTreeMap<String, FieldError>) -> 
     tr_args(&format!("storages.field_error.{}", e.key()), &[("field", label)])
 }
 
-/// 新建 / 编辑存储。
+fn login_icon(kind: &str) -> &'static str {
+    match kind {
+        "webview" => "web-browser-symbolic",
+        "cookie" | "token" => "edit-paste-symbolic",
+        _ => "dialog-password-symbolic",
+    }
+}
+
+/// 存储表单里的登录按钮与状态（docs/desktop.md §6.1.1）。
+struct LoginRow {
+    widget: gtk::Box,
+    button: gtk::Button,
+    icon: gtk::Image,
+    text: gtk::Label,
+    state: gtk::Label,
+}
+
+impl LoginRow {
+    fn new() -> LoginRow {
+        let button = gtk::Button::new();
+        let h = ui::hbox(6);
+        let icon = ui::icon("dialog-password-symbolic", 16);
+        let text = gtk::Label::new(None);
+        h.append(&icon);
+        h.append(&text);
+        button.set_child(Some(&h));
+        button.set_valign(gtk::Align::Center);
+        let state = ui::label("");
+        ui::ellipsize(&state);
+        state.set_max_width_chars(28);
+        state.set_valign(gtk::Align::Center);
+        let widget = ui::hbox(8);
+        widget.append(&button);
+        widget.append(&state);
+        LoginRow { widget, button, icon, text, state }
+    }
+
+    fn set_state(&self, text: &str, class: &str) {
+        for c in ["success", "warning", "dim-label"] {
+            self.state.remove_css_class(c);
+        }
+        self.state.add_css_class(class);
+        self.state.set_text(text);
+        self.state.set_tooltip_text(Some(text));
+    }
+}
+
+/// 新建 / 编辑存储。登录方式下拉右边是登录按钮（文字随方式变化）与状态；from_auth 字段不画输入框；
+/// 粘贴 Cookie / 令牌在点按钮后的登录步骤里粘贴；没有内嵌浏览器时不列出官方登录页方式。
 pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn() + 'static) -> Rc<Sheet> {
     let title = match &storage {
         None => tr_args("storages.add_title", &[("driver", bi(&driver, "name", "name_en"))]),
@@ -362,18 +405,18 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
     nf.add(&tr("storages.col_name"), &ui::with_info(&name, &tr("storages.name_info")));
     s.body.append(&nf.grid);
     let config = storage.as_ref().map(|x| x.at("config").clone()).unwrap_or(Value::Null);
-    let fields = driver.arr("fields");
-    let form_ = DriverForm::new(fields.clone(), &config, storage.is_some(), true);
+    let editing = storage.is_some();
+    let saved_mode = if editing { form::current_mode(&driver, &form::initial_values(&driver.arr("fields"), &config)) } else { String::new() };
+    let fields = form::editor_fields(&driver, crate::login::helper().is_some(), &saved_mode);
+    let interactive = !driver.at("auth").arr("modes").is_empty();
+    let mode_field = driver.at("auth").s("mode_field");
+    let row = Rc::new(LoginRow::new());
+    let inline = interactive && !mode_field.is_empty() && fields.iter().any(|f| f.s("key") == mode_field);
+    let form_ = DriverForm::with_trailing(fields.clone(), &config, if inline { Some((mode_field.clone(), row.widget.clone().upcast())) } else { None });
+    if interactive && !inline {
+        form_.add_row(&tr("storages.login_row"), &row.widget);
+    }
     s.body.append(&form_.widget);
-    let auth_session = Rc::new(RefCell::new(String::new()));
-    let login_btn = ui::button_icon("dialog-password-symbolic", &tr("storages.scan_login"), || {});
-    let auth_state = ui::label("");
-    auth_state.add_css_class("success");
-    let lrow = ui::hbox(8);
-    lrow.append(&ui::spacer());
-    lrow.append(&auth_state);
-    lrow.append(&login_btn);
-    s.body.append(&lrow);
     s.body.append(&ui::separator());
     let read_only = ui::check(&tr("storages.read_only"), storage.as_ref().is_some_and(|x| x.b("read_only")));
     let hidden_ai = ui::check(&tr("storages.hidden_ai"), storage.as_ref().is_some_and(|x| x.b("hidden_from_ai")));
@@ -382,45 +425,68 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
     s.body.append(&ui::with_info(&hidden_ai, &tr("storages.hidden_ai_info")));
     s.body.append(&disabled);
 
-    let update_auth = {
-        let (driver, f, login_btn, auth_state, auth_session, editing) = (driver.clone(), form_.clone(), login_btn.clone(), auth_state.clone(), auth_session.clone(), storage.is_some());
+    // 新建时登录完成拿到的会话 ID；本对话框里登录完成后的账号显示名（None 表示还没在这里登录过）
+    let auth_session = Rc::new(RefCell::new(String::new()));
+    let done_account: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let saved_account = form::saved_account(&driver, &config);
+    let saved_status = storage.as_ref().map(|x| x.s("status")).unwrap_or_default();
+    let update_auth: Rc<dyn Fn()> = {
+        let (driver, f, row, done_account, saved_mode) = (driver.clone(), form_.clone(), row.clone(), done_account.clone(), saved_mode.clone());
         Rc::new(move || {
             let vals = f.values();
             let needs = form::needs_interactive_auth(&driver, &vals);
-            let webview = form::is_webview_mode(&driver, &vals);
-            login_btn.set_visible(needs);
-            let label = if webview {
-                tr("storages.web_login")
-            } else if editing {
-                tr("storages.relogin")
-            } else {
-                tr("storages.scan_login")
-            };
-            if let Some(l) = login_btn.child().and_then(|c| c.last_child()).and_downcast::<gtk::Label>() {
-                l.set_text(&label);
+            row.widget.set_visible(needs);
+            if !needs {
+                return;
             }
-            // 内嵌登录页需要辅助程序；没有时说明原因（docs/drivers.md §3.1）
-            let has_helper = crate::login::helper().is_some();
-            login_btn.set_sensitive(!webview || has_helper);
-            let tip = tr("login.webview_missing");
-            login_btn.set_tooltip_text(if webview && !has_helper { Some(tip.as_str()) } else { None });
-            let done = if auth_session.borrow().is_empty() { String::new() } else { tr("storages.authorized") };
-            auth_state.set_text(&done);
+            let mode = form::current_mode(&driver, &vals);
+            let kind = form::login_kind(&driver, &mode);
+            row.text.set_text(&tr(&format!("storages.btn.{kind}")));
+            row.icon.set_icon_name(Some(login_icon(kind)));
+            let mode_changed = editing && mode != saved_mode;
+            let has_helper = kind != "webview" || crate::login::helper().is_some();
+            row.button.set_sensitive(has_helper && !mode_changed);
+            let tip = if !has_helper {
+                tr("login.webview_missing")
+            } else if mode_changed {
+                tr("storages.login_after_save_info")
+            } else {
+                String::new()
+            };
+            row.button.set_tooltip_text(if tip.is_empty() { None } else { Some(tip.as_str()) });
+            let signed_in = |acc: &str| if acc.is_empty() { tr("storages.state_in") } else { tr_args("storages.state_in_as", &[("account", acc.to_string())]) };
+            if let Some(acc) = done_account.borrow().clone() {
+                row.set_state(&signed_in(&acc), "success");
+            } else if mode_changed {
+                row.set_state(&tr("storages.login_after_save"), "dim-label");
+            } else if editing {
+                if matches!(saved_status.as_str(), "auth_expired" | "needs_login") {
+                    row.set_state(&tr("storages.state_expired"), "warning");
+                } else {
+                    row.set_state(&signed_in(&saved_account), "success");
+                }
+            } else {
+                row.set_state(&tr("storages.state_none"), "dim-label");
+            }
         })
     };
     let u = update_auth.clone();
     form_.set_on_change(move || u());
     update_auth();
     {
-        let (driver, f, auth_session, auth_state, storage) = (driver.clone(), form_.clone(), auth_session.clone(), auth_state.clone(), storage.clone());
-        login_btn.connect_clicked(move |_| {
+        let (driver, f, auth_session, done_account, storage, update_auth) = (driver.clone(), form_.clone(), auth_session.clone(), done_account.clone(), storage.clone(), update_auth.clone());
+        row.button.connect_clicked(move |_| {
             let cfg = form::auth_prefill(&driver.arr("fields"), &f.values());
-            let (auth_session, auth_state, is_new) = (auth_session.clone(), auth_state.clone(), storage.is_none());
-            crate::login::LoginDialog::open(storage.as_ref().map(|x| x.i("id")), if is_new { Some(driver.s("id")) } else { None }, if is_new { Some(cfg) } else { None }, move |session| {
+            let (auth_session, done_account, update_auth, is_new) = (auth_session.clone(), done_account.clone(), update_auth.clone(), storage.is_none());
+            crate::login::LoginDialog::open(storage.as_ref().map(|x| x.i("id")), if is_new { Some(driver.s("id")) } else { None }, if is_new { Some(cfg) } else { None }, move |session, account| {
                 if is_new {
                     *auth_session.borrow_mut() = session;
+                } else {
+                    // 已有存储：登录结果已由后台服务保存
+                    ui::spawn(state::refresh_root());
                 }
-                auth_state.set_text(&tr("storages.authorized"));
+                *done_account.borrow_mut() = Some(account);
+                update_auth();
             });
         });
     }
@@ -428,11 +494,12 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
     let on_saved = Rc::new(on_saved);
     s.on_ok(move || {
         let weak = weak.clone();
-        let (driver, storage, fields, on_saved) = (driver.clone(), storage.clone(), fields.clone(), on_saved.clone());
+        let (driver, storage, fields, on_saved, saved_mode) = (driver.clone(), storage.clone(), fields.clone(), on_saved.clone(), saved_mode.clone());
         let n = name.text().trim().to_string();
         let vals = form_.values();
         let session = auth_session.borrow().clone();
         let (ro, hai, dis) = (read_only.is_active(), hidden_ai.is_active(), disabled.is_active());
+        let label_now = row.text.text().to_string();
         async move {
             let Some(s) = weak.upgrade() else { return true };
             if !form::valid_storage_name(&n) {
@@ -445,8 +512,9 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
                 s.show_error(&field_error_text(&fields, &errors));
                 return false;
             }
-            if storage.is_none() && form::needs_interactive_auth(&driver, &vals) && session.is_empty() {
-                s.show_error(&tr("storages.need_scan"));
+            let needs = form::needs_interactive_auth(&driver, &vals);
+            if storage.is_none() && needs && session.is_empty() {
+                s.show_error(&tr_args("storages.need_login", &[("button", label_now)]));
                 return false;
             }
             let mut b = json!({"name": n, "config": config, "read_only": ro, "hidden_from_ai": hai, "disabled": dis});
@@ -463,6 +531,16 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
             match r {
                 Ok(_) => {
                     on_saved();
+                    // 编辑时换了登录方式：保存后接着用新方式登录
+                    if let Some(st) = &storage {
+                        if needs && form::current_mode(&driver, &vals) != saved_mode {
+                            // 等这个表单关掉再开（对话框随父窗口一起销毁）
+                            let id = st.i("id");
+                            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
+                                crate::login::LoginDialog::open(Some(id), None, None, |_, _| ui::spawn(state::refresh_root()));
+                            });
+                        }
+                    }
                     true
                 }
                 Err(e) => {
@@ -474,4 +552,87 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
     });
     s.present();
     s
+}
+
+/// 选驱动再打开「添加存储」（侧栏「添加存储…」与设置窗口共用）。
+pub fn driver_picker(on_pick: Rc<dyn Fn(Value)>, close: Rc<dyn Fn()>) -> gtk::Box {
+    let v = ui::vbox(0);
+    let drivers: Vec<Value> = state::drivers().into_iter().filter(|d| !d.b("hidden") && d.s("group") != "lemuni").collect();
+    let mut first = true;
+    for g in ["netdisk", "object", "protocol", "local"] {
+        let ds: Vec<&Value> = drivers.iter().filter(|d| d.s("group") == g).collect();
+        if ds.is_empty() {
+            continue;
+        }
+        if !first {
+            v.append(&ui::separator());
+        }
+        first = false;
+        let h = ui::small(&tr(&format!("drivers.group.{g}")));
+        ui::margins(&h, 6, 8, 2, 8);
+        v.append(&h);
+        let items: Vec<ui::MenuItem> = ds
+            .into_iter()
+            .map(|d| {
+                let (pick, d2) = (on_pick.clone(), d.clone());
+                ui::mi(&bi(d, "name", "name_en"), icons::driver(&d.s("id")), move || pick(d2.clone()))
+            })
+            .collect();
+        v.append(&ui::menu_box(&items, close.clone()));
+    }
+    v
+}
+
+/// 「添加存储…」：先选类型，再打开存储表单；保存后刷新侧栏与设置窗口的存储页。
+pub fn add_storage_dialog() {
+    ui::spawn(async move {
+        if state::drivers().is_empty() {
+            state::load_drivers().await;
+        }
+        let s = Sheet::new(&tr("storages.add"), "", 380);
+        s.ok.set_visible(false);
+        let win = s.win.clone();
+        let picker = driver_picker(
+            Rc::new(|d: Value| {
+                storage_editor(d, None, || {
+                    ui::spawn(state::refresh_root());
+                    crate::settings_window::reload_page("storages");
+                });
+            }),
+            Rc::new(move || win.close()),
+        );
+        let sw = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(520).child(&picker).build();
+        s.body.append(&sw);
+        s.present();
+    });
+}
+
+/// 按名字找到存储后重新登录 / 编辑（侧栏右键与文件页用）。
+pub fn relogin_by_name(name: String) {
+    ui::spawn(async move {
+        let Ok(r) = api::get("/storages", vec![]).await else { return };
+        if let Some(st) = r.items().into_iter().find(|x| x.s("name") == name) {
+            crate::login::LoginDialog::open(Some(st.i("id")), None, None, |_, _| {
+                ui::spawn(state::refresh_root());
+                crate::settings_window::reload_page("storages");
+            });
+        }
+    });
+}
+
+pub fn edit_by_name(name: String) {
+    ui::spawn(async move {
+        if state::drivers().is_empty() {
+            state::load_drivers().await;
+        }
+        let Ok(r) = api::get("/storages", vec![]).await else { return };
+        if let Some(st) = r.items().into_iter().find(|x| x.s("name") == name) {
+            if let Some(d) = state::driver(&st.s("driver")) {
+                storage_editor(d, Some(st), || {
+                    ui::spawn(state::refresh_root());
+                    crate::settings_window::reload_page("storages");
+                });
+            }
+        }
+    });
 }

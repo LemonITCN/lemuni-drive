@@ -238,6 +238,81 @@ pub fn is_webview_mode(driver: &Value, values: &Values) -> bool {
     auth.strs("webview_modes").contains(&as_text(&v))
 }
 
+/// 当前选中的登录方式（没有 mode_field 时是唯一的那一种，没有登录方式时为空）。
+pub fn current_mode(driver: &Value, values: &Values) -> String {
+    let auth = driver.at("auth");
+    let modes = auth.strs("modes");
+    let mf = auth.s("mode_field");
+    if mf.is_empty() {
+        return modes.first().cloned().unwrap_or_default();
+    }
+    let v = values.get(&mf).cloned().unwrap_or_else(|| driver.arr("fields").iter().find(|f| f.s("key") == mf).map(default_of).unwrap_or(Value::Null));
+    as_text(&v)
+}
+
+/// 登录按钮的种类（决定按钮文字，docs/desktop.md §6.1.1）：按登录方式的取值归类，不为某个驱动写死。
+/// webview（打开官方登录页）/ cookie（粘贴 Cookie）/ token（粘贴令牌）/ device（设备码授权）/ qrcode（扫码登录）/ authorize（授权）。
+pub fn login_kind(driver: &Value, mode: &str) -> &'static str {
+    if driver.at("auth").strs("webview_modes").iter().any(|m| m == mode) {
+        return "webview";
+    }
+    let m = mode.to_ascii_lowercase();
+    if m.contains("cookie") {
+        "cookie"
+    } else if m.contains("token") {
+        "token"
+    } else if m.contains("device") {
+        "device"
+    } else if m.contains("qr") || m.contains("scan") {
+        "qrcode"
+    } else {
+        "authorize"
+    }
+}
+
+/// 已保存配置里的账号显示名（DriverInfo.account_field，docs/drivers.md §3.3）；没有声明或为空时返回空串。
+pub fn saved_account(driver: &Value, config: &Value) -> String {
+    let k = driver.s("account_field");
+    if k.is_empty() {
+        return String::new();
+    }
+    let v = config.at(&k);
+    if v.is_object() || v.is_null() {
+        return String::new();
+    }
+    as_text(v).trim().to_string()
+}
+
+/// 表单里实际给出的字段：去掉 from_auth 字段（由登录流程写入，不画输入框）；没有内嵌浏览器时
+/// 从登录方式下拉里去掉 webview_modes（编辑已有存储且保存的就是这种方式时保留，docs/drivers.md §3.1）。
+pub fn editor_fields(driver: &Value, webview: bool, saved_mode: &str) -> Vec<Value> {
+    let auth = driver.at("auth");
+    let mf = auth.s("mode_field");
+    let hide: Vec<String> = if webview { Vec::new() } else { auth.strs("webview_modes").into_iter().filter(|m| m != saved_mode).collect() };
+    let mut out = Vec::new();
+    for f in driver.arr("fields") {
+        if f.b("from_auth") {
+            continue;
+        }
+        let mut f = f.clone();
+        if !mf.is_empty() && f.s("key") == mf && !hide.is_empty() {
+            let opts: Vec<Value> = f.arr("options").into_iter().filter(|o| !hide.contains(&as_text(o.at("value")))).collect();
+            let first = opts.first().map(|o| o.at("value").clone());
+            let def_hidden = hide.contains(&as_text(f.at("default")));
+            if let Some(m) = f.as_object_mut() {
+                m.insert("options".into(), Value::Array(opts));
+                if def_hidden {
+                    if let Some(v) = first {
+                        m.insert("default".into(), v);
+                    }
+                }
+            }
+        }
+        out.push(f);
+    }
+    out
+}
+
 /// 存储名（spec §7）：字母数字、汉字、_ . -，1～64 个字符。
 pub fn valid_storage_name(name: &str) -> bool {
     let n = name.chars().count();
@@ -357,5 +432,38 @@ mod tests {
         assert_eq!(poll_delay(&json!(1500)), 1.5);
         assert_eq!(poll_delay(&json!(0)), 2.0);
         assert_eq!(poll_delay(&json!(30)), 10.0);
+    }
+
+    #[test]
+    fn login_kinds_and_editor_fields() {
+        let d = json!({"auth": {"modes": ["web_qrcode", "web_login", "paste_cookie", "openapi_device"], "webview_modes": ["web_login"], "mode_field": "login_mode"},
+            "account_field": "username",
+            "fields": [
+                {"key": "login_mode", "type": "select", "default": "web_login", "options": [{"value": "web_qrcode"}, {"value": "web_login"}, {"value": "paste_cookie"}, {"value": "openapi_device"}]},
+                {"key": "cookie", "type": "textarea", "secret": true, "from_auth": true},
+                {"key": "username", "type": "text", "from_auth": true},
+                {"key": "app_key", "type": "text"}
+            ]});
+        assert_eq!(login_kind(&d, "web_qrcode"), "qrcode");
+        assert_eq!(login_kind(&d, "web_login"), "webview");
+        assert_eq!(login_kind(&d, "paste_cookie"), "cookie");
+        assert_eq!(login_kind(&d, "paste_token"), "token");
+        assert_eq!(login_kind(&d, "openapi_device"), "device");
+        assert_eq!(login_kind(&d, "auth_code"), "authorize");
+        // from_auth 字段不进表单；没有内嵌浏览器时去掉 webview 方式，默认值改成第一项
+        let fs = editor_fields(&d, false, "");
+        assert_eq!(fs.iter().map(|f| f.s("key")).collect::<Vec<_>>(), vec!["login_mode", "app_key"]);
+        assert_eq!(fs[0].arr("options").len(), 3);
+        assert_eq!(fs[0].s("default"), "web_qrcode");
+        // 已保存的就是 webview 方式时保留
+        assert_eq!(editor_fields(&d, false, "web_login")[0].arr("options").len(), 4);
+        assert_eq!(editor_fields(&d, true, "")[0].arr("options").len(), 4);
+        let v = initial_values(&fs, &Value::Null);
+        assert_eq!(current_mode(&d, &v), "web_qrcode");
+        assert_eq!(saved_account(&d, &json!({"username": "lemon"})), "lemon");
+        assert_eq!(saved_account(&d, &json!({"username": {"set": true}})), "");
+        assert_eq!(saved_account(&json!({}), &json!({"username": "x"})), "");
+        let single = json!({"auth": {"modes": ["auth_code"]}});
+        assert_eq!(current_mode(&single, &Values::new()), "auth_code");
     }
 }

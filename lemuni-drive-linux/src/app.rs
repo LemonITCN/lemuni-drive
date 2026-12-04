@@ -170,6 +170,7 @@ pub fn start_managing(remote: Value) {
             w.refresh_banners();
             w.show("files", Some("/".into()));
         }
+        crate::settings_window::reset();
     });
 }
 
@@ -186,6 +187,7 @@ pub fn stop_managing() {
             w.refresh_banners();
             w.show("files", Some("/".into()));
         }
+        crate::settings_window::reset();
     });
 }
 
@@ -212,8 +214,12 @@ pub fn restart_daemon_ui() {
     });
 }
 
-/// 打开主窗口并切到某页（托盘菜单用）。
+/// 打开主窗口并切到某页（托盘菜单用）；管理类页面打开设置窗口的对应分类。
 pub fn show_page(id: &str, path: Option<String>) {
+    if crate::settings_window::is_settings_id(id) {
+        crate::settings_window::open(Some(id));
+        return;
+    }
     if let Some(w) = window::main() {
         w.window.set_visible(true);
         w.window.present();

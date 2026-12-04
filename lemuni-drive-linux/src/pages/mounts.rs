@@ -202,7 +202,7 @@ pub fn mount_editor(on_saved: impl Fn() + 'static) -> Rc<Sheet> {
             if state::selftest() {
                 return;
             }
-            let d = gtk::FileChooserNative::new(Some(&tr("mounts.col_mountpoint")), crate::window::main_window().as_ref(), gtk::FileChooserAction::SelectFolder, Some(&tr("common.choose")), Some(&tr("common.cancel")));
+            let d = gtk::FileChooserNative::new(Some(&tr("mounts.col_mountpoint")), crate::ui::parent_window().as_ref(), gtk::FileChooserAction::SelectFolder, Some(&tr("common.choose")), Some(&tr("common.cancel")));
             let mp = mp.clone();
             d.connect_response(move |d, r| {
                 if r == gtk::ResponseType::Accept {

@@ -114,7 +114,7 @@ impl AuditPage {
         if state::selftest() {
             return;
         }
-        let d = gtk::FileChooserNative::new(Some(&tr("audit.export")), crate::window::main_window().as_ref(), gtk::FileChooserAction::Save, Some(&tr("common.save")), Some(&tr("common.cancel")));
+        let d = gtk::FileChooserNative::new(Some(&tr("audit.export")), crate::ui::parent_window().as_ref(), gtk::FileChooserAction::Save, Some(&tr("common.save")), Some(&tr("common.cancel")));
         d.set_current_name("lemuni-drive-audit.csv");
         let target = state::api().target("/admin/audit/export.csv", &self.query(false));
         d.connect_response(move |d, r| {

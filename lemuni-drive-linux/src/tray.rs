@@ -452,10 +452,7 @@ fn handle(cmd: Cmd) {
         Cmd::ToggleServer => {
             let on = state::with(|s| s.server.b("enabled"));
             if !on && state::with(|s| s.server.b("needs_setup")) {
-                crate::app::show_page("settings", None);
-                if let Some(s) = crate::window::main().and_then(|w| w.page("settings").as_settings()) {
-                    s.select_tab("server");
-                }
+                crate::app::show_page("server", None);
                 return;
             }
             ui::spawn(async move {

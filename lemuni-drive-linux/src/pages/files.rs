@@ -392,7 +392,7 @@ impl FilesPage {
             if !q.is_empty() {
                 inner.show_empty(&[], "system-search-symbolic", &tr("files.no_results"), "", None);
             } else if self.path() == "/" {
-                inner.show_empty(&[], "drive-harddisk-symbolic", &tr("files.no_storages"), &tr("files.no_storages_detail"), Some((tr("storages.add"), Rc::new(|| crate::app::show_page("storages", None)))));
+                inner.show_empty(&[], "drive-harddisk-symbolic", &tr("files.no_storages"), &tr("files.no_storages_detail"), Some((tr("storages.add"), Rc::new(crate::pages::storages::add_storage_dialog))));
             } else {
                 inner.show_empty(&[], "folder-symbolic", &tr("files.empty_folder"), &tr("files.drop_hint"), None);
             }
@@ -476,7 +476,12 @@ impl FilesPage {
     pub fn open(self: &Rc<Self>, e: &Value) {
         if e.b("is_dir") {
             if matches!(e.s("status").as_str(), "auth_expired" | "needs_login") {
-                crate::app::show_page("storages", None);
+                // 需要重新登录的存储：直接打开它的登录对话框
+                if e.s("kind") == "storage" {
+                    crate::pages::storages::relogin_by_name(e.s("name"));
+                } else {
+                    crate::app::show_page("remotes", None);
+                }
                 return;
             }
             self.navigate_to(&e.s("path"), true);
@@ -487,7 +492,7 @@ impl FilesPage {
 
     pub fn new_folder(self: &Rc<Self>) {
         if self.is_root() {
-            crate::app::show_page("storages", None);
+            crate::pages::storages::add_storage_dialog();
             return;
         }
         let me = self.clone();

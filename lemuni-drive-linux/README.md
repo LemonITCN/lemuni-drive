@@ -9,7 +9,7 @@ Rust + GTK 4（gtk4-rs，最低 GTK 4.6：Ubuntu 22.04、Debian 12、Fedora 36 �
 | 路径 | 内容 |
 |---|---|
 | `kit/` | 纯逻辑（不依赖 GTK，任何系统上都能 `cargo test`）：通道客户端（流式上传下载、断点续传、取消）、事件流（SSE 解析与 2 秒重连）、数据目录与拉起守护进程、`daemon.lock`、握手、驱动表单规则、MCP 接入片段、文案表、格式化、二维码、内嵌登录页的成功判定与 Cookie 筛选 |
-| `src/` | 主程序 `LemuniDrive`：`window.rs` 主窗口（HeaderBar、侧栏、横条）、`pages/` 各功能页、`login.rs` 扫码 / 设备码 / 粘贴 / 内嵌登录页、`transfers.rs` 界面里的上传下载、`preview.rs` 内置预览、`tray.rs` 托盘（StatusNotifierItem + dbusmenu，zbus）、`theme.rs` 深浅色跟随门户、`selftest.rs` 离屏自测 |
+| `src/` | 主程序 `LemuniDrive`：`window.rs` 主窗口（HeaderBar、侧栏：位置与文件、横条）、`settings_window.rs` 设置窗口（存储、挂载、远程服务器、对外服务、账号、令牌、审计等管理功能，docs/desktop.md §6.1）、`pages/` 各功能页、`login.rs` 扫码 / 设备码 / 粘贴 / 内嵌登录页、`transfers.rs` 界面里的上传下载、`preview.rs` 内置预览、`tray.rs` 托盘（StatusNotifierItem + dbusmenu，zbus）、`theme.rs` 深浅色跟随门户、`selftest.rs` 离屏自测 |
 | `webview/` | 登录页辅助程序 `lemuni-drive-webview`（WebKitGTK 6.0，GTK 4） |
 | `webview41/` | 同一个辅助程序的 WebKitGTK 4.1 版 `lemuni-drive-webview41`（GTK 3），没有 6.0 的系统上用 |
 | `packaging/` | 菜单项、AppStream 元数据、图标、RPM 描述 |
