@@ -31,6 +31,7 @@
 - 界面每隔 `PollAfter` 调一次 `Poll`；扫码后 `Status` 变为 `scanned`，确认后 `Kind=done`，`Result()` 返回要写进配置的字段（Cookie、refresh_token、用户名等，标记了 `FromAuth` 的字段）。
 - 过期返回 `Kind=expired`，界面提供「刷新二维码」（重新 `StartAuth`）。
 - 粘贴类登录方式（粘贴 Cookie / 令牌）也走交互授权：第一步是 `Kind=input`（`Fields` 里是要粘贴的密钥字段），`Poll` 带上填写内容后驱动调接口确认有效才 `done`；无效时仍停在 `input`、`Message` 写明原因，用户改了再交。驱动用 `vfs.NewInputSession` 实现。
+- 授权码类登录（OAuth 2 授权码 + PKCE，用于 OneDrive、Google 云端硬盘、Dropbox 等没有或不适合设备码的网盘）也是 `Kind=input`：步骤的 `url` 字段是授权页地址（`message` 里同时写一遍），界面应在输入框上方给出「打开授权页」按钮或链接；用户在浏览器里登录同意后，把页面显示的授权码或浏览器跳转到的完整地址粘贴进输入框（字段 `auth_code`）提交。驱动核对 state、用 PKCE 换令牌。设备码类登录用 `Kind=url`（`url` 是验证页，`user_code` 是代码），按 `poll_after` 轮询。三个网盘驱动共用的实现在 `internal/drivers/onedrive/oauthflow`。
 - `Field.ShowIf` 的值可以是数组（等于其中任一个即显示），例如 Cookie 字段在多种网页登录方式下都显示：`{"login_mode": ["web_qrcode", "web_login", "paste_cookie"]}`。
 
 ### 3.1 登录方式与界面
@@ -96,7 +97,23 @@
 | 安卓 | Android WebView | `CookieManager.getCookie(url)` 只返回 `name=value; …`（包括 HttpOnly，但没有 domain 等属性）：按 `cookie_urls` 逐个读，`domain` 填该地址主机名 | `evaluateJavascript`，回调值是 **JSON 编码** 的字符串，要 JSON 解码 | WebView 的 Cookie 是应用全局的：登录前后 `removeAllCookies` + `flush`，或用 androidx.webkit 多配置（Profile）隔离；`setAcceptThirdPartyCookies(webView, true)`；`onCreateWindow` 处理弹窗；`WebSettings` 开启 JavaScript 与 DOM Storage |
 | 鸿蒙 | ArkWeb（`Web` 组件） | `webview.WebCookieManager.fetchCookieSync(url)` / `fetchCookie(url)` 按地址读（同安卓，按 `cookie_urls` 逐个读，`domain` 填主机名）；是否包含 HttpOnly 需在真机确认（预期包含，读的是内核 Cookie 库） | `WebviewController.runJavaScript` / `runJavaScriptExt` | `Web` 组件开 `incognitoMode`，结束后 `clearAllCookiesSync(true)`；`onWindowNew` 处理弹窗；开启 `domStorageAccess` |
 
+macOS 客户端的实现（`lemuni-drive-macos`，2026-12-04）：
+
+- 存储表单的登录方式下拉照常显示 `webview_modes` 里的方式（桌面客户端有这个能力），选中后按钮显示「登录」；`LemuniClient` 给每个请求都带 `X-Lemuni-Client-Caps: webview`（包括经 `/remotes/{id}/proxy` 的远程服务器存储）。
+- 登录对话框遇到 `webview` 步骤时自动打开登录窗口（`Pages/WebLoginWindow.swift`）：WKWebView + `WKWebsiteDataStore.nonPersistent()`；顶部栏有后退、重新载入、锁图标 + 当前地址（主机名加粗）、状态、取消；`window.open` 用系统给的同一个 configuration 开子窗口（同样显示地址，页面 `window.close()` 时关闭）；http / https 以外的 scheme 只在用户点击链接时交给系统打开；页面的 alert / confirm 以 sheet 显示。
+- 判定：每次 `didFinish` 与每 1 秒在主线程 `getAllCookies` 检查 `success_cookies`，有 `success_js` 时再 `evaluateJavaScript`（主框架，只认非空字符串）；成功后依次打开 `after_urls`（等 `didFinish` / 失败且不在加载、再稳定 0.6 秒，单个最多 20 秒），然后收集 `cookie_domains` 内的 Cookie（含 HttpOnly，同名同域同路径去重）提交一次 `/login/poll`；`timeout_sec` / `expires_at` 到时按超时关闭。
+- 结果：`done` 进入「登录成功」；`failed` / `expired` 显示原因与「重新开始」；接口错误 `unavailable` / `rate_limited`（及 502~504、通道错误）保留会话与提交内容（只在内存里），显示「重新提交」；关闭对话框即丢弃。窗口结束（成功、取消、超时、对话框关闭）时关闭弹窗并 `removeData` 清掉全部浏览数据。
+- 纯逻辑（解析、域名匹配、成功判定、筛选、inputs 生成）在 `LemuniDriveKit/WebLogin.swift`，有单元测试；`--selftest` 出对话框（`09f-login-webview`）与登录窗口（`09g-weblogin-window`，`loadHTMLString` 渲染固定的本地假页面，不访问网络，网页内容用 `takeSnapshot` 取图）。
+- 已知限制：WKWebView 默认开启「智能防跟踪」（ITP），没有公开接口关掉，跨站 iframe 里的第三方 Cookie 可能被拦；顶层跳转与弹窗的第三方登录不受影响。真实百度 / 阿里云盘登录尚未在真机走通（需要用户操作）。
+
 各驱动的地址、判定条件与查证情况见 `docs/drivers/baidu.md` §1.2、`docs/drivers/aliyundrive.md`「登录」一节。
+
+### 3.3 表单字段规则（2026-12-04 用户实测后定）
+
+- 每个字段都必须有 `help` 与 `help_en`，写清楚是什么、去哪里拿、默认值的含义；select 的每个选项的区别写在 `help` 里（`vfstest` 外另有注册表测试强制检查）。
+- `show_if` 必须精确：某个登录方式用不到的字段在该方式下不显示。
+- `from_auth` 字段（Cookie、令牌、过期时间、账号名等）不在表单里显示为输入框：由登录流程写入。粘贴 Cookie / 令牌是独立的登录方式，粘贴框在登录步骤（`input`）里，不在表单里。
+- 有账号概念的驱动声明 `DriverInfo.AccountField`（一个 `from_auth` 的非密钥字段，如 `username` / `nickname` / `email`），登录结果必须填它；引擎在 `done` 步骤里回填 `AuthStep.Account`，界面显示「已登录：<账号>」。驱动拿不到账号名时不声明这个字段，界面只显示「已登录」，也不要留一个永远为空的账号字段。
 
 ## 4. 各驱动
 

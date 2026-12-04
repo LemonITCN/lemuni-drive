@@ -135,4 +135,100 @@ final class FmtTests: XCTestCase {
         XCTAssertEqual(Fmt.bytes(734_003_200), "734 MB")
         XCTAssertEqual(Fmt.bytes(-1), "—")
     }
+
+    // MARK: 内嵌官方登录页（docs/drivers.md §3.2）
+
+    func testWebLoginSpecParse() {
+        let step: JSON = ["kind": "webview", "expires_at": "2030-01-01T00:00:00Z", "webview": [
+            "url": "https://passport.baidu.com/v2/?login", "user_agent": " ", "success_cookies": [["domain": "baidu.com", "name": "BDUSS"], ["domain": "", "name": "x"]],
+            "success_js": " ", "after_urls": ["https://pan.baidu.com/", "javascript:alert(1)", "ftp://x/"], "cookie_domains": ["baidu.com", ""], "timeout_sec": 600]]
+        let s = WebLogin.Spec(step: step)
+        XCTAssertEqual(s.url?.host, "passport.baidu.com")
+        XCTAssertEqual(s.userAgent, "")
+        XCTAssertEqual(s.successCookies, [WebLogin.CookieRule(domain: "baidu.com", name: "BDUSS")])
+        XCTAssertEqual(s.successJS, "")
+        XCTAssertEqual(s.afterURLs.map(\.absoluteString), ["https://pan.baidu.com/"], "只接受 http / https 的 after_urls")
+        XCTAssertEqual(s.cookieDomains, ["baidu.com"])
+        XCTAssertTrue(s.isValid)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(s.deadline(from: start), start.addingTimeInterval(600))
+        XCTAssertEqual(s.deadline(from: Date(timeIntervalSince1970: 1_893_455_900)), s.expiresAt, "expires_at 更早时以它为准")
+        XCTAssertFalse(WebLogin.Spec(step: ["webview": ["url": "javascript:void(0)", "success_js": "1"]]).isValid)
+        XCTAssertFalse(WebLogin.Spec(step: ["webview": ["url": "https://a.example/"]]).isValid, "没有任何成功判定方式")
+    }
+
+    func testWebLoginCookies() {
+        XCTAssertTrue(WebLogin.domainMatches(".baidu.com", "baidu.com"))
+        XCTAssertTrue(WebLogin.domainMatches("pan.baidu.com", ".baidu.com"))
+        XCTAssertTrue(WebLogin.domainMatches("Baidu.COM", "baidu.com"))
+        XCTAssertFalse(WebLogin.domainMatches("evilbaidu.com", "baidu.com"))
+        XCTAssertFalse(WebLogin.domainMatches("", "baidu.com"))
+        let rules = [WebLogin.CookieRule(domain: "baidu.com", name: "BDUSS"), WebLogin.CookieRule(domain: "baidu.com", name: "STOKEN")]
+        var cs = [WebLogin.Cookie(name: "BDUSS", value: "v1", domain: ".baidu.com", expires: 1_900_000_000, httpOnly: true, secure: true),
+                  WebLogin.Cookie(name: "STOKEN", value: "", domain: "pan.baidu.com"),
+                  WebLogin.Cookie(name: "other", value: "x", domain: ".qq.com")]
+        XCTAssertFalse(WebLogin.cookiesSatisfied(rules, cs), "值为空不算")
+        cs[1].value = "s"
+        XCTAssertTrue(WebLogin.cookiesSatisfied(rules, cs))
+        XCTAssertFalse(WebLogin.cookiesSatisfied([], cs), "没有判定条件时不算成功")
+        // 只提交 cookie_domains 内的（含 HttpOnly），同名同域同路径只留最后一条
+        let dup = cs + [WebLogin.Cookie(name: "BDUSS", value: "v2", domain: ".BAIDU.com", expires: 1_900_000_000, httpOnly: true, secure: true)]
+        let got = WebLogin.collect(dup, domains: ["baidu.com"])
+        XCTAssertEqual(got.map(\.name), ["BDUSS", "STOKEN"])
+        XCTAssertEqual(got[0].value, "v2")
+        XCTAssertTrue(WebLogin.collect(cs, domains: []).isEmpty)
+        let inputs = WebLogin.pollInputs(cookies: got, result: "", url: "https://pan.baidu.com/disk/main")
+        let first = inputs["webview_cookies"][0]
+        XCTAssertEqual(first["name"].str, "BDUSS")
+        XCTAssertEqual(first["expires"].int64, 1_900_000_000)
+        XCTAssertTrue(first["httpOnly"].bool)
+        XCTAssertTrue(first["secure"].bool)
+        XCTAssertEqual(first["path"].str, "/")
+        XCTAssertTrue(inputs["webview_cookies"][1]["expires"].isNull, "会话 Cookie 省略 expires")
+        XCTAssertEqual(inputs["webview_result"].string, "")
+        XCTAssertEqual(inputs["webview_url"].str, "https://pan.baidu.com/disk/main")
+        // HTTPCookie（WKHTTPCookieStore 的结果）转换保留 HttpOnly 与过期时间
+        let hc = HTTPCookie(properties: [.name: "BDUSS", .value: "z", .domain: ".baidu.com", .path: "/", .secure: "TRUE",
+                                         .expires: Date(timeIntervalSince1970: 1_900_000_000), HTTPCookiePropertyKey("HttpOnly"): "TRUE"])!
+        let c = WebLogin.Cookie(hc)
+        // 系统会把过远的过期时间截到 400 天内：只核对换算成了 Unix 秒
+        XCTAssertEqual(c.expires, hc.expiresDate.map { Int64($0.timeIntervalSince1970) })
+        XCTAssertGreaterThan(c.expires ?? 0, 1_700_000_000)
+        XCTAssertTrue(c.secure)
+        XCTAssertEqual(c.httpOnly, hc.isHTTPOnly)
+        XCTAssertEqual(WebLogin.scriptResult("  ok "), "ok")
+        XCTAssertNil(WebLogin.scriptResult(""))
+        XCTAssertNil(WebLogin.scriptResult(1))
+        XCTAssertNil(WebLogin.scriptResult(nil))
+        XCTAssertTrue(WebLogin.isRetryable(APIError(status: 503, code: "unavailable", message: "")))
+        XCTAssertTrue(WebLogin.isRetryable(APIError(status: 429, code: "rate_limited", message: "")))
+        XCTAssertFalse(WebLogin.isRetryable(APIError(status: 400, code: "invalid_config", message: "")))
+    }
+
+    func testWebViewModeAndClientCaps() {
+        let driver: JSON = ["auth": ["modes": ["web_qrcode", "web_login", "paste_cookie"], "mode_field": "login_mode", "webview_modes": ["web_login"]],
+                            "fields": [["key": "login_mode", "type": "select", "options": [["value": "web_qrcode"], ["value": "web_login"], ["value": "paste_cookie"]]]]]
+        XCTAssertFalse(DriverForm.isWebViewMode(driver, [:]), "默认第一项是扫码")
+        XCTAssertTrue(DriverForm.isWebViewMode(driver, ["login_mode": "web_login"]))
+        XCTAssertTrue(DriverForm.needsInteractiveAuth(driver, ["login_mode": "web_login"]))
+        // 桌面客户端的登录方式下拉不隐藏 webview_modes：表单逻辑不过滤选项
+        XCTAssertTrue(DriverForm.visibleFields(driver["fields"].array, [:]).first?["options"].array.contains { $0["value"].str == "web_login" } ?? false)
+        // 每个请求都声明客户端能力（含经 /remotes/{id}/proxy 的远程服务器存储）
+        let hs = LemuniClient.requestHeaders([("Accept", "text/plain")], userAgent: "UA")
+        XCTAssertTrue(hs.contains { $0.0 == "X-Lemuni-Client-Caps" && $0.1 == "webview" })
+        XCTAssertEqual(hs.filter { $0.0.lowercased() == "accept" }.count, 1)
+        XCTAssertEqual(LemuniClient.requestHeaders([("X-Lemuni-Client-Caps", "webview,x")], userAgent: "UA").filter { $0.0 == "X-Lemuni-Client-Caps" }.count, 1)
+    }
+
+    func testExtensionSocketArgs() {
+        XCTAssertEqual(DaemonPaths.extensionSocketPath(group: "group.cn.lemonit.lemunidrive", home: "/Users/a"),
+                       "/Users/a/Library/Group Containers/group.cn.lemonit.lemunidrive/daemon.sock")
+        XCTAssertEqual(DaemonPaths.extensionSocketPath(env: ["LEMUNI_EXTRA_SOCKET": "/tmp/x.sock"]), "/tmp/x.sock")
+        XCTAssertNil(DaemonPaths.extensionSocketPath(env: ["LEMUNI_EXTRA_SOCKET": ""]))
+        XCTAssertNil(DaemonPaths.extensionSocketPath(bundle: Bundle(for: KitTests.self), env: [:]), "没有 LemuniDriveAppGroup 时不监听额外 socket")
+        XCTAssertEqual(DaemonControl.daemonArgs(dataDir: "/d", extraSockets: ["/g/daemon.sock", ""]),
+                       ["daemon", "--detach", "--data", "/d", "--extra-socket", "/g/daemon.sock"])
+        XCTAssertEqual(DaemonControl.daemonArgs(dataDir: "/d"), ["daemon", "--detach", "--data", "/d"])
+        XCTAssertEqual(DaemonControl.serviceInstallArgs(extraSockets: ["/g/daemon.sock"]), ["service", "install", "--extra-socket", "/g/daemon.sock"])
+    }
 }

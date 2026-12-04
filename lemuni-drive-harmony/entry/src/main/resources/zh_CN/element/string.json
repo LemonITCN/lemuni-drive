@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "LemuniDrive：一个客户端连接所有存储。" },
+    { "name": "EntryAbility_desc", "value": "浏览和管理所有已连接存储里的文件。" },
+    { "name": "EntryAbility_label", "value": "LemuniDrive" }
+  ]
+}

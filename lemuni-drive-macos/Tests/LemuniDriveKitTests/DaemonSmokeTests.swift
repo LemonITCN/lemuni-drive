@@ -34,6 +34,24 @@ final class DaemonSmokeTests: XCTestCase {
         }
     }
 
+    /// 内嵌官方登录页：客户端声明了 webview 能力（LemuniClient 每个请求都带 X-Lemuni-Client-Caps），/login/start 下发 webview 步骤；
+    /// 没有 webview_* 键的 poll 原样返回当前步骤（不推进）。不访问网盘。
+    func testWebViewLoginStart() async throws {
+        let api = client!
+        let drivers = try await api.get("/drivers").items
+        guard let bd = drivers.first(where: { $0["id"].str == "baidu" }), bd["auth"]["webview_modes"].stringArray.contains("web_login") else {
+            throw XCTSkip("内核没有百度网盘的内嵌登录方式")
+        }
+        let r = try await api.post("/storages/login/start", ["driver": "baidu", "config": ["login_mode": "web_login"]], timeout: 30)
+        XCTAssertEqual(r["step"]["kind"].str, "webview")
+        let spec = WebLogin.Spec(step: r["step"])
+        XCTAssertTrue(spec.isValid)
+        XCTAssertEqual(spec.url?.scheme, "https")
+        XCTAssertFalse(spec.cookieDomains.isEmpty)
+        let p = try await api.post("/storages/login/poll", ["session": r["session"], "inputs": [:]], timeout: 30)
+        XCTAssertEqual((p["step"].isNull ? p : p["step"])["kind"].str, "webview")
+    }
+
     func testUIEndpoints() async throws {
         let api = client!
         let core = ProcessInfo.processInfo.environment["LEMUNI_CORE"]!

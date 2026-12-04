@@ -109,7 +109,8 @@ final class SettingsPage: Page {
     private func toggleService(_ on: Bool, _ box: NSButton) {
         guard let core = AppState.shared.corePath else { return }
         Task {
-            let (code, out) = await DaemonControl.run(core: core, args: ["service", on ? "install" : "uninstall"], dataDir: AppState.shared.dataDir)
+            let (code, out) = await DaemonControl.run(core: core, args: on ? DaemonControl.serviceInstallArgs(extraSockets: AppState.shared.extraSockets) : ["service", "uninstall"],
+                                                   dataDir: AppState.shared.dataDir)
             if code != 0 {
                 box.state = on ? .off : .on
                 Dialog.alert(tr("settings.daemon_autostart_failed"), out)

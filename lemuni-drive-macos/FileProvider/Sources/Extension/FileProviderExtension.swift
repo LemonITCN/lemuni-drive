@@ -219,6 +219,9 @@ final class NSLockedBox<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var v: T
     init(_ v: T) { self.v = v }
+    // 泛型类的析构：CI 的 Xcode 26.6 在优化时内联器可能崩溃（signal 11，主程序的 Signal<T> 已遇到），预防性关掉这一个析构的优化
+    @_optimize(none)
+    deinit {}
     func get() -> T {
         lock.lock()
         defer { lock.unlock() }

@@ -483,7 +483,12 @@ func TestSetupToken(t *testing.T) {
 	if st, _ := os.Stat(p); runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		t.Fatal("权限应为 0600")
 	}
-	if !CheckSetupToken(p, tok) || CheckSetupToken(p, tok[:len(tok)-1]+"x") || CheckSetupToken(p, "") {
+	// 把最后一位换成一个一定不同的字符（随机令牌最后一位本身可能就是 x，约 1/64 的概率）
+	last := "x"
+	if strings.HasSuffix(tok, "x") {
+		last = "y"
+	}
+	if !CheckSetupToken(p, tok) || CheckSetupToken(p, tok[:len(tok)-1]+last) || CheckSetupToken(p, "") {
 		t.Fatal("初始化令牌比较不对")
 	}
 	_ = RemoveSetupToken(p)

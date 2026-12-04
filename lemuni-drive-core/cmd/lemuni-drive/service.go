@@ -21,13 +21,15 @@ func init() {
 	register(command{Name: "service", Usage: "service install|uninstall|start|stop|restart|status [--system] [--user 用户]   开机自启（默认当前用户级）", Run: cmdService})
 }
 
-const serviceHelp = `用法：lemuni-drive service install|uninstall|start|stop|restart|status [--system] [--user 用户] [--data 目录]
+const serviceHelp = `用法：lemuni-drive service install|uninstall|start|stop|restart|status [--system] [--user 用户] [--data 目录] [--extra-socket 路径]
 
   默认装成当前用户的开机自启：macOS launchd agent、Linux systemd --user、Windows 登录时启动；
   挂载依赖用户会话，桌面电脑用这种。
   --system 装成系统服务（Linux systemd、macOS LaunchDaemon、Windows 服务），无人登录也运行，
   用于服务器；需要 root / 管理员身份。--user 指定系统服务以哪个系统账号运行（Linux / macOS）。
   Linux 用户级服务默认只在登录期间运行；要开机即运行请执行 loginctl enable-linger $USER，或用 --system。
+  --extra-socket（install 时，可重复）让服务里的守护进程另外监听这个 Unix socket（同 daemon --extra-socket）；
+  macOS 客户端用它让 File Provider 扩展连上 App Group 容器里的 daemon.sock。
 `
 
 // svcOptions 生成开机自启参数。data 为空时只有显式指定了数据目录（--data / LEMUNI_DATA_DIR）才写进启动参数。
@@ -111,11 +113,17 @@ func cmdService(name string, args []string) int {
 	system := fs.Bool("system", false, "系统级服务")
 	user := fs.String("user", "", "系统服务以哪个系统账号运行")
 	asJSON := fs.Bool("json", false, "以 JSON 输出")
+	var extra kvList
+	fs.Var(&extra, "extra-socket", "守护进程另外监听的 Unix socket（可重复）")
 	if _, err := parseFlags(fs, args); err != nil {
 		return runCmd(err)
 	}
+	extraSockets, err := absPaths(extra)
+	if err != nil {
+		return runCmd(usageErr("%v", err))
+	}
 	if sub == "run" {
-		return serviceRun(*data, *system)
+		return serviceRun(*data, *system, extraSockets)
 	}
 	c, err := newClient(*data)
 	if err != nil {
@@ -149,6 +157,7 @@ func cmdService(name string, args []string) int {
 		c.dir.Root = abs
 	}
 	o := svcOptions(c, *system, *user, *data)
+	o.ExtraSockets = extraSockets
 	msg, err := func() (string, error) {
 		if sub == "install" {
 			if err := service.Install(o); err != nil {
@@ -172,7 +181,7 @@ func cmdService(name string, args []string) int {
 }
 
 // serviceRun 由服务管理器调用：运行守护进程，升级后原地重启（spec §16）。
-func serviceRun(data string, system bool) int {
+func serviceRun(data string, system bool, extraSockets []string) int {
 	var flags config.Flags
 	if data != "" {
 		flags.DataDir = &data
@@ -183,9 +192,9 @@ func serviceRun(data string, system bool) int {
 		return 2
 	}
 	ignoreSIGPIPE()
-	o := service.Options{System: system, DataDir: data}
+	o := service.Options{System: system, DataDir: data, ExtraSockets: extraSockets}
 	err = service.Run(o, func(ctx context.Context) error {
-		return daemon.Run(ctx, cfg, daemon.Options{Flags: flags, Foreground: false, Hooks: daemonHooks()})
+		return daemon.Run(ctx, cfg, daemon.Options{Flags: flags, Foreground: false, Hooks: daemonHooks(), ExtraSockets: extraSockets})
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(stderr, "错误：", err)

@@ -1,0 +1,12 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "LemuniDrive: files, transfers, storages, remote servers, MCP tokens, settings.",
+  "main": "",
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    // NAPI 适配层的 ArkTS 类型声明直接引用绑定层源码目录（lemuni-drive-core/mobile/harmony-napi），不复制
+    "liblemunidrive_napi.so": "file:../../lemuni-drive-core/mobile/harmony-napi/types/liblemunidrive_napi"
+  }
+}

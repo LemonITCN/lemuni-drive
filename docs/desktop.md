@@ -4,7 +4,7 @@
 
 ## 1. 定位与原则
 
-- 原生桌面客户端：拥有 Web 界面（`lemuni-drive-web`）的全部「使用 + 管理」功能（spec §10.4），另外承担 Web 做不到的系统集成：菜单栏 / 托盘、系统级占位（Finder 侧栏 / 资源管理器导航窗格）、开机自启、守护进程生命周期。**不是**把网页包一层，也不嵌 WebView。
+- 原生桌面客户端：拥有 Web 界面（`lemuni-drive-web`）的全部「使用 + 管理」功能（spec §10.4），另外承担 Web 做不到的系统集成：菜单栏 / 托盘、系统级占位（Finder 侧栏 / 资源管理器导航窗格）、开机自启、守护进程生命周期。**不是**把网页包一层，也不嵌 WebView（唯一例外：存储的「内嵌官方登录页」登录方式在独立窗口里打开网盘官方登录页，docs/drivers.md §3.2）。
 - 三端各写一套原生界面：macOS Swift 6 + AppKit（SwiftPM，纯代码界面），Windows C# WPF（.NET Framework 4.8，纯代码界面），Linux Rust + GTK4。
 - **界面只经本机控制通道调用守护进程的 HTTP 接口**（spec §3、§14、§15），与 Web、菜单、命令行、MCP 用的是同一套接口；不读写数据库、不直接调用驱动、不自己算权限。权限、审计、驱动、传输、挂载都只有守护进程里的一处实现。
 - **公共逻辑尽量放在 Go 内核**：驱动表单（`/drivers` 的字段声明）、扫码登录步骤、错误文案（接口错误的 `message` 已是给人看的话）、占位同步的标识 / 版本 / 增量（§9）、版本协商（§4.3）。界面只做原生控件、原生绘制与系统集成。界面里需要而接口还没有的能力，先在内核加接口（并写进 spec §15.1 与本文 §12），不在某一端单独实现。
@@ -118,16 +118,27 @@
 
 ## 6. 主窗口
 
-### 6.1 布局
+### 6.1 布局（2026-12-04 用户拍板：管理功能收进设置窗口）
 
-- 左侧边栏（与 Web 的 `AppShell` 导航一一对应，分三组）：
-  - 文件：文件、传输（徽标为进行中的任务数）、回收站、定时任务；
-  - 存储：存储、挂载（管理员）、远程服务器（本机所有者）；
-  - 管理：账号（管理员）、审计（管理员）、设置（管理员）。
-  底部是当前身份（本机所有者 / 管理的服务器名）与「关于」。
+主窗口只用来「用」存储，像 Finder / 网盘客户端；「管」存储的功能都在设置窗口里，不占主窗口侧栏。
+
+- 左侧边栏：
+  - 位置：全部文件、每个存储（显示状态，需要重新登录的醒目标记，右键：重新登录 / 编辑 / 在设置中管理）、每个远程服务器（展开为它的存储）；末尾一项「添加存储…」直接打开添加对话框。
+  - 文件：传输（徽标为进行中的任务数）、回收站、定时任务。
+  - 底部：当前身份（本机所有者 / 管理的服务器名）与齿轮按钮（打开设置）。
+  - 侧栏不再出现「存储 / 挂载 / 远程服务器 / 账号 / MCP 令牌 / 审计 / 设置 / 关于」这些管理页。
+- 设置窗口（macOS「LemuniDrive → 设置…」⌘, 的偏好设置窗口，顶部图标标签页；Windows / Linux 为设置对话框，左侧分类列表）。标签页依次：
+  通用（语言、关窗行为、登录时打开、开机自启后台服务、命令行工具）、存储（列表 + 添加 / 编辑 / 重新登录 / 测试 / 删除）、挂载（含系统级占位）、远程服务器（含「管理服务器」入口）、对外服务（开关、监听与反向代理、初始化向导）、账号与授权（管理员）、MCP 令牌与 AI 接入、审计（管理员）、高级（内核设置：回收站天数、时区、本机目录白名单、本机默认 AI 权限、自动升级等）、关于与更新。
 - 右侧内容区：工具栏（macOS 统一标题栏工具栏 `NSToolbar`；Windows 窗口内工具栏；GTK 标题栏 `HeaderBar`），内容按页切换。
-- 「管理服务器」模式（spec §11）：在远程服务器页选「管理」后，侧栏顶部显示服务器名与「返回本机」，各页数据改经 `/api/v1/remotes/{id}/proxy/...` 取得，页面与本机完全相同（Web 的 `ui.managing` 同一逻辑）。
+- 「管理服务器」模式（spec §11）：在设置的远程服务器页选「管理」后，设置窗口顶部显示服务器名与「返回本机」，各页数据改经 `/api/v1/remotes/{id}/proxy/...` 取得，页面与本机完全相同。
 - 窗口最小 900 × 560；记住大小、位置、侧栏宽度。
+- 手机端同理：主界面是文件与传输，存储管理等收进「设置」。Web 界面：顶部导航只有文件、传输、回收站、定时任务，其余进「设置」页的分组里。
+
+### 6.1.1 存储表单（所有端一致，规则见 docs/drivers.md §3.3）
+
+- 登录方式下拉的右边（同一行）就是登录按钮，文字随方式变化：扫码登录 / 打开官方登录页 / 粘贴 Cookie / 粘贴令牌 / 设备码授权 / 授权；按钮右边是状态：未登录、「已登录：<账号>」（`AuthStep.account` 或已保存配置里 `account_field` 对应的值，为空时只显示「已登录」）、需要重新登录。
+- `from_auth` 字段一律不画成输入框（Cookie、令牌、账号名都由登录流程写入）；粘贴类方式在点按钮后弹出的登录步骤里粘贴。
+- 每个字段右侧的「i」弹出该字段的 `help`（英文界面用 `help_en`），弹出内容不能为空；没有说明的字段不显示「i」。
 
 ### 6.2 功能清单（必须与 Web 逐项一致）
 
@@ -139,7 +150,7 @@
 | 传输 | `views/TransfersView.vue` | `/tasks*`、事件 `task.progress`、`task.done` | 进行中 / 已完成 / 失败分组，速度、剩余时间，取消、重试、打开所在位置 |
 | 回收站 | `views/TrashView.vue` | `/trash*` | 按存储筛选，还原（冲突策略）、永久删除、到期时间 |
 | 定时任务 | `views/JobsView.vue` | `/jobs*` | copy / sync / backup / upload 四类，cron 或间隔，过滤条件，运行记录 |
-| 存储管理与扫码登录 | `views/StoragesView.vue` | `/drivers`、`/storages*`、`/storages/*/login/*` | 驱动表单按 `/drivers` 的字段声明通用渲染（不为某个驱动写死字段），密钥字段只写不读，测试连接，扫码登录（二维码由界面用原生库生成：macOS `CIQRCodeGenerator`，Windows 内置 QR 编码，GTK 用 `qrcode` crate），状态与重新登录 |
+| 存储管理与扫码登录 | `views/StoragesView.vue` | `/drivers`、`/storages*`、`/storages/*/login/*` | 驱动表单按 `/drivers` 的字段声明通用渲染（不为某个驱动写死字段），密钥字段只写不读，测试连接，扫码登录（二维码由界面用原生库生成：macOS `CIQRCodeGenerator`，Windows 内置 QR 编码，GTK 用 `qrcode` crate）；`input` 步骤带 `url` 时（OAuth 授权码登录）在输入框上方显示「打开授权页」按钮（用系统浏览器打开）；状态与重新登录 |
 | 挂载 | `views/MountsView.vue` | `/mounts*` | 方式（`/mounts/backends`）、挂载点选择（Mac 默认 `~/LemuniDrive/<名字>`、Windows 盘符）、缓存模式、只读、释放缓存 / 固定、失败重试；另有「系统级占位」一栏（§9：Mac 的 File Provider 域、Windows 同步根）在这里新建与移除 |
 | 远程服务器与管理代理 | `views/RemotesView.vue` | `/remotes*` | 添加（地址、账号、密码、两步验证码；明文 http 二次确认）、重新登录、删除、进入「管理服务器」模式 |
 | 账号与授权 | `views/admin/UsersView.vue` | `/admin/users*`、`/grants` | 新建、停用、重置密码 / 两步验证、解锁、按存储授权（read / write / delete / manage + 子目录） |
@@ -206,7 +217,7 @@
 
 - 扩展：`LemuniDriveFileProvider.appex`，主类 `LemuniDriveFileProviderExtension` 实现 `NSFileProviderReplicatedExtension`（macOS 13 起）与 `NSFileProviderCustomAction`，经本机控制通道（同 §4.1 的 HTTP/1.1 over Unix socket）调用守护进程。代码在 `lemuni-drive-macos/FileProvider/`（独立 SwiftPM 包：`Sources/Kit` 通道客户端与纯映射逻辑、`Sources/Extension` 扩展、`Sources/Main` 入口、`Shared` 主程序用的域管理；主程序的 Package.swift 也可以把 `FileProvider/Sources` 当成一个单模块可执行目标编译，两种方式都能编出扩展），不依赖主程序的 `LemuniDriveKit`。扩展进程由系统按需拉起，不常驻；守护进程没在运行时扩展回 `NSFileProviderError(.serverUnreachable)`，系统稍后重试（扩展自己不拉起守护进程——它在沙盒里不能执行包外程序；守护进程由界面或开机自启服务保证）。
 - **扩展怎么连守护进程**（2026-12-04 在 macOS 27.2 上实测）：File Provider 扩展必须在 App Sandbox 里。沙盒进程 `connect` 数据目录里的 `daemon.sock`（`~/Library/Application Support/LemuniDrive/`）返回 `EPERM`，加 `temporary-exception.files.home-relative-path` 文件例外也一样（文件例外不管 Unix socket）；连 App Group 容器里的 socket 可以——临时签名、自签证书、Apple Development 证书三种签名下，带 App Group 的沙盒进程都能在组容器里 `bind` / `connect`，并能连上非沙盒进程在组容器里监听的 socket。因此：
-  - 守护进程在 `~/Library/Group Containers/<App Group>/daemon.sock` **另外**监听一个 socket（与数据目录里的 `daemon.sock` 同一套接口、同样核对对端 UID），这是内核侧唯一必需的改动（见下面「内核待办」）；
+  - 守护进程在 `~/Library/Group Containers/<App Group>/daemon.sock` **另外**监听一个 socket（与数据目录里的 `daemon.sock` 同一套接口、同样核对对端 UID）：`daemon --extra-socket <路径>`（可重复；2026-12-04 已实现，见下面「内核待办」1）；
   - 扩展按顺序找 socket：环境变量 `LEMUNI_FP_SOCKET`（开发、测试）→ 组容器里的 `daemon.sock` → 数据目录里的 `daemon.sock`（非沙盒时才连得上）。
   - 不选「主程序经 XPC / NSFileProviderServiceSource 中转」：主程序退出后占位就不能用了，违背「守护进程常驻、界面可退出」（§3）；也不选 TCP 回环（无法核对对端用户）。
 - 域标识与根路径：系统的域标识就是内核的 `domain_id`；接口参数 `root` 要的是根路径，扩展第一次用到时查 `GET /fp/roots` 找到对应路径并缓存。主程序另在组容器的 `FileProvider/domains.json` 记下「域标识 → 根路径」，守护进程的 `fileprovider.db` 被删除重建后据此把系统里仍在的域重新登记（`domain_id` 由路径哈希派生，反推不出路径）。
@@ -257,13 +268,18 @@
 | 全部用「LemuniDrive Code Signing」（临时钥匙串导入 `macos-codesign.p12`，`--keychain` 指定，不改搜索列表，用完删除；release.yml 同样做法） | 内核、扩展、主程序 `Authority=LemuniDrive Code Signing`、`TeamIdentifier=not set`，App Group `group.cn.lemonit.lemunidrive`；整包与 DMG `--verify --strict` 通过，DMG 内的 .app `--deep --strict` 通过；`spctl` 拒绝（预期）；签名后的程序 `--selftest` 148/148 |
 | 主程序与内核自签、扩展用 Apple Development（`--fp-sign`） | 扩展 `TeamIdentifier=7XU74H895V`，App Group 自动取 `7XU74H895V.cn.lemonit.lemunidrive`，主程序 entitlements 与 Info.plist 跟着一致；整包 `--deep --strict` 通过，`--selftest` 148/148 |
 
-三种签法下系统是否真的加载扩展都**没有验证**（下面的步骤会改变系统状态）。另外内核还没有组容器 socket（「内核待办」1），即使系统加载了扩展，扩展也连不上守护进程。
+三种签法下系统是否真的加载扩展都**没有验证**（下面的步骤会改变系统状态）。内核的组容器 socket（「内核待办」1）已在 2026-12-04 加上，主程序拉起的守护进程会监听它；扩展经它连守护进程同样要等真机加载扩展后才能确认。
 
 真机验证步骤（需要用户操作或明确授权，会改变系统状态）：用 Apple Development 或自签证书打出完整的 LemuniDrive.app → 放到 `/Applications`（或任意位置后运行一次让 LaunchServices 登记）→ `pluginkit -m -v -i cn.lemonit.lemunidrive.fileprovider` 应能列出扩展 → 在「挂载 → 系统级占位」新建一个域 → Finder 侧栏「位置」出现该域、能浏览与打开文件 → `log stream --predicate 'subsystem == "com.apple.FileProvider"'` 里没有签名 / 权限错误。两种证书各做一遍，结论写回本节与 spec §9.2。
 
 #### 内核待办（扩展需要、本阶段未改内核）
 
-1. **组容器 socket（必需）**：守护进程额外监听 `~/Library/Group Containers/<App Group>/daemon.sock`。建议做法：`daemon` 增加选项 `--extra-socket <路径>`（可重复）与对应配置项；主程序拉起守护进程时传 `FileProviderDomains.extensionSocketPath()`（`FileProvider/Shared`）。监听逻辑复用 `internal/localctl` 的 `ListenUnix` 与对端 UID 核对，目录不存在时创建（0700），退出时删除。开机自启服务（`lemuni-drive service install`）装的守护进程同样需要这个选项（`service install --extra-socket …` 或写进配置），否则主程序没运行时扩展连不上。注意 macOS 15 起访问别的程序的组容器可能弹「想访问其他 App 的数据」：由主程序拉起的守护进程归属主程序（同一个 App Group）不会弹；launchd 拉起的守护进程是否弹窗要真机确认，必要时给内核也签上同一个 App Group。
+1. **组容器 socket（必需，2026-12-04 已完成）**：
+   - 实现：`localctl.ListenPath`（路径必须是绝对路径且不超过 103 字节；所在目录不存在时以 0700 创建、已存在时必须是本用户的目录（不跟随符号链接）并收紧到 0700；残留 socket 清理、有人监听时拒绝；socket 0600；每个连接核对对端 UID 与主通道相同）；`daemon.Options.ExtraSockets` 与主通道共用同一个 `http.Server`（同一套接口、同样是本机所有者身份），某个额外通道监听失败只记警告不影响启动，退出时删除；命令行 `daemon --extra-socket <路径>`（可重复，`--detach` 原样传给后台进程）、`service install --extra-socket <路径>`（写进 launchd / systemd 的启动参数 `service run --extra-socket …`）。
+   - 主程序：从 Info.plist 的 `LemuniDriveAppGroup` 得到 App Group（自签 / 临时签名 `group.cn.lemonit.lemunidrive`，苹果证书 `<团队 ID>.cn.lemonit.lemunidrive`，`scripts/build-macos.sh` 写入；没有扩展时没有这个键、不加参数），拉起守护进程时传 `--extra-socket ~/Library/Group Containers/<App Group>/daemon.sock`，「设置 → 通用 → 开机自动运行后台服务」执行 `service install --extra-socket …`；`--selftest` 用临时数据目录，不监听组容器。开发时可用环境变量 `LEMUNI_EXTRA_SOCKET` 覆盖（空串表示不要）。
+   - 扩展：按上面的顺序（`LEMUNI_FP_SOCKET` → 组容器 → 数据目录）选 socket，每个请求重新选；`FileProvider` 的真实内核集成测试改为经 `--extra-socket` 的 socket 跑。
+   - 注意：守护进程已经在运行（例如命令行 `lemuni-drive daemon --detach` 拉起、或旧版 `service install` 装的）且没带 `--extra-socket` 时，扩展连不上，需在「设置」里重新启动后台服务或重装开机自启。
+   - 原始设计：守护进程额外监听 `~/Library/Group Containers/<App Group>/daemon.sock`。建议做法：`daemon` 增加选项 `--extra-socket <路径>`（可重复）与对应配置项；主程序拉起守护进程时传 `FileProviderDomains.extensionSocketPath()`（`FileProvider/Shared`）。监听逻辑复用 `internal/localctl` 的 `ListenUnix` 与对端 UID 核对，目录不存在时创建（0700），退出时删除。开机自启服务（`lemuni-drive service install`）装的守护进程同样需要这个选项（`service install --extra-socket …` 或写进配置），否则主程序没运行时扩展连不上。注意 macOS 15 起访问别的程序的组容器可能弹「想访问其他 App 的数据」：由主程序拉起的守护进程归属主程序（同一个 App Group）不会弹；launchd 拉起的守护进程是否弹窗要真机确认，必要时给内核也签上同一个 App Group。
 2. **占位的保留接口（建议）**：`POST /api/v1/fp/pin {root, id, pinned}`，条目 JSON 增加 `pinned`，变更里带上保留状态的变化；这样 Windows 同步根的「始终保留」与 Mac 共用一处记录。加上后扩展改用它，组容器里的 `pins.json` 只作缓存。
 3. **`root` 参数接受 `domain_id`（可选）**：扩展就不必先查 `/fp/roots`。
 4. **冲突副本命名进内核文案（建议）**：目前扩展按系统语言生成「名字（与 <设备名> 冲突 2026-12-04 10.00）.扩展名」/「name (conflict with <device> 2026-12-04 10.00).ext」（`ConflictNamer`）；Windows 端实现时应改为由内核统一给出，三端一致。
