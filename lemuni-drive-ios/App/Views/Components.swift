@@ -9,6 +9,11 @@ struct InfoButton: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
+        // 没有说明就不显示「i」（弹出内容不能为空）
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { button }
+    }
+
+    private var button: some View {
         Button {
             shown = true
         } label: {
@@ -17,11 +22,14 @@ struct InfoButton: View {
         .buttonStyle(.borderless)
         .accessibilityLabel(L("说明", "Info"))
         .popover(isPresented: $shown) {
+            // 固定宽度、高度按内容撑开：只给 idealWidth 时气泡在部分系统上算出零尺寸，显示成空白
             Text(text)
                 .font(.callout)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .frame(width: 300, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding()
-                .frame(idealWidth: 320, maxWidth: 360)
+                .padding(16)
                 .presentationCompactAdaptationIfAvailable()
         }
     }

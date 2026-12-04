@@ -8,7 +8,8 @@ struct LoginFlowView: View {
     let storageID: Int64?
     let driverID: String?
     let config: JSON?
-    var onDone: (String) -> Void
+    /// 登录成功：会话 ID 与账号显示名（AuthStep.account，驱动给不出时为空串）。
+    var onDone: (String, String) -> Void
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -110,13 +111,18 @@ struct LoginFlowView: View {
                 Text(statusText).font(.footnote).foregroundStyle(.secondary)
             }
         case "input":
+            if let u = URL(string: step["url"].str), u.scheme?.hasPrefix("http") == true {
+                SwiftUI.Section {
+                    Button { openURL(u) } label: { Label(L("打开授权页", "Open Authorization Page"), systemImage: "safari") }
+                }
+            }
             SwiftUI.Section {
                 ForEach(step["fields"].array, id: \.self["key"].str) { f in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
                             Text(bi(f)).font(.subheadline).foregroundStyle(.secondary)
                             let help = bi(f, "help", "help_en")
-                            if !help.isEmpty { InfoButton(help) }
+                            if !help.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { InfoButton(help) }
                         }
                         if f["type"].str == "textarea" {
                             TextEditor(text: inputBinding(f["key"].str)).frame(minHeight: 90).font(.system(.footnote, design: .monospaced))
@@ -151,7 +157,9 @@ struct LoginFlowView: View {
             }
         case "done":
             SwiftUI.Section {
-                Label(L("登录成功", "Signed in"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                let account = step["account"].str
+                Label(account.isEmpty ? L("登录成功", "Signed in") : L("已登录：\(account)", "Signed in: \(account)"),
+                      systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             }
         case "expired":
             SwiftUI.Section {
@@ -229,7 +237,8 @@ struct LoginFlowView: View {
         switch s["kind"].str {
         case "done":
             stop()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { onDone(session) }
+            let account = s["account"].str
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { onDone(session, account) }
         case "qrcode", "url":
             schedulePoll(gen, after: DriverForm.pollDelay(s["poll_after"]))
         case "webview":

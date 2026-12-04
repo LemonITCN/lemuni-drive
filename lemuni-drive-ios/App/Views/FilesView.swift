@@ -5,11 +5,13 @@ import UniformTypeIdentifiers
 
 /// 文件浏览（对照 Web views/files/*）：根目录显示存储与远程服务器及其状态，下面按目录逐级进入。
 struct FilesBrowser: View {
+    /// 起始位置：「/」为全部文件；iPad 侧栏选某个存储时为该存储的路径。
+    var start: String = "/"
     @State private var path: [String] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            FolderView(dir: "/", stack: $path)
+            FolderView(dir: start, stack: $path)
                 .navigationDestination(for: String.self) { p in
                     FolderView(dir: p, stack: $path)
                 }
@@ -226,7 +228,18 @@ struct FolderView: View {
                 Button { downloadThen(e) { share = $0 } } label: { Label(L("分享", "Share"), systemImage: "square.and.arrow.up") }.tint(.blue)
             }
         }
+        // iPad：拖动条目到文件夹上即移动（拖出的是统一路径文本，同一 App 内识别）
         .draggable(e["path"].str)
+        .dropDestination(for: String.self) { paths, _ in
+            guard isDir, !isRoot || searchResults != nil else { return false }
+            let target = e["path"].str
+            let moving = paths.filter { $0.hasPrefix("/") && $0 != target && Paths.parent($0) != target && !target.hasPrefix($0 + "/") }
+            guard !moving.isEmpty else { return false }
+            for p in moving {
+                transfer(["path": JSON(p), "name": JSON(Paths.base(p))], to: Paths.join(target, Paths.base(p)), move: true, conflict: "error")
+            }
+            return true
+        }
     }
 
     @ViewBuilder private func menu(for items: [JSON]) -> some View {
@@ -506,7 +519,10 @@ struct FolderView: View {
 
     private func importProviders(_ providers: [NSItemProvider]) {
         let target = dir
+        let textTypes: Set<String> = [UTType.plainText.identifier, UTType.utf8PlainText.identifier, UTType.text.identifier]
         for p in providers {
+            // 只带文本的拖放（例如本 App 里拖出的路径）不当作文件上传
+            if p.registeredTypeIdentifiers.allSatisfy({ textTypes.contains($0) }) { continue }
             let type = p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .data) == true || UTType($0)?.conforms(to: .item) == true } ?? UTType.data.identifier
             _ = p.loadFileRepresentation(forTypeIdentifier: type) { url, error in
                 guard let url else {

@@ -1,8 +1,12 @@
 import LemuniDriveKit
 import SwiftUI
 
-/// 设置：「文件」App 接入（本端）、内核设置（/settings：回收站保留、并发、时区、日志级别）、存储空间。
+/// 设置的「通用」与「高级」分页。
+/// 通用：「文件」App 接入（本端）、临时文件；高级：内核设置（/settings：回收站保留、并发、时区、日志级别）。
 struct SettingsView: View {
+    enum Part { case general, advanced }
+    var part: Part = .general
+
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var files: FilesAppIntegration
     @State private var settings: JSON = .null
@@ -15,54 +19,61 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            SwiftUI.Section {
-                Toggle(isOn: Binding(get: { files.enabled }, set: { on in Task { await files.setEnabled(on) } })) {
-                    HStack(spacing: 4) {
-                        Text(L("在「文件」App 中显示", "Show in the Files App"))
-                        InfoButton(L("全部存储出现在「文件」App 的 LemuniDrive 位置下，其他 App 也能经它打开、保存文件。文件按需下载，关闭时移除本地副本。",
-                                     "All storage appears under LemuniDrive in the Files app, so other apps can open and save files there. Files download on demand; turning this off removes local copies."))
-                    }
-                }
-                .disabled(!files.available || files.working)
-                if !files.available {
-                    Text(L("这个安装包没有 App Group 权限（未签名构建），不能接入「文件」App。", "This build has no App Group entitlement (unsigned), so the Files app integration is unavailable."))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if let e = files.lastError { Text(e).font(.footnote).foregroundStyle(.red) }
-            } header: {
-                Text(L("本机", "This Device"))
-            }
-            SwiftUI.Section {
-                Stepper(value: $trashDays, in: 0...3650) {
-                    HStack(spacing: 4) {
-                        Text(L("回收站保留 \(trashDays) 天", "Keep trash for \(trashDays) days"))
-                        InfoButton(L("0 表示删除时直接永久删除，不进回收站。", "0 deletes permanently without using the trash."))
-                    }
-                }
-                Stepper(L("同一存储并发 \(concurrency) 个任务", "\(concurrency) concurrent tasks per storage"), value: $concurrency, in: 1...16)
-                LabeledContent(L("时区", "Time zone")) {
-                    TextField(TimeZone.current.identifier, text: $timezone).multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
-                Picker(L("日志级别", "Log level"), selection: $logLevel) {
-                    ForEach(["debug", "info", "warn", "error"], id: \.self) { Text($0).tag($0) }
-                }
-                Button(L("保存", "Save")) { save() }.disabled(working || settings.isNull)
-            } header: {
-                Text(L("内核", "Core"))
-            }
-            SwiftUI.Section {
-                LabeledContent(L("临时文件", "Temporary files"), value: cacheSize < 0 ? "—" : Fmt.bytes(cacheSize))
-                Button(L("清除临时文件", "Clear Temporary Files")) { clearTemp() }
-                    .disabled(model.transfers.activeCount > 0)
-            } header: {
-                Text(L("存储空间", "Space"))
-            } footer: {
-                Text(L("预览、分享时下载的副本与上传前复制的文件。", "Copies downloaded for preview or sharing, and files staged for upload."))
-            }
+            if part == .general { general } else { advanced }
         }
-        .navigationTitle(L("设置", "Settings"))
+        .navigationTitle(part == .general ? L("通用", "General") : L("高级", "Advanced"))
         .task { await load() }
+    }
+
+    @ViewBuilder private var general: some View {
+        SwiftUI.Section {
+            Toggle(isOn: Binding(get: { files.enabled }, set: { on in Task { await files.setEnabled(on) } })) {
+                HStack(spacing: 4) {
+                    Text(L("在「文件」App 中显示", "Show in the Files App"))
+                    InfoButton(L("全部存储出现在「文件」App 的 LemuniDrive 位置下，其他 App 也能经它打开、保存文件。文件按需下载，关闭时移除本地副本。",
+                                 "All storage appears under LemuniDrive in the Files app, so other apps can open and save files there. Files download on demand; turning this off removes local copies."))
+                }
+            }
+            .disabled(!files.available || files.working)
+            if !files.available {
+                Text(L("这个安装包没有 App Group 权限（未签名构建），不能接入「文件」App。", "This build has no App Group entitlement (unsigned), so the Files app integration is unavailable."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if let e = files.lastError { Text(e).font(.footnote).foregroundStyle(.red) }
+        } header: {
+            Text(L("本机", "This Device"))
+        }
+        SwiftUI.Section {
+            LabeledContent(L("临时文件", "Temporary files"), value: cacheSize < 0 ? "—" : Fmt.bytes(cacheSize))
+            Button(L("清除临时文件", "Clear Temporary Files")) { clearTemp() }
+                .disabled(model.transfers.activeCount > 0)
+        } header: {
+            Text(L("存储空间", "Space"))
+        } footer: {
+            Text(L("预览、分享时下载的副本与上传前复制的文件。", "Copies downloaded for preview or sharing, and files staged for upload."))
+        }
+    }
+
+    @ViewBuilder private var advanced: some View {
+        SwiftUI.Section {
+            Stepper(value: $trashDays, in: 0...3650) {
+                HStack(spacing: 4) {
+                    Text(L("回收站保留 \(trashDays) 天", "Keep trash for \(trashDays) days"))
+                    InfoButton(L("0 表示删除时直接永久删除，不进回收站。", "0 deletes permanently without using the trash."))
+                }
+            }
+            Stepper(L("同一存储并发 \(concurrency) 个任务", "\(concurrency) concurrent tasks per storage"), value: $concurrency, in: 1...16)
+            LabeledContent(L("时区", "Time zone")) {
+                TextField(TimeZone.current.identifier, text: $timezone).multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            Picker(L("日志级别", "Log level"), selection: $logLevel) {
+                ForEach(["debug", "info", "warn", "error"], id: \.self) { Text($0).tag($0) }
+            }
+            Button(L("保存", "Save")) { save() }.disabled(working || settings.isNull)
+        } header: {
+            Text(L("内核", "Core"))
+        }
     }
 
     private func load() async {

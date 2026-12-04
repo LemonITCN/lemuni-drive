@@ -21,8 +21,8 @@ struct LemuniDriveApp: App {
 
 /// 键盘快捷键（iPad 外接键盘，按住 ⌘ 可以看到列表）：菜单命令经通知交给当前页面处理。
 enum AppCommand: String {
-    case newFolder, upload, refresh, search, goUp
-    case section1, section2, section3, section4, section5, section6, section7, section8
+    case newFolder, upload, refresh, search, goUp, settings
+    case section1, section2, section3
 
     static let notification = Notification.Name("cn.lemonit.lemunidrive.command")
 
@@ -44,6 +44,8 @@ struct AppCommands: Commands {
                 Button(s.title) { AppCommand(rawValue: "section\(i + 1)")?.post() }
                     .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
             }
+            Divider()
+            Button(L("设置…", "Settings…")) { AppCommand.settings.post() }.keyboardShortcut(",", modifiers: .command)
         }
     }
 }

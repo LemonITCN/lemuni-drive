@@ -158,3 +158,101 @@ public enum DriverForm {
         return min(10, max(1, s))
     }
 }
+
+/// 存储表单的登录区（docs/desktop.md §6.1.1、docs/drivers.md §3.3）：
+/// 登录方式下拉右边同一行是登录按钮（文字随方式变化），按钮右边是登录状态；from_auth 字段一律不画输入框。
+public enum StorageLogin {
+    /// 登录按钮的动作种类，界面按它给出按钮文字。
+    public enum Action: Equatable, Sendable {
+        case qrcode       // 扫码登录
+        case webview      // 打开官方登录页
+        case pasteCookie  // 粘贴 Cookie
+        case pasteToken   // 粘贴令牌
+        case deviceCode   // 设备码授权
+        case authorize    // 授权（浏览器授权码等其他方式）
+    }
+
+    /// 登录状态：未登录 / 已登录（账号可能为空）/ 需要重新登录。
+    public enum State: Equatable, Sendable {
+        case signedOut
+        case signedIn(String)
+        case needsLogin
+    }
+
+    /// 选择登录方式的字段（驱动只有一种方式时为 nil）。
+    public static func modeField(_ driver: JSON) -> JSON? {
+        let key = driver["auth"]["mode_field"].str
+        if key.isEmpty { return nil }
+        return driver["fields"].array.first { $0["key"].str == key }
+    }
+
+    /// 登录方式下拉的选项：本端没有内嵌浏览器时隐藏 webview_modes 里的方式。
+    public static func modeOptions(_ driver: JSON, webview: Bool) -> [JSON] {
+        guard let f = modeField(driver) else { return [] }
+        let hidden = Set(webview ? [] : driver["auth"]["webview_modes"].stringArray)
+        return f["options"].array.filter { !hidden.contains($0["value"].str) }
+    }
+
+    /// 当前选中的登录方式（没有登录方式字段时为唯一的那种方式）。
+    public static func currentMode(_ driver: JSON, _ values: [String: JSON]) -> String {
+        guard let f = modeField(driver) else { return driver["auth"]["modes"].stringArray.first ?? "" }
+        let v = values[f["key"].str] ?? DriverForm.defaultOf(f)
+        return v.str
+    }
+
+    /// 登录方式对应的按钮动作。
+    public static func action(_ driver: JSON, mode: String) -> Action {
+        if driver["auth"]["webview_modes"].stringArray.contains(mode) { return .webview }
+        let m = mode.lowercased()
+        if m.contains("cookie") { return .pasteCookie }
+        if m.contains("paste") || m.contains("token") { return .pasteToken }
+        if m.contains("qr") { return .qrcode }
+        if m.contains("device") { return .deviceCode }
+        return .authorize
+    }
+
+    /// 表单里要画成输入框的字段：去掉登录方式字段（在登录区单独显示）与全部 from_auth 字段。
+    public static func formFields(_ driver: JSON, _ values: [String: JSON]) -> [JSON] {
+        let fields = driver["fields"].array
+        let modeKey = driver["auth"]["mode_field"].str
+        return DriverForm.visibleFields(fields, values).filter { f in
+            !f["from_auth"].bool && (modeKey.isEmpty || f["key"].str != modeKey)
+        }
+    }
+
+    /// 已保存配置里的账号名（DriverInfo.account_field 对应的值）。
+    public static func savedAccount(_ driver: JSON, config: JSON) -> String {
+        let key = driver["account_field"].str
+        guard !key.isEmpty else { return "" }
+        let v = config[key]
+        if v.isObject { return "" } // 密钥字段（{"set": true}）不是账号名
+        return v.str.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 登录状态。
+    /// - sessionAccount：本次在表单里刚完成登录时的账号（AuthStep.account，可能为空串）；没有登录过为 nil。
+    /// - storage：编辑已有存储时的存储（含 status 与 config）；添加时为 nil。
+    public static func state(_ driver: JSON, storage: JSON?, values: [String: JSON], sessionAccount: String?) -> State {
+        if let a = sessionAccount { return .signedIn(a) }
+        guard let s = storage else { return .signedOut }
+        // 编辑时改了登录方式：在新方式下还没登录
+        if let f = modeField(driver) {
+            let key = f["key"].str
+            let saved = s["config"].object[key] ?? DriverForm.defaultOf(f)
+            if !DriverForm.same(saved, values[key] ?? DriverForm.defaultOf(f)) { return .signedOut }
+        }
+        if StorageStatus.needsLogin(s["status"].str) { return .needsLogin }
+        return .signedIn(savedAccount(driver, config: s["config"]))
+    }
+
+    /// 编辑已有存储时，登录前要先保存的登录方式（改了登录方式时返回 {mode_field: 新值}，否则 nil）。
+    /// 已有存储的登录总是按已保存的配置开始（POST /storages/{id}/login/start 不收配置）。
+    public static func pendingModeChange(_ driver: JSON, storage: JSON, values: [String: JSON]) -> JSON? {
+        guard let f = modeField(driver) else { return nil }
+        let key = f["key"].str
+        let saved = storage["config"].object[key] ?? DriverForm.defaultOf(f)
+        let now = values[key] ?? DriverForm.defaultOf(f)
+        if DriverForm.same(saved, now) { return nil }
+        return [key: now]
+    }
+}

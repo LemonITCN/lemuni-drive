@@ -82,7 +82,7 @@ struct StoragesView: View {
         }
         .sheet(item: Binding(get: { relogin.map { IdentifiedStorage(json: $0) } }, set: { relogin = $0?.json })) { s in
             NavigationStack {
-                LoginFlowView(storageID: s.json["id"].int64, driverID: nil, config: nil) { _ in
+                LoginFlowView(storageID: s.json["id"].int64, driverID: nil, config: nil) { _, _ in
                     relogin = nil
                     Task { await load(); await model.refreshRoot() }
                 }
@@ -224,7 +224,10 @@ struct DriverPicker: View {
     }
 }
 
-/// 存储表单：字段按 /drivers 的声明通用渲染（不为某个驱动写死字段，spec §6），密钥字段只写不读。
+
+/// 存储表单（docs/desktop.md §6.1.1、docs/drivers.md §3.3）：字段按 /drivers 的声明通用渲染（不为某个驱动写死字段，spec §6），
+/// 密钥字段只写不读。登录方式下拉右边同一行是登录按钮（文字随方式变化），按钮右边是登录状态；
+/// from_auth 字段（Cookie、令牌、账号名等）一律不画输入框，由登录流程写入，粘贴类方式在登录步骤里粘贴。
 struct StorageEditor: View {
     let driver: JSON
     let storage: JSON?
@@ -237,16 +240,29 @@ struct StorageEditor: View {
     @State private var hiddenAI = false
     @State private var disabled = false
     @State private var showAdvanced = false
+    /// 添加存储时完成的登录会话（保存时随 auth_session 提交）。
     @State private var authSession = ""
+    /// 本次在表单里完成登录后的账号（AuthStep.account，可能为空串）；没登录过为 nil。
+    @State private var sessionAccount: String?
+    /// 本次登录完成时的登录方式（换了方式就不再算已登录）。
+    @State private var sessionMode = ""
     @State private var loggingIn = false
+    @State private var preparing = false
     @State private var saving = false
     @State private var errors: [String: DriverForm.FieldError] = [:]
     @State private var message: String?
     @State private var loaded = false
+    /// 编辑时已保存的存储（改了登录方式并先保存后会更新）。
+    @State private var current: JSON?
+
+    /// iOS 有 WKWebView，内嵌官方登录页的方式（AuthInfo.webview_modes）照常显示。
+    static let supportsWebView = true
 
     private var fields: [JSON] { driver["fields"].array }
     private var editing: Bool { storage != nil }
+    private var hasAuth: Bool { !driver["auth"]["modes"].array.isEmpty }
     private var needsAuth: Bool { DriverForm.needsInteractiveAuth(driver, values) }
+    private var mode: String { StorageLogin.currentMode(driver, values) }
 
     var body: some View {
         Form {
@@ -267,33 +283,25 @@ struct StorageEditor: View {
                     }
                 }
             }
-            SwiftUI.Section {
-                ForEach(visible(advanced: false), id: \.self["key"].str) { f in field(f) }
-                if visible(advanced: true).count > 0 {
-                    DisclosureGroup(L("高级", "Advanced"), isExpanded: $showAdvanced) {
-                        ForEach(visible(advanced: true), id: \.self["key"].str) { f in field(f) }
-                    }
-                }
-            }
-            if needsAuth {
+            if hasAuth { loginSection }
+            let basic = StorageLogin.formFields(driver, values).filter { !$0["advanced"].bool }
+            let advanced = StorageLogin.formFields(driver, values).filter { $0["advanced"].bool }
+            if !basic.isEmpty || !advanced.isEmpty {
                 SwiftUI.Section {
-                    Button {
-                        loggingIn = true
-                    } label: {
-                        HStack {
-                            Label(editing ? L("重新登录", "Sign In Again") : L("登录", "Sign In"), systemImage: "person.badge.key")
-                            Spacer()
-                            if !authSession.isEmpty { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    ForEach(basic, id: \.self["key"].str) { f in field(f) }
+                    if !advanced.isEmpty {
+                        DisclosureGroup(L("高级", "Advanced"), isExpanded: $showAdvanced) {
+                            ForEach(advanced, id: \.self["key"].str) { f in field(f) }
                         }
                     }
-                } footer: {
-                    if !authSession.isEmpty { Text(L("已登录，保存后生效", "Signed in. Save to apply.")) }
                 }
             }
             SwiftUI.Section {
                 Toggle(isOn: $readOnly) { labeled(L("只读", "Read-only"), L("禁止写入、删除，包括 AI。", "No writes or deletes, including by AI.")) }
                 Toggle(isOn: $hiddenAI) { labeled(L("对 AI 隐藏", "Hide from AI"), L("MCP 完全看不到这个存储，优先于令牌授权。", "Invisible to MCP, regardless of token scope.")) }
-                if editing { Toggle(L("停用", "Disabled"), isOn: $disabled) }
+                if editing {
+                    Toggle(isOn: $disabled) { labeled(L("停用", "Disabled"), L("停用后不再访问这个存储，也不出现在文件列表里；配置保留，随时可以启用。", "A disabled storage is not accessed and is hidden from Files. Its settings are kept so you can enable it again.")) }
+                }
             }
             if let message {
                 SwiftUI.Section { Text(message).foregroundStyle(.red).font(.footnote) }
@@ -311,16 +319,19 @@ struct StorageEditor: View {
         }
         .sheet(isPresented: $loggingIn) {
             NavigationStack {
-                LoginFlowView(storageID: storage?["id"].int64, driverID: editing ? nil : driver["id"].str,
-                              config: editing ? nil : DriverForm.authPrefill(fields, values)) { session in
+                LoginFlowView(storageID: current?["id"].int64, driverID: editing ? nil : driver["id"].str,
+                              config: editing ? nil : DriverForm.authPrefill(fields, values)) { session, account in
                     loggingIn = false
-                    if !editing { authSession = session } else { model.show(L("已重新登录", "Signed in")) }
+                    sessionAccount = account
+                    sessionMode = mode
+                    if !editing { authSession = session } else { model.show(L("已登录", "Signed in")) }
                 }
             }
         }
         .onAppear {
             guard !loaded else { return }
             loaded = true
+            current = storage
             name = storage?["name"].str ?? ""
             values = DriverForm.initialValues(fields, config: storage?["config"] ?? .null)
             readOnly = storage?["read_only"].bool ?? false
@@ -329,17 +340,137 @@ struct StorageEditor: View {
         }
     }
 
+    // MARK: 登录区
+
+    /// 登录方式下拉 + 登录按钮 + 状态（同一行；手机放不下时状态换到下一行）。
+    @ViewBuilder private var loginSection: some View {
+        let mf = StorageLogin.modeField(driver)
+        SwiftUI.Section {
+            VStack(alignment: .leading, spacing: 8) {
+                if let mf {
+                    fieldLabel(bi(mf), bi(mf, "help", "help_en"), required: false)
+                } else {
+                    Text(L("登录", "Sign In")).font(.subheadline).foregroundStyle(.secondary)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        modePicker(mf)
+                        loginButton
+                        statusView.lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            modePicker(mf)
+                            loginButton
+                            Spacer(minLength: 0)
+                        }
+                        statusView.lineLimit(2)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        } footer: {
+            if !editing && sessionAccount != nil && needsAuth {
+                Text(L("保存后生效", "Save to apply."))
+            }
+        }
+    }
+
+    @ViewBuilder private func modePicker(_ mf: JSON?) -> some View {
+        if let mf {
+            let key = mf["key"].str
+            Picker(bi(mf), selection: Binding(get: { values[key]?.str ?? "" }, set: { v in
+                // 换了登录方式：之前完成的登录作废（添加时的登录会话按原方式取得）
+                if v != (values[key]?.str ?? "") { authSession = ""; sessionAccount = nil }
+                values[key] = .string(v)
+                message = nil
+            })) {
+                ForEach(StorageLogin.modeOptions(driver, webview: Self.supportsWebView), id: \.self["value"].str) { o in
+                    Text(bi(o)).tag(o["value"].str)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var loginButton: some View {
+        if needsAuth {
+            Button { beginLogin() } label: {
+                if preparing { ProgressView().controlSize(.small) } else { Text(loginTitle).lineLimit(1) }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .fixedSize()
+            .disabled(preparing || saving)
+        }
+    }
+
+    private var loginTitle: String {
+        switch StorageLogin.action(driver, mode: mode) {
+        case .qrcode: return L("扫码登录", "Scan QR Code")
+        case .webview: return L("打开官方登录页", "Open Sign-in Page")
+        case .pasteCookie: return L("粘贴 Cookie", "Paste Cookie")
+        case .pasteToken: return L("粘贴令牌", "Paste Token")
+        case .deviceCode: return L("设备码授权", "Device Code")
+        case .authorize: return L("授权", "Authorize")
+        }
+    }
+
+    private var loginState: StorageLogin.State {
+        // 在表单里登录后又换了登录方式：按新方式重新判断
+        let acct = (sessionAccount != nil && sessionMode == mode) ? sessionAccount : nil
+        return StorageLogin.state(driver, storage: current, values: values, sessionAccount: acct)
+    }
+
+    @ViewBuilder private var statusView: some View {
+        if needsAuth {
+            switch loginState {
+            case .signedOut:
+                Text(L("未登录", "Not signed in")).font(.subheadline).foregroundStyle(.secondary)
+            case .signedIn(let account):
+                Label {
+                    Text(account.isEmpty ? L("已登录", "Signed in") : L("已登录：\(account)", "Signed in: \(account)"))
+                        .truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                .font(.subheadline)
+            case .needsLogin:
+                Label(L("需要重新登录", "Sign-in required"), systemImage: "exclamationmark.circle.fill")
+                    .font(.subheadline).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    /// 开始登录。编辑已有存储且改了登录方式时，先把新方式保存下来（已有存储的登录按已保存的配置开始）。
+    private func beginLogin() {
+        message = nil
+        guard editing, let s = current, let change = StorageLogin.pendingModeChange(driver, storage: s, values: values) else {
+            loggingIn = true
+            return
+        }
+        preparing = true
+        Task {
+            defer { preparing = false }
+            do {
+                current = try await model.client.patch("/storages/\(s["id"].int)", ["config": change])
+                loggingIn = true
+            } catch {
+                message = errorText(error)
+            }
+        }
+    }
+
+    // MARK: 字段
+
     private func labeled(_ title: String, _ info: String) -> some View {
         HStack(spacing: 4) {
             Text(title)
             InfoButton(info)
         }
-    }
-
-    /// 可见字段；内嵌登录页这类登录方式在手机客户端上可用（docs/drivers.md §3.1），不做过滤。
-    private func visible(advanced: Bool) -> [JSON] {
-        // 登录得到的字段（Cookie、令牌等）在需要交互登录时由登录流程填写，不显示；不需要时（例如直接粘贴）照常显示
-        DriverForm.visibleFields(fields, values).filter { $0["advanced"].bool == advanced && (!$0["from_auth"].bool || !needsAuth) }
     }
 
     private func binding(_ key: String) -> Binding<String> {
@@ -350,19 +481,26 @@ struct StorageEditor: View {
         let key = f["key"].str
         let title = bi(f)
         let help = bi(f, "help", "help_en")
-        let secretSet = editing && DriverForm.isSecretSet(storage?["config"][key] ?? .null)
+        let secretSet = editing && DriverForm.isSecretSet(current?["config"][key] ?? .null)
         let placeholder = secretSet ? L("已设置，留空保持不变", "Set. Leave blank to keep") : (f["placeholder"].string ?? "")
         VStack(alignment: .leading, spacing: 4) {
             switch f["type"].str {
             case "bool":
-                Toggle(isOn: Binding(get: { values[key]?.bool ?? false }, set: { values[key] = .bool($0) })) {
+                // 「i」放在开关外面：放进开关的标签里时点击会被开关吃掉
+                HStack {
                     fieldLabel(title, help, required: false)
+                    Spacer()
+                    Toggle(title, isOn: Binding(get: { values[key]?.bool ?? false }, set: { values[key] = .bool($0) })).labelsHidden()
                 }
             case "select":
-                Picker(selection: Binding(get: { values[key]?.str ?? "" }, set: { values[key] = .string($0) })) {
-                    ForEach(f["options"].array, id: \.self["value"].str) { o in Text(bi(o)).tag(o["value"].str) }
-                } label: {
+                HStack {
                     fieldLabel(title, help, required: f["required"].bool)
+                    Spacer()
+                    Picker(title, selection: Binding(get: { values[key]?.str ?? "" }, set: { values[key] = .string($0) })) {
+                        ForEach(f["options"].array, id: \.self["value"].str) { o in Text(bi(o)).tag(o["value"].str) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
                 }
             case "textarea":
                 fieldLabel(title, help, required: f["required"].bool)
@@ -388,10 +526,11 @@ struct StorageEditor: View {
         }
     }
 
+    /// 字段标题；有说明才显示「i」（docs/drivers.md §3.3：弹出内容不能为空）。
     private func fieldLabel(_ title: String, _ help: String, required: Bool) -> some View {
         HStack(spacing: 4) {
             Text(title + (required ? " *" : "")).font(.subheadline).foregroundStyle(.secondary)
-            if !help.isEmpty { InfoButton(help) }
+            if !help.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { InfoButton(help) }
         }
     }
 
@@ -410,7 +549,8 @@ struct StorageEditor: View {
             message = L("名称只能用字母、数字、汉字、_ . -，最多 64 个字符", "Use letters, digits, Chinese characters, _ . - (up to 64)")
             return
         }
-        let (config, errs) = DriverForm.build(fields, values, edit: editing, original: storage?["config"] ?? .null,
+        let original = current?["config"] ?? .null
+        let (config, errs) = DriverForm.build(fields, values, edit: editing, original: original,
                                               authorized: !authSession.isEmpty || editing)
         errors = errs
         if !errs.isEmpty {
@@ -427,7 +567,7 @@ struct StorageEditor: View {
         Task {
             defer { saving = false }
             do {
-                if let s = storage {
+                if let s = current {
                     _ = try await model.client.patch("/storages/\(s["id"].int)", b)
                 } else {
                     b["driver"] = JSON(driver["id"].str)
