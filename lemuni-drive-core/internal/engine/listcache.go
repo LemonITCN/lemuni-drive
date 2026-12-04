@@ -10,7 +10,7 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
 )
 
-// 目录列表缓存（docs/spec.md §7.4「先显缓存后刷新」）。
+// 目录列表缓存（docs/spec.md §15.4「先显缓存后刷新」）。
 //
 // 网盘列目录常常要几秒，界面切回已经打开过的目录时应立即显示上次的内容，再在后台刷新。
 // 守护进程常驻，所以缓存放在这里，七个端共用：每个存储实例各自保存最近成功列出的若干目录的第一页

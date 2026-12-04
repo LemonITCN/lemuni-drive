@@ -173,6 +173,8 @@ lemuni-drive version
 - 配置表单由驱动声明（`vfs.DriverInfo.Fields`），Web、桌面、手机、菜单、MCP 都按它渲染，不在界面里写死某个驱动的字段。密钥字段只写不读（§12.3）。
 - 需要用户交互的登录（扫码、设备码、短信验证码、粘贴 Cookie / 令牌、内嵌官方登录页）统一走「交互授权流程」`vfs.Authenticator`：`StartAuth` 返回步骤（二维码内容 / 链接 / 需要输入的字段 / 内嵌登录页描述），`PollAuth` 轮询或提交直到成功、失败或过期，成功后把凭据写回配置。界面只负责展示二维码、输入框与登录页。
 - 网盘的常用登录方式（账号密码、短信验证码、扫码、微信 / QQ / 支付宝等第三方）都保留：能弹出登录页的端（Mac / Windows / Linux 图形客户端、安卓 / iOS / 鸿蒙）优先用「内嵌官方登录页」（步骤 `Kind=webview`）——用户在官方页面里用任意方式登录，人机验证由用户自己完成，程序绝不自动破解验证码；登录成功后客户端按步骤里的判定条件取出 Cookie / 页面里的令牌，经同一个 `/login/poll` 提交给内核，驱动校验后保存。无头版、Web 界面、交互菜单、命令行、MCP 没法内嵌别人的登录页，只提供扫码、粘贴 Cookie / 令牌、开放平台（`DriverInfo.Auth.WebViewModes` 列出要隐藏的方式；服务器只在请求头 `X-Lemuni-Client-Caps: webview` 时才允许开始这类登录）。远程服务器上的存储同样可以这样登录：客户端经 `/api/v1/remotes/{id}/proxy` 在本机显示服务器下发的登录页，取到的凭据原样转发给服务器。契约与各平台读取 Cookie 的要点见 docs/drivers.md §3。
+- 登录方式的界面动作：`DriverInfo.Auth.ModeActions`（JSON `mode_actions`）给出每种登录方式（含登录方式下拉里不需要交互的选项）对应的按钮：`qrcode`（扫码登录）/ `webview`（打开官方登录页）/ `paste_cookie` / `paste_token` / `device`（设备码授权）/ `authorize`（打开授权页、粘贴授权码）/ `none`（不需要登录，保存即可）。界面据此决定按钮文字与图标；没有该键时按方式名推断（`vfs.InferModeAction`，docs/drivers.md §3.4）。
+- 编辑已保存的存储时，`POST /api/v1/storages/{id}/login/start` 可以带 `{"config": {...}}`（表单里还没保存的改动，例如换了登录方式）：引擎按「已保存配置 + 补丁」开始登录，登录成功后把补丁与授权结果一起写回；规则与 `PATCH /storages/{id}` 相同——补丁里改了 Endpoint 字段时必须重新输入全部非登录填写的密钥，否则 400 `invalid_config`，并且旧的密钥与登录凭据都不会带进新地址的登录（写回时清掉）。登录完成前什么都不写；不带请求体时沿用已保存配置。
 - 驱动登录凭据过期（Cookie 失效、refresh_token 用尽）时报 `ErrAuthExpired`，存储状态变为「需要重新登录」，界面与菜单显著提示。
 - 错误统一归类（`vfs.ErrNotExist`、`ErrExist`、`ErrPermission`、`ErrAuthExpired`、`ErrRateLimited`、`ErrQuotaExceeded`、`ErrNotSupported`、`ErrInvalidPath`、`ErrTooLarge`、`ErrConflict`），接口与 MCP 返回稳定的错误码。
 
@@ -184,6 +186,9 @@ lemuni-drive version
 | s3 | S3 兼容 | ✓ | AWS、MinIO、Cloudflare R2、Backblaze B2、七牛、又拍、华为 OBS、京东云、火山 TOS 等，预设端点列表 |
 | oss | 阿里云 OSS | ✓ | 原生 V4 签名（复用 Lemi） |
 | cos | 腾讯云 COS | ✓ | |
+| cos_account | 腾讯云账号（全部存储桶） | 新增（2026-12） | 账号型：SecretId / SecretKey 列出全部地域的存储桶（§6.2） |
+| oss_account | 阿里云账号（全部 Bucket） | 新增（2026-12） | 账号型：AccessKey 列出全部地域的 Bucket（§6.2） |
+| s3_account | S3 兼容账号（全部存储桶） | 新增（2026-12） | 账号型：ListBuckets，按地域分端点的服务商自动识别存储桶地域（§6.2） |
 | baidu | 百度网盘 | ✓ | 登录：网页扫码（Cookie，默认）/ 百度官方登录页（客户端内嵌，账号密码、短信、扫码、第三方）/ 粘贴 Cookie / 开放平台设备码（填自己的 AppKey） |
 | aliyundrive | 阿里云盘 | ✓ | 登录：网页扫码 / 阿里云盘官方登录页（客户端内嵌）/ 粘贴 refresh_token / 开放平台 |
 | webdav | WebDAV | ✓ | 含坚果云、NextCloud、Alist/OpenList 等 |
@@ -198,6 +203,18 @@ lemuni-drive version
 | 115、123pan、quark、uc、tianyi、xunlei、box、pikpak、mega、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
 
 网盘驱动只用账号本身的权益，**不实现绕过会员限速、绕过风控的功能**。
+
+### 6.2 账号型对象存储
+
+`cos_account`、`oss_account`、`s3_account` 用一个云账号（或子账号）的访问密钥添加，一个存储对应账号下能看到的全部存储桶；单桶的 `cos` / `oss` / `s3` 照旧保留，两者互不影响。公共实现在 `internal/drivers/objacct`，进入存储桶后复用各自的单桶实现（`objfs`）。
+
+- `DriverInfo.BucketRoot = true`（JSON `bucket_root`）。根目录第一层是存储桶（目录），条目的 `extra` 带 `region`（地域）、`storage_class`（存储桶默认存储类型，有时）、`created`（创建时间，RFC 3339）与 `bucket: true`；`mod_time` 也是创建时间。根目录不分页。
+- 各存储桶按自己的地域访问（地域来自列存储桶接口的返回，S3 没有时查 GetBucketLocation）。
+- 根目录下不能放文件（`not_supported`）；在根目录建目录 = 新建存储桶，默认不允许，驱动配置 `allow_create_bucket` 打开；不能在这里删除、移动、改名存储桶（`permission_denied`，请到云控制台操作）。跨存储桶的移动 / 复制由引擎读写复制（大文件、目录转传输任务）。
+- 回收站放在各存储桶自己的 `/.lemuni-trash`（驱动实现 `Trasher`），列表里隐藏。
+- 没有容量（`/quota` 返回 `not_supported`）。界面侧栏的副标题显示「N 个存储桶」（列根目录得到）。
+- `DriverInfo.AccountField` 是 `account`：没有交互登录，由驱动第一次列出存储桶后经 `Deps.SaveConfig` 回写账号 ID（腾讯云 UIN、阿里云 UID、S3 的 Owner 显示名或 ID），界面显示「账号：<account>」。
+- 存储桶列表在驱动内存里缓存 30 秒；`GET /fs/list?path=/<存储>&refresh=1` 强制重新读取（在控制台新建了存储桶之后）。
 
 ## 7. 统一命名空间
 
@@ -460,7 +477,7 @@ lemuni-drive version
 | POST | /api/v1/storages/{id}/test | 测试连接 |
 | POST | /api/v1/storages/{id}/login/start、/login/poll | 交互授权（§6） |
 | POST | /api/v1/storages/login/start（未保存的新存储）| 添加时先扫码 |
-| GET | /api/v1/fs/list?path= | 列目录 |
+| GET | /api/v1/fs/list?path=&refresh=&cache= | 列目录（`listed_at`、`etag`；`cache=only` 只读守护进程里的目录缓存，见 §15.4） |
 | GET | /api/v1/fs/stat?path= | |
 | GET | /api/v1/fs/tree?path=&depth= | |
 | GET | /api/v1/fs/find?path=&name=&regex=&type=&min_size=&max_size=&modified_after=&modified_before= | |
@@ -522,6 +539,14 @@ lemuni-drive version
 ### 15.3 事件
 
 SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）、`fp.syncroot`（Windows 同步根的新建、移除、按需下载 / 上传失败：`{id, type, path, error}`）。
+
+### 15.4 目录缓存与 ETag（先显缓存后刷新）
+
+网盘列目录常常要几秒。守护进程给每个存储实例保存最近成功列出的 256 个目录的第一页（驱动原始结果，24 小时内有效；存储配置变化时整体丢弃，经引擎的写操作丢弃受影响目录），七个端共用：
+
+1. 进入目录时先请求 `GET /api/v1/fs/list?path=…&cache=only`：只读缓存、不访问存储、立即返回 `{"items": [...], "next_cursor": "…", "cached": true, "listed_at": "…", "etag": "W/\"…\""}`；没有缓存时 `{"items": [], "cached": false}`（不是错误）。权限过滤与正常列表相同，没有读权限仍是 404。
+2. 有缓存就先显示（顶栏显示细进度条），同时请求正常的 `GET /api/v1/fs/list?path=…`，请求头带 `If-None-Match: <上一步的 etag>`：内容没变返回 304（不必重画），变了返回新列表与新的 `ETag` 响应头。没有缓存就显示骨架并等正常列表。
+3. 正常列表的响应体也带 `listed_at`（从存储读出的时间）与 `etag`（与响应头 `ETag` 相同，只按内容计算，与时间无关）；`refresh=1` 要求驱动跳过它自己的缓存（账号型存储的存储桶列表等）。响应带 `Cache-Control: no-store`，浏览器不会自己缓存或自动发 `If-None-Match`。
 
 ## 16. 后台服务与升级
 

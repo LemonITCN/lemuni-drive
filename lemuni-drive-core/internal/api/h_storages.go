@@ -141,7 +141,7 @@ func (s *Server) hLoginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 可选 {"config": {...}}：表单里尚未保存的改动（例如换了登录方式），按「已保存配置 + 补丁」开始登录，
-	// 登录成功后补丁与结果一起写回（docs/spec.md §6.2）。没有请求体时沿用已保存配置。
+	// 登录成功后补丁与结果一起写回（docs/spec.md §6）。没有请求体时沿用已保存配置。
 	var in struct {
 		Config map[string]any `json:"config"`
 	}

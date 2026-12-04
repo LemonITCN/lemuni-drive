@@ -76,7 +76,7 @@ func (s *Server) hList(w http.ResponseWriter, r *http.Request) {
 }
 
 // listResp 是 /fs/list 的响应：items / next_cursor 与其他分页接口一致；listed_at 是内容从存储读出的时间；
-// etag 与响应头 ETag 相同（按内容计算），cache=only 时 cached 表示是否命中缓存（docs/spec.md §7.4）。
+// etag 与响应头 ETag 相同（按内容计算），cache=only 时 cached 表示是否命中缓存（docs/spec.md §15.4）。
 type listResp struct {
 	Items      []engine.Entry `json:"items"`
 	NextCursor string         `json:"next_cursor,omitempty"`

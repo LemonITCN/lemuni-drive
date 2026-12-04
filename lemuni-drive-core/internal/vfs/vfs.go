@@ -436,7 +436,7 @@ type DriverInfo struct {
 	// 所有界面都不把 FromAuth 字段画成输入框，而是在登录按钮旁边显示「已登录：<账号>」（docs/drivers.md §3.3）。
 	AccountField string `json:"account_field,omitempty"`
 	// BucketRoot 表示账号型对象存储（cos_account / oss_account / s3_account）：根目录第一层是存储桶，
-	// 根目录下不能放文件；桶条目的 Extra 带 region、storage_class、created（docs/spec.md §6.3）。
+	// 根目录下不能放文件；桶条目的 Extra 带 region、storage_class、created（docs/spec.md §6.2）。
 	BucketRoot bool `json:"bucket_root,omitempty"`
 }
 

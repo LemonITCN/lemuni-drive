@@ -114,6 +114,28 @@ macOS 客户端的实现（`lemuni-drive-macos`，2026-12-04）：
 - `show_if` 必须精确：某个登录方式用不到的字段在该方式下不显示。
 - `from_auth` 字段（Cookie、令牌、过期时间、账号名等）不在表单里显示为输入框：由登录流程写入。粘贴 Cookie / 令牌是独立的登录方式，粘贴框在登录步骤（`input`）里，不在表单里。
 - 有账号概念的驱动声明 `DriverInfo.AccountField`（一个 `from_auth` 的非密钥字段，如 `username` / `nickname` / `email`），登录结果必须填它；引擎在 `done` 步骤里回填 `AuthStep.Account`，界面显示「已登录：<账号>」。驱动拿不到账号名时不声明这个字段，界面只显示「已登录」，也不要留一个永远为空的账号字段。
+- 例外：没有交互登录的账号型对象存储（`BucketRoot`，`cos_account` / `oss_account` / `s3_account`）可以把 `AccountField` 指向一个 `from_auth` 字段（`account`），由驱动第一次列出存储桶后经 `Deps.SaveConfig` 回写账号 ID；注册表测试只对这种情况放宽「from_auth 必须有交互登录」。
+
+### 3.4 登录方式的界面动作（`mode_actions`）
+
+`AuthInfo.ModeActions`（JSON `mode_actions`）：`{登录方式: 动作}`，界面据此决定登录按钮的文字与图标（docs/desktop.md「登录方式下拉的右边就是登录按钮」）。取值：
+
+| 动作 | 按钮 | 对应步骤 |
+|---|---|---|
+| `qrcode` | 扫码登录 | `Kind=qrcode` |
+| `webview` | 打开官方登录页 | `Kind=webview`（必须同时在 `WebViewModes` 里，反之亦然） |
+| `paste_cookie` | 粘贴 Cookie | `Kind=input` |
+| `paste_token` | 粘贴令牌 | `Kind=input` |
+| `device` | 设备码授权 | `Kind=url` + `user_code` |
+| `authorize` | 授权（打开授权页，粘贴授权码） | `Kind=input` + `url` |
+| `none` | 无按钮：保存即可 | 不需要交互登录的选项（如 123 云盘开发者密钥） |
+
+- 每个驱动的每种登录方式都必须声明（`Auth.Modes` 全部、登录方式下拉里登记在注册表测试 `nonInteractiveModes` 的选项为 `none`），注册表测试 `TestRegistryFormRules` 强制检查。
+- 界面遇到没有 `mode_actions` 的老内核时按方式名推断，规则与 `vfs.InferModeAction` 相同：含 `cookie` → `paste_cookie`，含 `token` → `paste_token`，含 `qr` → `qrcode`，含 `device` → `device`，含 `login` / 在 `webview_modes` 里 → `webview`，含 `auth` / `code` → `authorize`，其他按 `qrcode`。
+
+### 3.5 编辑存储时带未保存的改动登录
+
+`POST /api/v1/storages/{id}/login/start` 可以带 `{"config": {...}}`：表单里尚未保存的改动（换了登录方式、改了 client_id 等），引擎按「已保存配置 + 补丁」调用 `StartAuth`，登录成功（`done`）后把补丁与授权结果一起写回。改了 `Endpoint` 字段时必须在补丁里重新给出全部非 `from_auth` 的密钥（否则 400 `invalid_config`），旧密钥与旧登录凭据不会带进新地址的登录，写回时清掉没有重新给出的旧密钥。驱动不需要为此做任何事。
 
 ## 4. 各驱动
 
