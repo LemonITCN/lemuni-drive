@@ -656,6 +656,9 @@ internal sealed class OffscreenHost : IDisposable
 
     public void Set(FrameworkElement content, Size size)
     {
+        // 应用资源变化只通知 Window 里的元素，这个 HwndSource 的根收不到深浅色切换：每次挂内容时按当前外观直接设
+        Frame.Background = Theme.BrushOf(Theme.Bg);
+        TextElement.SetForeground(Frame, Theme.BrushOf(Theme.Text));
         if (!ReferenceEquals(Frame.Child, content))
         {
             Frame.Child = null;

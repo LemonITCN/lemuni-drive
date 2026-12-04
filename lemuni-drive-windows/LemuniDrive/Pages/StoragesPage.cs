@@ -374,6 +374,7 @@ internal static class StorageEditor
             if (loginRow != null) loginRow.Visibility = needs ? Visibility.Visible : Visibility.Collapsed;
             if (!needs) return;
             var kind = DriverForm.LoginKind(driver, mode);
+            loginBtn.Child = K.Row(6, K.Icon(kind switch { "qr" => "qr", "web" => "globe", _ => "key" }, 14), K.Label(L.T("win.login." + kind), 12));
             K.SetText(loginBtn, L.T("win.login." + kind));
             loginBtn.IsEnabled = true;
             string text;
@@ -424,7 +425,7 @@ internal static class StorageEditor
         form.Changed += UpdateLogin;
         d.SetBody(K.Col(0,
             K.FormRow(L.T("storages.col_name") + " *", name, L.T("storages.name_info"), 140),
-            loginRow, form,
+            form, loginRow,
             K.FormRow("", K.Col(6, K.Row(4, readOnly, K.Info(L.T("storages.read_only_info"))), K.Row(4, hiddenAI, K.Info(L.T("storages.hidden_ai_info"))), storage != null ? disabled : null), null, 140)), scroll: true);
         UpdateLogin();
         d.AddButton(L.T("common.cancel"), d.Cancel);
