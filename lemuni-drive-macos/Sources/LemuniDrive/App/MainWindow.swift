@@ -37,6 +37,12 @@ class Page: NSViewController {
     /// 子类加载数据。
     func reload() {}
 
+    /// 页面的 actions 变了（例如驱动列表加载完）：让所在窗口（主窗口或设置窗口）重新放工具按钮。
+    func actionsChanged() {
+        if App.main?.current === self { App.main?.refreshToolbar() }
+        App.settings?.refreshActions(for: self)
+    }
+
     override func viewWillAppear() {
         super.viewWillAppear()
         if !loaded { loaded = true; reload() }
@@ -99,6 +105,7 @@ class Page: NSViewController {
 }
 
 /// 主窗口（desktop.md §6.1）：左侧边栏 + 右侧内容（顶部横条 + 页面），统一标题栏工具栏。
+/// 主窗口只用来「用」存储：文件、传输、回收站、定时任务；存储、挂载、远程服务器等管理页都在设置窗口里（SettingsWindowController）。
 final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate {
     let split = NSSplitViewController()
     let sidebar = SidebarController()
@@ -155,26 +162,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         if let p = pages[id] { return p }
         let p: Page
         switch id {
-        case "files": p = FilesPage()
         case "transfers": p = TransfersPage()
         case "trash": p = TrashPage()
         case "jobs": p = JobsPage()
-        case "storages": p = StoragesPage()
-        case "mounts": p = MountsPage()
-        case "remotes": p = RemotesPage()
-        case "users": p = UsersPage()
-        case "tokens": p = TokensPage()
-        case "audit": p = AuditPage()
-        case "settings": p = SettingsPage()
-        case "about": p = AboutPage()
         default: p = FilesPage()
         }
         pages[id] = p
         return p
     }
 
-    /// 切到某页；文件页可以带路径。
+    static let pageIDs: Set<String> = ["files", "transfers", "trash", "jobs"]
+
+    /// 切到某页；文件页可以带路径。管理页（存储、挂载等）转到设置窗口。
     func show(_ id: String, path: String? = nil) {
+        guard Self.pageIDs.contains(id) else { App.delegate?.showSettings(id); return }
         let p = page(id)
         if current !== p {
             current = p

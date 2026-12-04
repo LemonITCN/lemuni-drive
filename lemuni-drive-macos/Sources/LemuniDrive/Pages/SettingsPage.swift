@@ -2,48 +2,33 @@ import AppKit
 import LemuniDriveKit
 import ServiceManagement
 
-/// 设置（对照 Web SettingsView）：通用（客户端自己的：语言、关窗行为、登录时打开、后台服务开机自启、命令行工具）、
-/// 内核设置（回收站天数、时区、本机目录白名单、本机默认 AI 权限、自动升级等）、对外服务（开关、监听 / 反向代理、初始化向导）。
+/// 设置窗口里的三页（对照 Web SettingsView）：
+///   general   通用（客户端自己的：语言、关窗行为、登录时打开、后台服务开机自启、命令行工具）；
+///   server    对外服务（开关、监听 / 反向代理、初始化向导）；
+///   advanced  高级（内核设置：回收站天数、时区、本机目录白名单、本机默认 AI 权限、自动升级等）。
 final class SettingsPage: Page {
-    private let tabs = NSSegmentedControl(labels: ["", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let host = NSView()
-    private var current = "general"
     private var settings: JSON = .null
     private var server: JSON = .null
 
-    init() { super.init("settings") }
+    /// id：general / server / advanced。
+    override init(_ id: String) { super.init(id) }
     required init?(coder: NSCoder) { fatalError() }
 
     override func build() {
-        let ids = ["general", "core", "server"]
-        for (i, k) in ids.enumerated() { tabs.setLabel(tr("settings.tab." + k), forSegment: i) }
-        tabs.selectedSegment = 0
-        tabs.onAction { [weak self] _ in self?.select(tab: ids[max(0, self?.tabs.selectedSegment ?? 0)]) }
-        let top = NSView()
-        tabs.translatesAutoresizingMaskIntoConstraints = false
-        top.addSubview(tabs)
-        NSLayoutConstraint.activate([tabs.centerXAnchor.constraint(equalTo: top.centerXAnchor), tabs.topAnchor.constraint(equalTo: top.topAnchor, constant: 12),
-                                     tabs.bottomAnchor.constraint(equalTo: top.bottomAnchor, constant: -6)])
-        let stack = UI.vstack([top, host], spacing: 0)
-        for v in [top, host] { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
-        host.setContentHuggingPriority(.init(1), for: .vertical)
-        UI.pin(stack, in: view)
-    }
-
-    func select(tab: String) {
-        current = tab
-        tabs.selectedSegment = ["general", "core", "server"].firstIndex(of: tab) ?? 0
-        if loaded { render() }
+        UI.pin(host, in: view)
     }
 
     override func reload() {
         load { [weak self] in
             guard let self else { return }
-            async let s = self.api.get("/settings")
-            async let v = self.api.get("/server")
-            self.settings = try await s
-            self.server = try await v
-            if !AppState.shared.isManaging { AppState.shared.server = self.server }
+            switch self.pageID {
+            case "advanced": self.settings = try await self.api.get("/settings")
+            case "server":
+                self.server = try await self.api.get("/server")
+                if !AppState.shared.isManaging { AppState.shared.server = self.server }
+            default: break
+            }
             self.render()
         }
     }
@@ -51,8 +36,8 @@ final class SettingsPage: Page {
     private func render() {
         host.subviews.forEach { $0.removeFromSuperview() }
         let content: NSView
-        switch current {
-        case "core": content = coreTab()
+        switch pageID {
+        case "advanced": content = coreTab()
         case "server": content = serverTab()
         default: content = generalTab()
         }

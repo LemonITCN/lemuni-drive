@@ -152,6 +152,47 @@ public enum DriverForm {
         return web.contains(v.str)
     }
 
+    /// 当前选中的登录方式（auth.mode_field 的值；只有一种方式时取 auth.modes 的第一项）。
+    public static func currentMode(_ driver: JSON, _ values: [String: JSON]) -> String {
+        let auth = driver["auth"]
+        let mf = auth["mode_field"].str
+        if mf.isEmpty { return auth["modes"].stringArray.first ?? "" }
+        let f = driver["fields"].array.first { $0["key"].str == mf }
+        return (values[mf] ?? (f.map(defaultOf) ?? .null)).str
+    }
+
+    /// 登录按钮的种类（docs/desktop.md §6.1.1：按钮文字随方式变化）。驱动的方式值没有统一分类，按通用约定推断：
+    /// webview_modes 里的是官方登录页；名字含 qr 的是扫码；含 cookie / token 的是粘贴；含 device 的是设备码；其余是授权（OAuth 授权码等）。
+    public enum LoginKind: String, Sendable { case qrcode, webview, cookie, token, device, authorize }
+
+    public static func loginKind(_ driver: JSON, mode: String) -> LoginKind {
+        if driver["auth"]["webview_modes"].stringArray.contains(mode) { return .webview }
+        let m = mode.lowercased()
+        if m.contains("qr") { return .qrcode }
+        if m.contains("cookie") { return .cookie }
+        if m.contains("token") { return .token }
+        if m.contains("device") { return .device }
+        return .authorize
+    }
+
+    /// 表单里要画成输入框的字段：from_auth 字段（Cookie、令牌、账号名等）一律不画，由登录流程写入（docs/drivers.md §3.3）。
+    public static func formFields(_ fields: [JSON]) -> [JSON] { fields.filter { !$0["from_auth"].bool } }
+
+    /// 已保存配置里的账号显示名（DriverInfo.account_field 对应的值），没有时为空串。
+    public static func savedAccount(_ driver: JSON, config: JSON) -> String {
+        let k = driver["account_field"].str
+        guard !k.isEmpty, !isSecretSet(config[k]) else { return "" }
+        let v = config[k]
+        return v.isNull ? "" : v.str.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 字段说明（「i」气泡）：英文界面用 help_en，没有时退回 help；两者都空时为空串（界面不显示「i」）。
+    public static func help(_ f: JSON, english: Bool) -> String {
+        let zh = f["help"].str.trimmingCharacters(in: .whitespacesAndNewlines)
+        let en = f["help_en"].str.trimmingCharacters(in: .whitespacesAndNewlines)
+        return english ? (en.isEmpty ? zh : en) : (zh.isEmpty ? en : zh)
+    }
+
     /// 存储名（spec §7）：字母数字、汉字、_ . -，1～64 个字符。
     public static func validStorageName(_ name: String) -> Bool {
         guard (1...64).contains(name.count), name != ".", name != ".." else { return false }

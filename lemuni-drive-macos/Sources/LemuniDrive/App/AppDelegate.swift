@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await AppState.shared.refreshRoot()
             main?.resetPages()
             main?.refreshChrome()
+            App.settings?.resetPages()
         }
     }
 
@@ -103,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await AppState.shared.refreshRoot()
             main?.resetPages()
             main?.refreshChrome()
+            App.settings?.resetPages()
         }
     }
 
@@ -114,9 +116,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// 打开某页：文件、传输、回收站、定时任务在主窗口；其余（存储、挂载、远程服务器、设置、关于等）在设置窗口。
     func show(page: String, path: String? = nil) {
+        guard MainWindowController.pageIDs.contains(page) else { showSettings(page); return }
         showMainWindow(nil)
         main?.show(page, path: path)
+    }
+
+    /// 设置窗口（⌘,）：tab 为标签页 ID（"settings" 即「通用」）。
+    var settingsWindow: SettingsWindowController?
+
+    func showSettings(_ tab: String = "general") {
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        let w = settingsWindow ?? SettingsWindowController()
+        settingsWindow = w
+        w.select(tab == "settings" ? "general" : tab)
+        w.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// 关窗（desktop.md §8）：默认保留在菜单栏；守护进程无论如何都继续运行。
@@ -180,8 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func openSettings(_ sender: Any?) { show(page: "settings") }
-    @objc func openAbout(_ sender: Any?) { show(page: "about") }
+    @objc func openSettings(_ sender: Any?) { showSettings() }
+    @objc func openAbout(_ sender: Any?) { showSettings("about") }
     @objc func openHelp(_ sender: Any?) {
         if let u = URL(string: "https://github.com/LemonITCN/lemuni-drive") { NSWorkspace.shared.open(u) }
     }
