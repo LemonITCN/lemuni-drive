@@ -153,7 +153,7 @@ type Options struct {
 	Remotes RemoteManager  // 为 nil 时只能列出 / 删除远程服务器
 	// MCP 是 /mcp 的处理器（internal/mcpserver）。请求到达时身份已核对，用 MCPPrincipal(ctx) 取。
 	MCP http.Handler
-	// OAuth 处理 /oauth/* 与 /.well-known/*（internal/oauth），可为 nil。
+	// OAuth 处理 /oauth/* 与 /.well-known/*（internal/oauth），可为 nil；同时实现 OAuthConsent 时开放 Web 授权页接口。
 	OAuth http.Handler
 	// OAuthBearer 校验 /mcp 上的 OAuth 访问令牌（非 lmd_ 前缀的 Bearer），可为 nil。
 	OAuthBearer func(ctx context.Context, raw, ip string) (*tokens.Token, error)
@@ -165,7 +165,11 @@ type Options struct {
 	Home string
 	// MaxUploadSize 单个文件上传上限（0 表示不限制）。
 	MaxUploadSize int64
-	Log           *slog.Logger
+	// UploadQuota 每个账号未完成的断点续传会话声明大小合计上限（0 = 默认 50 GiB，负数 = 不限；本机所有者不限）。
+	UploadQuota int64
+	// UploadSessions 每个账号同时存在的未完成断点续传会话个数上限（0 = 默认 32）。
+	UploadSessions int
+	Log            *slog.Logger
 }
 
 // Server 是接口层。
@@ -286,8 +290,9 @@ func (s *Server) routes(local bool) http.Handler {
 	r.Handle("/mcp", mcpH)
 	r.Handle("/mcp/*", mcpH)
 	if s.opt.OAuth != nil && !local {
-		r.Handle("/oauth/*", s.opt.OAuth)
-		r.Handle("/.well-known/*", s.opt.OAuth)
+		oh := s.withBase(s.opt.OAuth)
+		r.Handle("/oauth/*", oh)
+		r.Handle("/.well-known/*", oh)
 	}
 
 	ui := web.Handler()
@@ -332,6 +337,8 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Post("/me/tokens", s.hTokenCreate)
 		r.Patch("/me/tokens/{id}", s.hTokenUpdate)
 		r.Delete("/me/tokens/{id}", s.hTokenRevoke)
+		r.Post("/oauth/authorize-info", s.hOAuthInfo)
+		r.Post("/oauth/consent", s.hOAuthConsent)
 
 		r.Get("/drivers", s.hDrivers)
 		r.Get("/storages", s.hStorages)

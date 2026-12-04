@@ -17,7 +17,7 @@
 
 第二期（macOS 客户端）：Swift + AppKit 原生界面，功能与 Web 界面逐页对应；内核作为常驻后台服务随安装包提供，界面退出后挂载、传输与定时任务照常运行；File Provider 扩展（Finder 里按需下载的系统级占位）已编入安装包，但守护进程的扩展专用通道尚未实现、系统能否加载自签名扩展尚未在真机确认（docs/desktop.md §9.2）。
 
-尚未完成的部分（详见 spec 中标注「尚未实现」的条目）：MCP 的 OAuth 2.1、Windows / Linux 图形客户端与手机端、客户端在线整包升级、Windows 系统级占位文件（cfapi 内核骨架已在，未真机验证）。百度网盘、阿里云盘只在模拟服务上测试过，真实账号的行为以 `scripts/manual/` 手测为准。
+尚未完成的部分（详见 spec 中标注「尚未实现」的条目）：Windows / Linux 图形客户端与手机端、客户端在线整包升级、Windows 系统级占位文件（cfapi 内核骨架已在，未真机验证）。百度网盘、阿里云盘只在模拟服务上测试过，真实账号的行为以 `scripts/manual/` 手测为准。
 
 ## 安装
 
@@ -174,6 +174,12 @@ claude mcp add --transport http lemuni-drive https://drive.example.com/mcp \
 ```
 
 `lemuni-drive token create` 与 Web 界面会直接生成 Claude Code、Cursor、Codex、VS Code 等客户端的配置片段。
+
+只支持 OAuth 的客户端（或者不想手动粘贴令牌）可以只填地址：客户端会自动发现授权服务器、打开浏览器，在 LemuniDrive 的授权页用账号登录（含两步验证）后勾选授权范围（与 MCP 令牌相同）。授权在「我的 → MCP 令牌」里标为 OAuth，可随时吊销。
+
+```sh
+claude mcp add --transport http lemuni-drive https://drive.example.com/mcp
+```
 
 工具覆盖存储管理与扫码登录、文件读写编辑追加、搜索、直链与分享、本机文件桥（`upload_from_host` / `download_to_host` / `upload_from_url`）、跨存储传输任务、回收站、定时任务、挂载、审计，例如：
 
