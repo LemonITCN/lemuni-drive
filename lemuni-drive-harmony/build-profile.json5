@@ -1,0 +1,28 @@
+{
+  "app": {
+    // 签名不写在这里：DevEco Studio 自动生成的签名（含本机路径与加密口令）挪到 signing.local.json（不入库），
+    // 构建时由 hvigorfile.ts 注入。没有签名时出未签名的 HAP（用于检查编译，装真机必须签名）。
+    "signingConfigs": [],
+    "products": [
+      {
+        "name": "default",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "targetSdkVersion": "6.0.2(22)",
+        "runtimeOS": "HarmonyOS"
+      }
+    ],
+    "buildModeSet": [
+      { "name": "debug" },
+      { "name": "release" }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        { "name": "default", "applyToProducts": ["default"] }
+      ]
+    }
+  ]
+}
