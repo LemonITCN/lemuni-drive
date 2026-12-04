@@ -240,7 +240,11 @@ internal sealed class MainWindow : Window
         return p;
     }
 
-    public void ReloadCurrent() => Current?.Reload();
+    public void ReloadCurrent()
+    {
+        Current?.Reload();
+        SettingsWindow.Instance?.Current?.Reload();
+    }
 
     /// <summary>切换「管理服务器」模式后：清掉各页缓存，回到文件页</summary>
     public void ResetPages()

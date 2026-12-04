@@ -213,8 +213,12 @@ internal sealed class DriverFormView : Flex
     private readonly string? accessoryKey;
     private readonly UIElement? accessory;
 
-    public DriverFormView(List<JObj> fields, JObj? config, bool edit, bool hideFromAuth = true, string? accessoryKey = null, UIElement? accessory = null)
+    /// <summary>登录方式下拉里不显示的选项（本端不支持的 webview 方式）</summary>
+    private readonly ICollection<string> hiddenOptions;
+
+    public DriverFormView(List<JObj> fields, JObj? config, bool edit, bool hideFromAuth = true, string? accessoryKey = null, UIElement? accessory = null, ICollection<string>? hiddenOptions = null)
     {
+        this.hiddenOptions = hiddenOptions ?? Array.Empty<string>();
         this.accessoryKey = accessoryKey;
         this.accessory = accessory;
         Horizontal = false;
@@ -263,7 +267,8 @@ internal sealed class DriverFormView : Flex
             }
             case "select":
             {
-                var opts = f.ArrOrEmpty("options").Objs().Select(o => (Json.AsString(o["value"]), L.Bi(o))).ToList();
+                var opts = f.ArrOrEmpty("options").Objs().Select(o => (Json.AsString(o["value"]), L.Bi(o)))
+                    .Where(o => k != accessoryKey || !hiddenOptions.Contains(o.Item1) || o.Item1 == Json.AsString(v)).ToList();
                 var c = K.Combo(opts, Json.AsString(v), val => Set(k, val), 200);
                 c.HorizontalAlignment = HorizontalAlignment.Left;
                 if (k == accessoryKey && accessory != null)
@@ -346,7 +351,9 @@ internal static class StorageEditor
         var stateText = K.Text("", 12, TK.Text2);
         var loginLine = K.Row(10, loginBtn, K.Row(6, stateDot, stateText));
         loginLine.HorizontalAlignment = HorizontalAlignment.Left;
-        var form = new DriverFormView(fields, savedConfig, storage != null, true, modeField.Length > 0 ? modeField : null, modeField.Length > 0 ? loginLine : null);
+        // 没有 WebView2 运行库时不显示需要内嵌浏览器的登录方式（AuthInfo.webview_modes）
+        var hiddenModes = WebLoginWindow.RuntimeAvailable || Dialog.Suppress ? new List<string>() : auth.Strs("webview_modes");
+        var form = new DriverFormView(fields, savedConfig, storage != null, true, modeField.Length > 0 ? modeField : null, modeField.Length > 0 ? loginLine : null, hiddenModes);
         var savedMode = storage != null ? DriverForm.CurrentMode(driver, DriverForm.InitialValues(fields, savedConfig)) : "";
         var lastMode = DriverForm.CurrentMode(driver, form.Values);
         FrameworkElement? loginRow = hasAuth && modeField.Length == 0 ? K.FormRow(L.T("win.login.row"), loginLine, null, 140) : null;

@@ -44,6 +44,20 @@ internal sealed class WebLoginWindow : Window
     private bool finishing, done;
     public event Action<WebLoginOutcome>? Finished;
 
+    private static bool? runtime;
+
+    /// <summary>本机是否装了 WebView2 运行库（没有时存储表单隐藏需要内嵌浏览器的登录方式，AuthInfo.webview_modes）</summary>
+    public static bool RuntimeAvailable
+    {
+        get
+        {
+            if (runtime is { } r) return r;
+            try { runtime = !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+            catch { runtime = false; }
+            return runtime.Value;
+        }
+    }
+
     public WebLoginWindow(JObj spec)
     {
         this.spec = spec;
