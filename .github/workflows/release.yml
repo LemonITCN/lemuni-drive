@@ -5,6 +5,8 @@
 #   release      打包 lemuni-drive-<版本>-<系统>-<架构>.tar.gz|zip（Windows 为 zip，包内 lemuni-drive(.exe) + README.md + LICENSE）、
 #                SHA256SUMS、SHA256SUMS.sig（Ed25519；程序在线升级只认这个签名），核对包布局，创建 GitHub Release
 #   docker       ghcr.io/lemonitcn/lemuni-drive:<版本>（linux/amd64、linux/arm64）；正式版另打 latest，版本号带 - 的为预发布
+#   client-windows  Windows 客户端安装包 LemuniDrive-<版本>-windows-<x64|arm64>-setup.exe 与免安装 zip（暂不签名），
+#                并入 SHA256SUMS（随后一起做 Ed25519 签名）与 Release
 #
 # 图形客户端与手机端在后续阶段加入（见文件末尾的占位注释）。
 #
@@ -138,9 +140,43 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  client-windows:
+    name: Windows 客户端安装包
+    needs: ci
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: Inno Setup
+        run: |
+          if command -v iscc >/dev/null 2>&1 || [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || [ -x "/c/Program Files/Inno Setup 6/ISCC.exe" ]; then
+            echo "已有 Inno Setup 6"
+          else
+            choco install innosetup -y --no-progress
+          fi
+      - name: 构建安装包
+        run: OUT="$PWD/dist-client" bash scripts/build-windows.sh --version "$GITHUB_REF_NAME" --installer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-client-windows
+          path: |
+            dist-client/LemuniDrive-*-windows-*-setup.exe
+            dist-client/LemuniDrive-*-windows-*-portable.zip
+          if-no-files-found: error
+          retention-days: 5
+
   release:
     name: 打包、签名并发布 Release
-    needs: [packages, macos-sign]
+    needs: [packages, macos-sign, client-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -162,6 +198,19 @@ jobs:
           path: dist/build
       - name: 打包与 SHA256SUMS
         run: scripts/build.sh --package-only --version "$GITHUB_REF_NAME" all
+      - name: 取 Windows 客户端并入 SHA256SUMS（签名之前）
+        uses: actions/download-artifact@v8
+        with:
+          name: release-client-windows
+          path: dist
+      - name: Windows 客户端校验和
+        run: |
+          cd dist
+          shopt -s nullglob
+          files=(LemuniDrive-*-windows-*-setup.exe LemuniDrive-*-windows-*-portable.zip)
+          [ ${#files[@]} -eq 4 ] || { echo "::error::Windows 客户端产物数量不对：${files[*]}"; exit 1; }
+          sha256sum "${files[@]}" >> SHA256SUMS
+          LC_ALL=C sort -k2 -o SHA256SUMS SHA256SUMS
       - name: 发布签名（Ed25519，私钥必须与程序内置公钥匹配）
         working-directory: lemuni-drive-core
         env:
@@ -210,7 +259,7 @@ jobs:
             echo "校验：\`sha256sum -c SHA256SUMS\`；SHA256SUMS.sig 是 Ed25519 签名，程序在线升级（\`lemuni-drive update\`）会自动验证。"
           } > "$RUNNER_TEMP/notes.md"
           shopt -s nullglob
-          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/SHA256SUMS dist/SHA256SUMS.sig)
+          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/LemuniDrive-"$V"-windows-*-setup.exe dist/LemuniDrive-"$V"-windows-*-portable.zip dist/SHA256SUMS dist/SHA256SUMS.sig)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "LemuniDrive $V" --notes-file "$RUNNER_TEMP/notes.md"
@@ -276,7 +325,7 @@ jobs:
   # client-macos:      macos-26；lemuni-drive-macos（Swift/AppKit + File Provider 扩展）→ LemuniDrive-<版本>-macos-universal.dmg
   #                    主程序用 MACOS_CERT_P12 / MACOS_CERT_PASSWORD / MACOS_SIGN_IDENTITY 的 20 年自签名证书；
   #                    File Provider 扩展按 spec §9.2 用 Apple 签发的证书（APPLE_* Secrets，届时再加）。
-  # client-windows:    windows-2025；lemuni-drive-windows（WPF net48）→ LemuniDrive-<版本>-windows-x64-setup.exe 与 ARM64 版，内置 WinFsp。
+  # client-windows:    已加入（上面的 client-windows 作业）；代码签名证书就绪后在这里给 exe 与安装包签名。
   # client-linux:      ubuntu-24.04 与 ubuntu-24.04-arm；lemuni-drive-linux（Rust + GTK4）→ .deb / .rpm / .AppImage（x86_64、ARM64）。
   # client-android:    ubuntu-24.04；lemuni-drive-android → APK + AAB（ANDROID_KEYSTORE_* Secrets）。
   # client-ios:        macos-26；lemuni-drive-ios → TestFlight（APPLE_* Secrets）。

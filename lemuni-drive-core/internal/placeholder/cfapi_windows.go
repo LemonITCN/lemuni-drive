@@ -353,6 +353,8 @@ type SyncRoot struct {
 	since      time.Time
 	dirHandle  windows.Handle
 	connected  bool
+	// pinBusy 是正在按固定 / 取消固定属性下载或释放的本机路径（避免同一文件重复处理）。
+	pinBusy sync.Map
 }
 
 // Supported 报告本机是否支持 Cloud Files API。
@@ -885,8 +887,9 @@ func (s *SyncRoot) watch() {
 	// 启动时扫描一次，处理离线期间的修改。
 	s.scan()
 	buf := make([]byte, 64<<10)
+	// 属性变化：资源管理器自带的「始终保留在此设备上 / 释放空间」只改文件的 PINNED / UNPINNED 属性，由 checkPinAttr 处理
 	mask := uint32(windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_CHANGE_DIR_NAME |
-		windows.FILE_NOTIFY_CHANGE_LAST_WRITE | windows.FILE_NOTIFY_CHANGE_SIZE)
+		windows.FILE_NOTIFY_CHANGE_LAST_WRITE | windows.FILE_NOTIFY_CHANGE_SIZE | windows.FILE_NOTIFY_CHANGE_ATTRIBUTES)
 	for s.ctx.Err() == nil {
 		var n uint32
 		if err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), true, mask, &n, nil, 0); err != nil {
@@ -917,6 +920,9 @@ func (s *SyncRoot) watch() {
 			if action == windows.FILE_ACTION_ADDED || action == windows.FILE_ACTION_MODIFIED || action == windows.FILE_ACTION_RENAMED_NEW_NAME {
 				if rel, ok := s.relFromLocal(filepath.Join(s.path, name)); ok {
 					s.schedule(rel)
+				}
+				if action == windows.FILE_ACTION_MODIFIED {
+					s.checkPinAttr(filepath.Join(s.path, name))
 				}
 			}
 			if next == 0 {
@@ -1150,4 +1156,65 @@ func (s *SyncRoot) walkFiles(root string, fn func(p string)) {
 		}
 		return nil
 	})
+}
+
+// ---- 资源管理器自带的固定 / 释放空间 ----
+
+const (
+	fileAttrPinned   = 0x00080000 // FILE_ATTRIBUTE_PINNED
+	fileAttrUnpinned = 0x00100000 // FILE_ATTRIBUTE_UNPINNED
+)
+
+// checkPinAttr 按文件的固定属性补做下载或释放：资源管理器（Windows 10 1709 起）对同步根里的文件提供「始终保留在此设备上」
+// 「释放空间」，它们只设置 PINNED / UNPINNED 属性，下载与释放由同步提供者完成。目录的属性由系统传给子项，这里只处理文件。
+func (s *SyncRoot) checkPinAttr(lp string) {
+	p16, err := windows.UTF16PtrFromString(lp)
+	if err != nil {
+		return
+	}
+	attrs, err := windows.GetFileAttributes(p16)
+	if err != nil || attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return
+	}
+	recall := attrs&fileAttrRecallOnDataAcces != 0
+	var hydrate bool
+	switch {
+	case attrs&fileAttrPinned != 0 && recall:
+		hydrate = true
+	case attrs&fileAttrUnpinned != 0 && !recall:
+		hydrate = false
+	default:
+		return
+	}
+	if _, busy := s.pinBusy.LoadOrStore(strings.ToLower(lp), true); busy {
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer s.pinBusy.Delete(strings.ToLower(lp))
+		if s.ctx.Err() != nil {
+			return
+		}
+		fh, err := openForAttrs(lp, false)
+		if err != nil {
+			return
+		}
+		defer windows.CloseHandle(fh)
+		rel, _ := s.relFromLocal(lp)
+		if hydrate {
+			r1, _, _ := procCfHydratePlaceholder.Call(uintptr(fh), 0, ^uintptr(0), 0, 0)
+			if err := hr("下载占位文件", r1); err != nil {
+				s.fail(Event{Type: "hydrate.failed", Path: rel, Error: err.Error()})
+			}
+			return
+		}
+		if isPH, inSync := placeholderState(fh); !isPH || !inSync {
+			return // 还没上传的修改不释放
+		}
+		r1, _, _ := procCfDehydratePlaceholder.Call(uintptr(fh), 0, ^uintptr(0), 0, 0)
+		if err := hr("释放空间", r1); err != nil {
+			s.fail(Event{Type: "dehydrate.failed", Path: rel, Error: err.Error()})
+		}
+	}()
 }

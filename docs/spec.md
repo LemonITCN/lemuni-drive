@@ -473,6 +473,10 @@ lemuni-drive version
 | GET | /api/v1/fp/item?root=&path=\|id= | 单个条目：稳定标识 `id`、`parent_id`、`content_version`、`metadata_version` 等 |
 | GET | /api/v1/fp/changes?root=&anchor=&limit= | 自锚点以来的变更 `{changes: [{type: "update", item} \| {type: "delete", id, path}], anchor, more}`；不带 anchor 只回当前锚点；锚点失效 410 `sync_anchor_expired` |
 | PUT | /api/v1/fp/content?root=&path=&if_version=\|if_absent=1 | 条件写入；版本不符 409 `conflict`（`detail.current` 为云端条目，云端已删除时 `detail.deleted`） |
+| GET/POST | /api/v1/fp/syncroots | Windows 同步根（Cloud Files）：列表 `{items, supported, reason}`、新建 `{name, source, path?}`（新建即连接；配置存 `<数据目录>/syncroots.json`，docs/desktop.md §9.3、§12） |
+| DELETE | /api/v1/fp/syncroots/{id} | 断开、注销同步根并删除配置（已下载的文件留在原目录） |
+| POST | /api/v1/fp/syncroots/{id}/reconnect | 重新连接（连接失败、源存储重新登录之后） |
+| POST | /api/v1/fp/syncroots/pin \| /free | 资源管理器右键「始终保留在此设备上 `{path, pinned}`」/「释放空间 `{path}`」：`path` 是本机路径，守护进程找到它所在的同步根 |
 
 接口层身份规则（`internal/api`）：本机控制通道上的请求一律是本机所有者；对外服务上 Cookie 会话的非 GET 请求必须带 `X-Lemuni-CSRF` 且来源（Origin / Referer）是本站，响应头 `X-Lemuni-CSRF` 总是带当前令牌；`Authorization: Bearer lmdv_…` 为设备令牌；`lmd_…`（MCP 令牌）只能用于 `/mcp`。权限在 JSON 里一律用名字（`"read"` 等，解析时也接受 0–4 的整数）。
 
@@ -486,7 +490,7 @@ lemuni-drive version
 
 ### 15.3 事件
 
-SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）。
+SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）、`fp.syncroot`（Windows 同步根的新建、移除、按需下载 / 上传失败：`{id, type, path, error}`）。
 
 ## 16. 后台服务与升级
 
