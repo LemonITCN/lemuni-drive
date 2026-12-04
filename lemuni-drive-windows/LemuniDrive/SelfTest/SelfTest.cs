@@ -224,12 +224,18 @@ internal static class SelfTest
         Page("files-split", () =>
         {
             w.Navigate("files", "/Workspace");
-            w.ActiveTab!.ToggleSplit(pane());
-            pane().Navigate("/Archive/Documents");
-            pane().SetViewMode("list");
+            var left = pane();
+            left.SetViewMode("cards");
+            w.ActiveTab!.ToggleSplit(left);
+            Ui.Pump(200);
+            var right = w.ActiveTab!.Panes[1];
+            right.Navigate("/Archive/Documents");
+            right.SetViewMode("list");
+            right.SelectFirstForTest(1);
+            w.ActiveTab!.SetFocus(1);
             ShotMain("files-split");
-            pane().SetViewMode("cards");
-            w.ActiveTab!.ToggleSplit(pane());
+            right.SetViewMode("cards");
+            w.ActiveTab!.ToggleSplit(right);
         });
         Page("files-tabs", () =>
         {

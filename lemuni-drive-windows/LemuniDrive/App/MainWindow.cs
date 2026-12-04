@@ -32,6 +32,7 @@ internal sealed class MainWindow : Window
     /// <summary>主区当前显示的页面（传输、回收站、定时任务）；null 为浏览标签</summary>
     private string? pageId;
     private readonly PageFrame frame = new();
+    public string? PageId => pageId;
     public Page? Current => pageId != null && pages.TryGetValue(pageId, out var p) ? p : null;
     private bool quitting;
 
@@ -315,6 +316,7 @@ internal sealed class MainWindow : Window
             Region.Detach(c);
             contentHost.Child = c;
         }
+        dock.Refresh();
     }
 
     // ---------- 会话（关闭重开后恢复全部标签） ----------
@@ -628,23 +630,18 @@ internal sealed class MainWindow : Window
 
     private Btn AddStorageButton()
     {
-        var b = new Btn
-        {
-            Child = K.Row(10, K.Icon("add", 14, TK.Text2), K.Text(L.T("win.side.add_storage"), 12.5, TK.Text2)), Padding = new Thickness(12, 9, 12, 9),
-            CornerRadius = new CornerRadius(12), NormalKey = null, HoverKey = TK.Surface2, BorderThickness = new Thickness(1), Margin = new Thickness(0, 2, 0, 0),
-        };
-        // 虚线边框
-        b.BorderBrush = DashedBrush();
+        // 虚线圆角边框：用描边虚线的矩形垫在内容下面（画刷拉伸会把虚线拉变形）
+        var dash = new System.Windows.Shapes.Rectangle { RadiusX = 12, RadiusY = 12, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 3 }, SnapsToDevicePixels = true, IsHitTestVisible = false };
+        dash.Stroke = Theme.BrushOf(Colors2.Mix(Theme.Line, Theme.Text3, 0.35));
+        var row = K.Row(10, K.Icon("add", 14, TK.Text2), K.Text(L.T("win.side.add_storage"), 12.5, TK.Text2));
+        row.Margin = new Thickness(12, 9, 12, 9);
+        var g = new Grid();
+        g.Children.Add(dash);
+        g.Children.Add(row);
+        var b = new Btn { Child = g, CornerRadius = new CornerRadius(12), NormalKey = null, HoverKey = TK.Surface2, Margin = new Thickness(0, 2, 0, 0) };
         b.Click += () => StoragesPage.AddStorage(StoragesPage.Changed);
         AutomationProperties2.SetName(b, L.T("win.side.add_storage"));
         return b;
-    }
-
-    private static Brush DashedBrush()
-    {
-        var pen = new Pen(Theme.BrushOf(Colors2.Mix(Theme.Line, Theme.Text3, 0.35)), 1) { DashStyle = new DashStyle(new double[] { 4, 3 }, 0) };
-        var g = new GeometryDrawing(null, pen, new RectangleGeometry(new Rect(0, 0, 100, 40), 12, 12));
-        return new DrawingBrush(g) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(-0.5, -0.5, 101, 41) };
     }
 
     private Btn NavRow(string text, string icon, bool selected, Action go, string badge = "", double indent = 0, bool attention = false)
@@ -1057,7 +1054,8 @@ internal sealed class TransferDock : Border
     {
         var jobs = AppState.Running.Values.Select(t => (Title: TransfersPage.TaskTitle(t), Done: t.Long("bytes_done"), Total: t.Long("bytes_total"), Speed: t.Num("speed")))
             .Concat(LocalTransfers.Jobs.Where(j => j.State == "running").Select(j => (Title: j.Name, j.Done, j.Total, j.Speed))).ToList();
-        if (jobs.Count == 0)
+        // 传输页本身已经列出全部传输：不再叠一个浮层
+        if (jobs.Count == 0 || MainWindow.Instance?.PageId == "transfers")
         {
             Visibility = Visibility.Collapsed;
             return;

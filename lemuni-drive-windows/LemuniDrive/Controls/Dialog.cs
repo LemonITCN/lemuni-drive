@@ -70,7 +70,7 @@ internal class Dialog : Window
         ErrorText.Visibility = Visibility.Collapsed;
         // 底部错误与按钮同一行：按钮一般不超过 200 宽，错误文字占其余部分（太窄会挤成很多行）
         ErrorText.MaxWidth = Math.Max(200, width - 200);
-        footerHost = K.Box(K.Row(8, K.Grow(ErrorText), Footer), TK.BgAlt, 0, TK.Border, new Thickness(18, 10, 18, 10), new Thickness(0, 1, 0, 0));
+        footerHost = K.Box(K.Row(8, K.Grow(new Border { Child = ErrorText }), Footer), TK.BgAlt, 0, TK.Border, new Thickness(18, 10, 18, 10), new Thickness(0, 1, 0, 0));
 
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = height == null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });

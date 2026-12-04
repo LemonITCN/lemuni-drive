@@ -145,6 +145,7 @@ internal sealed class FilesPane : Border
             e.Handled = true;
         };
 
+        content.ClipToBounds = true;
         content.Children.Add(body);
         content.Children.Add(notice);
         notice.VerticalAlignment = VerticalAlignment.Top;
@@ -236,6 +237,7 @@ internal sealed class FilesPane : Border
             forward.Clear();
         }
         var changed = p != path;
+        if (Browse.StorageOf(p) != Browse.StorageOf(path)) quota = new JObj();
         path = p;
         if (changed)
         {
@@ -426,7 +428,14 @@ internal sealed class FilesPane : Border
         notice.Visibility = Visibility.Collapsed;
         if (!hasData)
         {
-            if (error != null) SetBody(StateView("error", L.T("common.load_failed"), Errors.Text(error), K.Button(L.T("common.retry"), () => Reload(), "refresh")));
+            if (error != null)
+            {
+                // 登录过期：直接给「重新登录」
+                var st = StorageEntry;
+                var relogin = Errors.Code(error) == "auth_expired" && st != null && st.Str("kind") == "storage"
+                    ? K.Primary(L.T("storages.relogin"), () => StoragesPage.OpenByName(st.Str("name"), true), "key") : null;
+                SetBody(StateView("error", L.T("common.load_failed"), Errors.Text(error), relogin, K.Button(L.T("common.retry"), () => Reload(), "refresh")));
+            }
             else if (canceled) SetBody(StateView("info", L.T("win.files.canceled"), null, K.Button(L.T("common.retry"), () => Reload(), "refresh")));
             else SetBody(LoadingView());
             UpdateFooter();
@@ -441,7 +450,12 @@ internal sealed class FilesPane : Border
             notice.Margin = new Thickness(12, 4, 12, 0);
             notice.Visibility = Visibility.Visible;
         }
-        if (shown.Count == 0) SetBody(EmptyView());
+        if (shown.Count == 0)
+        {
+            cards.SetItems(shown, false);
+            list.SetItems(shown);
+            SetBody(EmptyView());
+        }
         else if (view.View == "list")
         {
             list.SetColumns(Columns());
@@ -619,7 +633,7 @@ internal sealed class FilesPane : Border
 
     private void UpdateFooter()
     {
-        var sel = hasData ? CurrentSelection.Count : 0;
+        var sel = hasData && shown.Count > 0 ? CurrentSelection.Count : 0;
         var n = shown.Count;
         footerLeft.Text = !hasData ? "" : (sel > 0 ? L.T("files.count_selected", "n", n, "s", sel) : L.T("files.count", "n", n)) + (truncated ? " · " + L.T("files.truncated") : "");
         footerRight.Text = quota.Long("total") > 0 ? L.T("files.quota", "used", Fmt.Bytes(quota.Long("used")), "total", Fmt.Bytes(quota.Long("total"))) : "";
@@ -1281,6 +1295,7 @@ internal sealed class FilesPane : Border
         cts?.Cancel();
         generation++;
         path = p;
+        quota = new JObj();
         view = new ViewState { View = viewMode, Size = Prefs.DefaultCardSize, Sort = view.Sort, Desc = view.Desc };
         raw = items;
         hasData = true;
@@ -1296,6 +1311,7 @@ internal sealed class FilesPane : Border
         cts?.Cancel();
         generation++;
         path = p;
+        quota = new JObj();
         view = new ViewState { View = viewMode, Size = Prefs.DefaultCardSize };
         raw = new List<JObj>();
         hasData = false;
