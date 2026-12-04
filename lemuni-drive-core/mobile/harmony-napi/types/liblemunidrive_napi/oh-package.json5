@@ -1,0 +1,6 @@
+{
+  "name": "liblemunidrive_napi.so",
+  "types": "./Index.d.ts",
+  "version": "1.0.0",
+  "description": "LemuniDrive 内核 NAPI 模块的类型声明"
+}
