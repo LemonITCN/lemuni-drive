@@ -81,6 +81,31 @@ final class LocalTransfers: ObservableObject {
         return item
     }
 
+    /// 上传本机文件或文件夹（文件夹递归：先建目录再逐个上传）。来自「文件」App 拖入、系统剪贴板粘贴。
+    func uploadItem(at url: URL, name: String, to dir: String) {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return }
+        if !isDir.boolValue {
+            upload(file: url, name: name, to: dir)
+            return
+        }
+        let client = self.client
+        Task {
+            let target = Paths.join(dir, name)
+            do {
+                _ = try await client.post("/fs/mkdir", ["path": JSON(target)])
+            } catch let e as APIError where e.status == 409 {
+                // 已存在：往里面上传
+            } catch {
+                AppModel.shared.fail(error)
+                return
+            }
+            let kids = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            for k in kids { self.uploadItem(at: k, name: k.lastPathComponent, to: target) }
+            AppModel.shared.notifyChanged(dir)
+        }
+    }
+
     /// 下载到 App 临时目录（预览、分享、存储到「文件」用）。返回本地文件。
     func download(path: String, name: String, size: Int64) async throws -> URL {
         let item = Item(kind: .download, name: name, path: path, total: size)

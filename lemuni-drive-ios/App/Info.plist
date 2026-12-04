@@ -36,6 +36,22 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<!-- 复制 / 拖拽条目时剪贴板上的私有类型（统一路径 + 是否剪切），只在本 App 内可见，见 FilePasteboard.swift -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>cn.lemonit.lemunidrive.items</string>
+			<key>UTTypeDescription</key>
+			<string>LemuniDrive Items</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict/>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

@@ -246,7 +246,7 @@ add(ext_target, {"isa": "PBXNativeTarget", "buildConfigurationList": ext_cfg, "b
 
 app_target = oid("target", "app")
 app_phases, app_deps = phases("app", [app_refs[f] for f in app_sources] + [shared_refs[f] for f in shared_sources],
-                              [assets, app_strings], ["LemuniDriveKit"])
+                              [assets, app_strings], ["LemuniDriveKit", "LemuniDriveUI"])
 embed = oid("phase", "app", "embed")
 add(embed, {"isa": "PBXCopyFilesBuildPhase", "buildActionMask": "2147483647", "dstPath": q(""), "dstSubfolderSpec": "13",
             "files": [build_file("app-embed", ext_product, settings={"ATTRIBUTES": ["RemoveHeadersOnCopy"]})],

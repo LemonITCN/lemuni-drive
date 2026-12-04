@@ -320,7 +320,7 @@ struct StorageEditor: View {
         .sheet(isPresented: $loggingIn) {
             NavigationStack {
                 LoginFlowView(storageID: current?["id"].int64, driverID: editing ? nil : driver["id"].str,
-                              config: editing ? nil : DriverForm.authPrefill(fields, values)) { session, account in
+                              config: editing ? pendingLoginConfig : DriverForm.authPrefill(fields, values)) { session, account in
                     loggingIn = false
                     sessionAccount = account
                     sessionMode = mode
@@ -399,7 +399,11 @@ struct StorageEditor: View {
     @ViewBuilder private var loginButton: some View {
         if needsAuth {
             Button { beginLogin() } label: {
-                if preparing { ProgressView().controlSize(.small) } else { Text(loginTitle).lineLimit(1) }
+                if preparing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Label(loginTitle, systemImage: loginSymbol).lineLimit(1)
+                }
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -416,6 +420,19 @@ struct StorageEditor: View {
         case .pasteToken: return L("粘贴令牌", "Paste Token")
         case .deviceCode: return L("设备码授权", "Device Code")
         case .authorize: return L("授权", "Authorize")
+        case .none: return L("登录", "Sign In")
+        }
+    }
+
+    /// 登录按钮图标（按 AuthInfo.mode_actions，缺省时按方式名推断）。
+    private var loginSymbol: String {
+        switch StorageLogin.action(driver, mode: mode) {
+        case .qrcode: return "qrcode.viewfinder"
+        case .webview: return "globe"
+        case .pasteCookie: return "doc.on.clipboard"
+        case .pasteToken: return "key"
+        case .deviceCode: return "laptopcomputer.and.iphone"
+        case .authorize, .none: return "person.badge.key"
         }
     }
 
@@ -445,23 +462,16 @@ struct StorageEditor: View {
         }
     }
 
-    /// 开始登录。编辑已有存储且改了登录方式时，先把新方式保存下来（已有存储的登录按已保存的配置开始）。
+    /// 开始登录。编辑已有存储且表单里换了登录方式时，把新方式随 login/start 一起提交（{"config": …}），不必先保存。
     private func beginLogin() {
         message = nil
-        guard editing, let s = current, let change = StorageLogin.pendingModeChange(driver, storage: s, values: values) else {
-            loggingIn = true
-            return
-        }
-        preparing = true
-        Task {
-            defer { preparing = false }
-            do {
-                current = try await model.client.patch("/storages/\(s["id"].int)", ["config": change])
-                loggingIn = true
-            } catch {
-                message = errorText(error)
-            }
-        }
+        loggingIn = true
+    }
+
+    /// 编辑已有存储时登录要带上的未保存改动（换了登录方式时为 {mode_field: 新值}）。
+    private var pendingLoginConfig: JSON? {
+        guard editing, let s = current else { return nil }
+        return StorageLogin.pendingModeChange(driver, storage: s, values: values)
     }
 
     // MARK: 字段

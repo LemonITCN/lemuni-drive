@@ -27,6 +27,9 @@ final class AppModel: ObservableObject {
     @Published var bootError: String?
     @Published var info: JSON = .null
     @Published var roots: [JSON] = []
+    /// 各存储的容量（/quota）与账号型存储的桶数，侧栏卡片用；键为存储名。
+    @Published var quotas: [String: JSON] = [:]
+    @Published var bucketCounts: [String: Int] = [:]
     @Published var tasks: [JSON] = []
     @Published var server: JSON = .null
     @Published var eventsConnected = false
@@ -64,6 +67,19 @@ final class AppModel: ObservableObject {
     var coreVersion: String { LMDEngine.shared.version }
 
     var activeTaskCount: Int { tasks.filter(TaskState.isActive).count + transfers.activeCount }
+    /// 进行中的传输的总进度（传输浮层用；没有可算的总量时为 nil）。
+    var overallFraction: Double? {
+        var done = 0.0, total = 0.0
+        for t in tasks where TaskState.isActive(t) && t["bytes_total"].double > 0 {
+            done += t["bytes_done"].double
+            total += t["bytes_total"].double
+        }
+        for i in transfers.items where i.state == .running && i.total > 0 {
+            done += Double(i.done)
+            total += Double(i.total)
+        }
+        return total > 0 ? min(1, done / total) : nil
+    }
     var needsLoginCount: Int { roots.filter { StorageStatus.needsLogin($0["status"].str) }.count }
 
     // MARK: 启动
@@ -92,6 +108,7 @@ final class AppModel: ObservableObject {
             await refreshRoot()
             await refreshTasks()
             await refreshServer()
+            await refreshStorageMeta()
             await FilesAppIntegration.shared.reconcile()
         }
     }
@@ -139,7 +156,10 @@ final class AppModel: ObservableObject {
             let dst = data["spec"]["dst"].str
             if !dst.isEmpty { notifyChanged(Paths.parent(dst)) }
         case "storage.status":
-            Task { await refreshRoot() }
+            Task {
+                await refreshRoot()
+                await refreshStorageMeta()
+            }
             notifyChanged("/")
         case "fs.changed":
             let p = data["path"].str
@@ -155,6 +175,7 @@ final class AppModel: ObservableObject {
     }
 
     func notifyChanged(_ dir: String) {
+        BrowseStores.shared.cache.invalidate(dir)
         NotificationCenter.default.post(name: .lemuniFSChanged, object: nil, userInfo: ["path": dir])
     }
 
