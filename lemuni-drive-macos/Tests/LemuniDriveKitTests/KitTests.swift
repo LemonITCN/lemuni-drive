@@ -220,6 +220,38 @@ final class FmtTests: XCTestCase {
         XCTAssertEqual(LemuniClient.requestHeaders([("X-Lemuni-Client-Caps", "webview,x")], userAgent: "UA").filter { $0.0 == "X-Lemuni-Client-Caps" }.count, 1)
     }
 
+    func testLoginKindAccountAndFormFields() {
+        let driver: JSON = ["account_field": "username",
+                            "auth": ["modes": ["web_qrcode", "web_login", "paste_cookie", "paste_token", "openapi_device", "auth_code"],
+                                     "mode_field": "login_mode", "webview_modes": ["web_login", "oauth_web"]],
+                            "fields": [["key": "login_mode", "type": "select", "options": [["value": "web_qrcode"], ["value": "web_login"]]],
+                                       ["key": "cookie", "type": "textarea", "secret": true, "from_auth": true, "help": "c"],
+                                       ["key": "username", "type": "text", "from_auth": true],
+                                       ["key": "root_path", "type": "path", "help": "根目录", "help_en": "Root"]]]
+        let kind = { (m: String) in DriverForm.loginKind(driver, mode: m) }
+        XCTAssertEqual(kind("web_qrcode"), .qrcode)
+        XCTAssertEqual(kind("open_qrcode"), .qrcode)
+        XCTAssertEqual(kind("web_login"), .webview)
+        XCTAssertEqual(kind("oauth_web"), .webview, "webview_modes 优先于名字")
+        XCTAssertEqual(kind("paste_cookie"), .cookie)
+        XCTAssertEqual(kind("paste_token"), .token)
+        XCTAssertEqual(kind("openapi_device"), .device)
+        XCTAssertEqual(kind("device_code"), .device)
+        XCTAssertEqual(kind("auth_code"), .authorize)
+        XCTAssertEqual(DriverForm.currentMode(driver, [:]), "web_qrcode")
+        XCTAssertEqual(DriverForm.currentMode(driver, ["login_mode": "paste_cookie"]), "paste_cookie")
+        XCTAssertEqual(DriverForm.currentMode(["auth": ["modes": ["auth_code"]]], [:]), "auth_code", "没有 mode_field 时取唯一的方式")
+        XCTAssertEqual(DriverForm.formFields(driver["fields"].array).map { $0["key"].str }, ["login_mode", "root_path"], "from_auth 字段不画输入框")
+        XCTAssertEqual(DriverForm.savedAccount(driver, config: ["username": " alice "]), "alice")
+        XCTAssertEqual(DriverForm.savedAccount(driver, config: ["username": ["set": true]]), "")
+        XCTAssertEqual(DriverForm.savedAccount(["fields": []], config: ["username": "alice"]), "", "没有声明 account_field 时不显示账号")
+        let root = driver["fields"].array[3]
+        XCTAssertEqual(DriverForm.help(root, english: false), "根目录")
+        XCTAssertEqual(DriverForm.help(root, english: true), "Root")
+        XCTAssertEqual(DriverForm.help(driver["fields"].array[1], english: true), "c", "没有 help_en 时退回 help")
+        XCTAssertEqual(DriverForm.help(driver["fields"].array[2], english: false), "", "没有说明时为空（不显示「i」）")
+    }
+
     func testExtensionSocketArgs() {
         XCTAssertEqual(DaemonPaths.extensionSocketPath(group: "group.cn.lemonit.lemunidrive", home: "/Users/a"),
                        "/Users/a/Library/Group Containers/group.cn.lemonit.lemunidrive/daemon.sock")

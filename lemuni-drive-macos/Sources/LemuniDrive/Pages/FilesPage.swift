@@ -320,7 +320,9 @@ final class FilesPage: Page, NSFilePromiseProviderDelegate, QLPreviewPanelDataSo
     func open(_ e: JSON) {
         if e["is_dir"].bool {
             if e["status"].str == "auth_expired" {
-                App.delegate?.show(page: "storages")
+                // 需要重新登录的存储：直接打开它的登录；远程服务器到设置的远程服务器页重新登录
+                if e["kind"].str == "storage" { StoragesPage.open(name: e["name"].str, relogin: true, in: window) }
+                else { App.delegate?.showSettings(e["kind"].str == "remote" ? "remotes" : "storages") }
                 return
             }
             navigate(e["path"].str)

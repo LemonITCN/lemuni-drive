@@ -248,64 +248,48 @@ enum SelfTest {
             await sheet(JobEditor(job: j), "08b-job-editor")
             await sheet(JobRunsSheet(job: j), "08c-job-runs", wait: 600)
         }
-        await page("storages", name: "09-storages")
-        if let s3 = AppState.shared.drivers.first(where: { $0["id"].str == "s3" }) {
-            await sheet(StorageEditor(driver: s3, storage: nil), "09b-storage-s3")
-        } else { fail("09b-storage-s3", "no s3 driver") }
-        if let bd = AppState.shared.drivers.first(where: { $0["id"].str == "baidu" }) {
-            await sheet(StorageEditor(driver: bd, storage: nil), "09c-storage-baidu")
+        // 设置窗口（docs/desktop.md §6.1）：存储、挂载、远程服务器等管理页都在这里
+        let sw = SettingsWindowController(offscreen: true)
+        guard let swin = sw.window else { return }
+        swin.setContentSize(NSSize(width: 940, height: 620))
+        let sframe = swin.contentView?.superview ?? swin.contentView!
+        func tab(_ id: String, name: String) async {
+            sw.select(id)
+            let p = sw.page(id)
+            _ = p.view
+            if !(await wait { p.ready }) { fail(name, "timeout"); return }
+            await settle(350)
+            swin.layoutIfNeeded()
+            await snapshot(sframe, name, window: swin)
         }
-        let login = LoginDialog(storageID: nil, driver: "baidu", config: nil)
-        login.fixedStep = ["kind": "qrcode", "qr_content": "https://lemuni-drive.invalid/selftest-login", "status": "waiting",
-                           "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(118)))]
-        await sheet(login, "09d-login-qrcode")
-        let urlStep = LoginDialog(storageID: nil, driver: "baidu", config: nil)
-        urlStep.fixedStep = ["kind": "url", "url": "https://openapi.baidu.com/device", "user_code": "K7Q2-M9XD",
-                             "message": JSON(tr("storages.open_url_hint")), "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(540)))]
-        await sheet(urlStep, "09e-login-device-code")
-        // 内嵌官方登录页（docs/drivers.md §3.2）：对话框 + 登录窗口；登录窗口用本地假页面渲染（loadHTMLString，不访问网络）
-        let webStep: JSON = ["kind": "webview", "message": JSON(tr("weblogin.hint")),
-                             "webview": ["url": "https://passport.example.com/login?tpl=netdisk",
-                                         "success_cookies": [["domain": "example.com", "name": "SID"]], "cookie_domains": ["example.com"],
-                                         "timeout_sec": 900],
-                             "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(895)))]
-        let webDlg = LoginDialog(storageID: nil, driver: "baidu", config: nil)
-        webDlg.fixedStep = webStep
-        await sheet(webDlg, "09f-login-webview")
-        await webLogin(webStep)
-        await page("mounts", name: "10-mounts")
+        await tab("storages", name: "09-settings-storages")
+        await storageForms()
+        await tab("mounts", name: "10-settings-mounts")
         await sheet(MountEditor(), "10b-mount-editor", wait: 600)
-        await page("remotes", name: "11-remotes")
+        await tab("remotes", name: "11-settings-remotes")
         await sheet(RemoteEditor(remote: nil), "11b-remote-add")
-        await page("users", name: "12-users")
+        await tab("users", name: "12-settings-users")
         if let bob = (try? await AppState.shared.local.get("/admin/users"))?.items.first(where: { $0["username"].str == "bob" }) {
             await sheet(GrantsSheet(title: tr("users.grants_title", ["name": "bob"]), load: {
                 try await AppState.shared.local.get("/admin/users/\(bob["id"].int)/grants").items
             }, save: { _ in }), "12b-grants", wait: 600)
         }
-        await page("tokens", name: "13-tokens")
+        await tab("tokens", name: "13-settings-tokens")
         await sheet(TokenEditor(token: nil), "13b-token-new", wait: 500)
         if let t = (try? await AppState.shared.local.get("/me/tokens"))?.items.first {
             await sheet(TokenCreatedSheet(token: "lmd_SELFTESTxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", item: t), "13c-token-created")
         }
-        await page("audit", name: "14-audit")
-        await page("settings", name: "15-settings-general")
-        if let s = w.page("settings") as? SettingsPage {
-            s.select(tab: "core")
-            await settle(500)
-            await snapshot(frame, "15b-settings-core", window: win)
-            s.select(tab: "server")
-            await settle(500)
-            await snapshot(frame, "15c-settings-server", window: win)
-            s.select(tab: "general")
-        }
+        await tab("audit", name: "14-settings-audit")
+        await tab("general", name: "15-settings-general")
+        await tab("advanced", name: "15b-settings-advanced")
+        await tab("server", name: "15c-settings-server")
         let wiz = SetupWizard()
         await sheet(wiz, "15d-setup-account")
         wiz.show(step: .totp, secret: "JBSWY3DPEHPK3PXPJBSWY3DP", uri: "otpauth://totp/LemuniDrive:admin?secret=JBSWY3DPEHPK3PXPJBSWY3DP&issuer=LemuniDrive")
         await sheet(wiz, "15e-setup-totp", reuse: true)
         wiz.show(step: .codes, codes: (1...10).map { String(format: "selft-%05d", $0 * 7919 % 100000) })
         await sheet(wiz, "15f-setup-codes", reuse: true)
-        await page("about", name: "16-about")
+        await tab("about", name: "16-settings-about")
         await menuPreview()
         await blocked()
         // 管理服务器模式的横条（不真正连接服务器：只画外观）
@@ -314,7 +298,12 @@ enum SelfTest {
         w.sidebar.reload()
         await settle(200)
         await snapshot(frame, "19-managing-banner", window: win)
+        sw.refreshBanners()
+        await settle(200)
+        await snapshot(sframe, "19b-settings-managing", window: swin)
         AppState.shared.manage(nil)
+        sw.refreshBanners()
+        swin.close()
         win.close()
     }
 
@@ -336,6 +325,90 @@ enum SelfTest {
         w.setContentSize(vc.view.fittingSize)
         await snapshot(vc.view, name, window: w)
     }
+
+    /// 存储表单（docs/desktop.md §6.1.1）：百度 / 阿里云盘 / 夸克在每种登录方式下各一张，S3 一张，已登录状态一张；
+    /// 登录对话框的各步骤；「i」气泡的内容。另把所有驱动的字段说明缺失情况写进 report.json（drivers_audit）。
+    static func storageForms() async {
+        let drivers = AppState.shared.drivers
+        if let s3 = drivers.first(where: { $0["id"].str == "s3" }) {
+            await sheet(StorageEditor(driver: s3, storage: nil), "09b-storage-s3")
+        } else { fail("09b-storage-s3", "no s3 driver") }
+        for id in ["baidu", "aliyundrive", "quark"] {
+            guard let d = drivers.first(where: { $0["id"].str == id }) else { fail("09c-storage-" + id, "no driver"); continue }
+            let mf = d["auth"]["mode_field"].str
+            let modes = d["fields"].array.first { $0["key"].str == mf }?["options"].array.map { $0["value"].str } ?? [""]
+            let e = StorageEditor(driver: d, storage: nil)
+            _ = e.view
+            for (i, m) in modes.enumerated() {
+                if !mf.isEmpty { e.form.set(mf, .string(m)) }
+                await sheet(e, "09c-storage-\(id)-\(m.isEmpty ? "default" : m)", reuse: i > 0)
+            }
+            if id == "baidu" {
+                if !mf.isEmpty { e.form.set(mf, .string(modes.first ?? "")) }
+                e.simulateLogin(account: "lemuni_demo")
+                await sheet(e, "09c-storage-baidu-signed-in", reuse: true)
+                // 已有存储登录过期：状态显示「需要重新登录」
+                let expired: JSON = ["id": 0, "name": "baidu", "driver": "baidu", "status": "auth_expired",
+                                     "config": ["login_mode": JSON(modes.first ?? ""), "cookie": ["set": true], "root_path": "/"]]
+                await sheet(StorageEditor(driver: d, storage: expired), "09c-storage-baidu-expired")
+            }
+        }
+        // 编辑已有存储（本机目录）
+        if let st = (try? await AppState.shared.local.get("/storages"))?.items.first(where: { $0["name"].str == "Workspace" }),
+           let d = drivers.first(where: { $0["id"].str == st["driver"].str }) {
+            await sheet(StorageEditor(driver: d, storage: st), "09j-storage-edit-local")
+        }
+        let login = LoginDialog(storageID: nil, driver: "baidu", config: nil)
+        login.fixedStep = ["kind": "qrcode", "qr_content": "https://lemuni-drive.invalid/selftest-login", "status": "waiting",
+                           "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(118)))]
+        await sheet(login, "09d-login-qrcode")
+        let urlStep = LoginDialog(storageID: nil, driver: "baidu", config: nil)
+        urlStep.fixedStep = ["kind": "url", "url": "https://openapi.baidu.com/device", "user_code": "K7Q2-M9XD",
+                             "message": JSON(tr("storages.open_url_hint")), "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(540)))]
+        await sheet(urlStep, "09e-login-device-code")
+        // 粘贴 Cookie：粘贴框在登录步骤（input）里
+        let paste = LoginDialog(storageID: nil, driver: "baidu", config: nil)
+        paste.fixedStep = ["kind": "input", "message": JSON(L10n.isZh ? "粘贴已登录百度网盘的浏览器 Cookie" : "Paste the cookie of a browser signed in to Baidu Netdisk"),
+                           "fields": [["key": "cookie", "label": "百度网盘 Cookie", "label_en": "Baidu Netdisk cookie", "type": "textarea", "secret": true, "required": true,
+                                       "help": "在已登录 pan.baidu.com 的浏览器里打开开发者工具（网络面板），复制任一网盘请求的请求头 Cookie 整段粘贴。",
+                                       "help_en": "Paste the whole Cookie request header from a browser signed in to pan.baidu.com."]]]
+        await sheet(paste, "09k-login-paste-cookie")
+        // OAuth 授权码：input 步骤带 url 时显示「打开授权页」
+        let code = LoginDialog(storageID: nil, driver: "onedrive", config: nil)
+        code.fixedStep = ["kind": "input", "url": "https://login.example.com/oauth2/authorize?client_id=selftest",
+                          "message": JSON(L10n.isZh ? "在浏览器里完成授权后，把地址栏里的完整地址粘贴到下面" : "After authorizing in the browser, paste the full address from the address bar below"),
+                          "fields": [["key": "code", "label": "授权结果", "label_en": "Authorization result", "type": "text", "required": true,
+                                      "help": "授权完成后浏览器跳转到的完整地址，或其中 code= 后面的值。", "help_en": "The full redirect address, or the value after code=."]]]
+        await sheet(code, "09l-login-auth-code")
+        let webStep: JSON = ["kind": "webview", "message": JSON(tr("weblogin.hint")),
+                             "webview": ["url": "https://passport.example.com/login?tpl=netdisk",
+                                         "success_cookies": [["domain": "example.com", "name": "SID"]], "cookie_domains": ["example.com"],
+                                         "timeout_sec": 900],
+                             "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(895)))]
+        let webDlg = LoginDialog(storageID: nil, driver: "baidu", config: nil)
+        webDlg.fixedStep = webStep
+        await sheet(webDlg, "09f-login-webview")
+        await webLogin(webStep)
+        // 「i」气泡的内容（与点按钮时弹出的是同一个视图）
+        if let f = drivers.first(where: { $0["id"].str == "baidu" })?["fields"].array.first(where: { $0["key"].str == "login_mode" }) {
+            let v = InfoButton.content(DriverForm.help(f, english: !L10n.isZh))
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: v.frame.size), styleMask: [.borderless], backing: .buffered, defer: true)
+            w.contentView = v
+            if v.subviews.first.map({ $0.frame.width < 100 || $0.frame.height < 14 }) ?? true { fail("09m-info-popover", "popover content too small") }
+            await snapshot(v, "09m-info-popover", window: w)
+        }
+        driversAudit = drivers.map { d in
+            let fields = d["fields"].array
+            let noHelp = fields.filter { $0["help"].str.isEmpty || $0["help_en"].str.isEmpty }.map { $0["key"].str }
+            let hasAuth = !d["auth"]["modes"].array.isEmpty
+            let accountDeclared = !d["account_field"].str.isEmpty
+            return ["id": d["id"], "fields_without_help": JSON(noHelp), "interactive_login": JSON(hasAuth),
+                    "account_field": d["account_field"], "from_auth_fields": JSON(fields.filter { $0["from_auth"].bool }.map { $0["key"].str }),
+                    "account_field_missing": JSON(hasAuth && !accountDeclared)]
+        }
+    }
+
+    nonisolated(unsafe) static var driversAudit: [JSON] = []
 
     /// 登录窗口：WKWebView 的网页内容由网页进程绘制，cacheDisplay 取不到；用 takeSnapshot（取不到时 createPDF）取网页内容，
     /// 盖一张同位置的图片后再按普通视图取图。窗口不上屏。
@@ -425,6 +498,7 @@ enum SelfTest {
             "fatal": JSON(fatal), "pages": .array(pages),
             "missing_keys": ["zh-CN": JSON(missing["zh-CN"] ?? []), "en": JSON(missing["en"] ?? [])],
             "unknown_keys": JSON(L10n.unknown.sorted()),
+            "drivers_audit": .array(driversAudit),
         ]
         try? r.data(pretty: true).write(to: out.appendingPathComponent("report.json"))
     }

@@ -17,20 +17,46 @@ final class StoragesPage: Page {
         add.lastItem?.image = sym("plus", size: 13)
         add.toolTip = tr("storages.add")
         (add.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
+        for it in Self.addMenu({ [weak self] d in self?.edit(nil, driver: d) }).items { it.menu?.removeItem(it); add.menu?.addItem(it) }
+        return [add, UI.iconButton("arrow.clockwise", tip: tr("common.refresh")) { [weak self] in self?.reload() }]
+    }
+
+    /// 「添加存储」的驱动菜单（按网盘 / 对象存储 / 协议 / 本机分组；设置窗口的存储页与主窗口侧栏共用）。
+    static func addMenu(_ pick: @escaping (JSON) -> Void) -> NSMenu {
+        let m = NSMenu()
         let groups = ["netdisk", "object", "protocol", "local"]
         let drivers = AppState.shared.drivers.filter { !$0["hidden"].bool && $0["group"].str != "lemuni" }
         for g in groups {
             let ds = drivers.filter { $0["group"].str == g }
             if ds.isEmpty { continue }
-            if add.numberOfItems > 1 { add.menu?.addItem(.separator()) }
-            let h = NSMenuItem(title: tr("drivers.group." + g), action: nil, keyEquivalent: "")
-            h.isEnabled = false
-            add.menu?.addItem(h)
+            if m.numberOfItems > 0 { m.addItem(.separator()) }
+            m.addItem(menuHeader(tr("drivers.group." + g)))
             for d in ds {
-                add.menu?.addItem(NSMenuItem(bi(d, "name", "name_en"), symbol: Icons.driver(d["id"].str)) { [weak self] in self?.edit(nil, driver: d) })
+                m.addItem(NSMenuItem(bi(d, "name", "name_en"), symbol: Icons.driver(d["id"].str)) { pick(d) })
             }
         }
-        return [add, UI.iconButton("arrow.clockwise", tip: tr("common.refresh")) { [weak self] in self?.reload() }]
+        return m
+    }
+
+    /// 按名字找到存储再编辑 / 重新登录（主窗口侧栏的右键菜单用：根目录列表里没有存储 ID 与配置）。
+    static func open(name: String, relogin: Bool, in window: NSWindow?) {
+        Task {
+            do {
+                if AppState.shared.drivers.isEmpty { await AppState.shared.loadDrivers() }
+                let r = try await AppState.shared.api.get("/storages")
+                guard let s = r.items.first(where: { $0["name"].str.lowercased() == name.lowercased() }), let d = driver(s["driver"].str) else { return }
+                let refresh = { Task { await AppState.shared.refreshRoot() }; (App.settings?.page("storages") as? StoragesPage)?.reload() }
+                if relogin && !d["auth"]["modes"].array.isEmpty {
+                    let dlg = LoginDialog(storageID: s["id"].int64, driver: nil, config: nil)
+                    dlg.onDone = { _, _ in refresh() }
+                    dlg.present(in: window)
+                } else {
+                    let e = StorageEditor(driver: d, storage: s)
+                    e.onSaved = { refresh() }
+                    e.present(in: window)
+                }
+            } catch { Dialog.error(error, in: window) }
+        }
     }
 
     override func build() {
@@ -90,7 +116,7 @@ final class StoragesPage: Page {
             if AppState.shared.drivers.isEmpty { await AppState.shared.loadDrivers() }
             let r = try await self.api.get("/storages")
             self.table.setRows(r.items)
-            App.main?.refreshToolbar()
+            self.actionsChanged()
             self.showEmpty(r.items, symbol: "externaldrive.badge.plus", text: tr("files.no_storages"), detail: tr("files.no_storages_detail"))
         }
     }
@@ -117,7 +143,7 @@ final class StoragesPage: Page {
 
     func login(_ s: JSON) {
         let dlg = LoginDialog(storageID: s["id"].int64, driver: nil, config: nil)
-        dlg.onDone = { [weak self] _ in self?.reload(); Task { await AppState.shared.refreshRoot() } }
+        dlg.onDone = { [weak self] _, _ in self?.reload(); Task { await AppState.shared.refreshRoot() } }
         dlg.present(in: window)
     }
 
@@ -141,7 +167,9 @@ extension AppState {
 // MARK: - 驱动表单
 
 /// 按 DriverInfo.Fields 通用渲染的表单（text / password / number / bool / select / textarea / path），show_if 联动，
-/// 高级字段折叠，帮助文字进「i」气泡。存储编辑与扫码登录的 input 步骤共用。
+/// 高级字段折叠，帮助文字进「i」气泡（没有说明的字段不显示「i」）。存储编辑与登录步骤（input）共用。
+/// 存储编辑时 from_auth 字段（Cookie、令牌、账号名等）一律不画成输入框，由登录流程写入（docs/drivers.md §3.3）；
+/// 登录按钮与状态放在登录方式下拉的同一行（docs/desktop.md §6.1.1），驱动只有一种登录方式时单独占一行。
 final class DriverFormView: NSStackView {
     let fields: [JSON]
     var values: [String: JSON]
@@ -153,14 +181,20 @@ final class DriverFormView: NSStackView {
     private let advGrid: NSGridView
     private let advToggle = NSButton()
     private var showAdvanced = false
-    private let hideFromAuth: Bool
+    private let controlWidth: CGFloat
+    private var loginRow: NSGridRow?
     var onChange: (() -> Void)?
 
-    init(fields: [JSON], config: JSON = .null, editing: Bool = false, hideFromAuth: Bool = true) {
+    /// - Parameters:
+    ///   - hideFromAuth: 存储编辑为 true（不画 from_auth 字段）；登录步骤里的输入表单为 false（粘贴 Cookie / 令牌就在这里）。
+    ///   - login: 登录按钮与状态（key 为登录方式字段；为空串时单独一行「登录」）。
+    ///   - vertical: 标签在输入框上方（登录步骤里的输入表单：对话框窄，标签常常较长）。
+    init(fields: [JSON], config: JSON = .null, editing: Bool = false, hideFromAuth: Bool = true,
+         labelWidth: CGFloat = 130, controlWidth: CGFloat = 300, vertical: Bool = false, login: (key: String, view: NSView)? = nil) {
         self.fields = fields
         self.original = config
         self.editing = editing
-        self.hideFromAuth = hideFromAuth
+        self.controlWidth = controlWidth
         values = DriverForm.initialValues(fields, config: config)
         grid = NSGridView()
         advGrid = NSGridView()
@@ -173,15 +207,21 @@ final class DriverFormView: NSStackView {
             g.columnSpacing = 10
             g.rowAlignment = .firstBaseline
         }
-        for f in fields {
-            if hideFromAuth && f["from_auth"].bool && !f["secret"].bool && f["advanced"].bool && !editing { continue }
-            let (label, control) = make(f)
+        let shown = hideFromAuth ? DriverForm.formFields(fields) : fields
+        for f in shown {
+            let key = f["key"].str
+            let (label, control) = make(f, accessory: login?.key == key && !key.isEmpty ? login?.view : nil, vertical: vertical)
             let g = f["advanced"].bool ? advGrid : grid
-            rows[f["key"].str] = g.addRow(with: [label, control])
+            rows[key] = g.addRow(with: vertical ? [UI.vstack([label, control], spacing: 5)] : [label, control])
         }
-        for g in [grid, advGrid] where g.numberOfColumns > 0 {
+        if let login, login.key.isEmpty || rows[login.key] == nil {
+            let l = UI.label(tr("storages.login_row") + (L10n.isZh ? "：" : ":"), color: .secondaryLabelColor)
+            l.alignment = .right
+            loginRow = grid.addRow(with: [l, login.view])
+        }
+        for g in [grid, advGrid] where g.numberOfColumns > 1 {
             g.column(at: 0).xPlacement = .trailing
-            g.column(at: 0).width = 130
+            g.column(at: 0).width = labelWidth
         }
         addArrangedSubview(grid)
         if advGrid.numberOfRows > 0 {
@@ -197,12 +237,12 @@ final class DriverFormView: NSStackView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func make(_ f: JSON) -> (NSView, NSView) {
+    private func make(_ f: JSON, accessory: NSView?, vertical: Bool = false) -> (NSView, NSView) {
         let key = f["key"].str
-        let req = f["required"].bool ? " *" : ""
-        let l = UI.label(bi(f) + req + (L10n.isZh ? "：" : ":"), color: .secondaryLabelColor)
-        l.alignment = .right
-        let help = L10n.isZh ? f["help"].str : (f["help_en"].string ?? f["help"].str)
+        let req = f["required"].bool && f["type"].str != "select" ? " *" : ""
+        let l = UI.label(bi(f) + req + (vertical ? "" : (L10n.isZh ? "：" : ":")), color: .secondaryLabelColor)
+        l.alignment = vertical ? .left : .right
+        let help = DriverForm.help(f, english: !L10n.isZh)
         var control: NSView
         let v = values[key] ?? .null
         switch f["type"].str {
@@ -211,6 +251,11 @@ final class DriverFormView: NSStackView {
             control = c
         case "select":
             let p = UI.popup(f["options"].array.map { ($0["value"].str, bi($0)) }, selected: v.str) { [weak self] val in self?.values[key] = .string(val); self?.changed() }
+            if accessory != nil {
+                // 登录方式下拉后面还要放登录按钮与状态：限制宽度，过长的选项名截断显示
+                (p.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
+                p.widthAnchor.constraint(equalToConstant: 250).isActive = true
+            }
             control = p
         case "textarea":
             let tv = NSTextView()
@@ -218,14 +263,17 @@ final class DriverFormView: NSStackView {
             tv.string = f["secret"].bool ? "" : v.str
             tv.isRichText = false
             tv.isAutomaticQuoteSubstitutionEnabled = false
+            tv.isAutomaticDashSubstitutionEnabled = false
+            tv.isAutomaticTextReplacementEnabled = false
             let sv = NSScrollView()
             sv.documentView = tv
             sv.hasVerticalScroller = true
             sv.borderType = .bezelBorder
             tv.autoresizingMask = [.width]
             sv.translatesAutoresizingMaskIntoConstraints = false
-            sv.widthAnchor.constraint(equalToConstant: 300).isActive = true
+            sv.widthAnchor.constraint(equalToConstant: controlWidth).isActive = true
             sv.heightAnchor.constraint(equalToConstant: 70).isActive = true
+            if !f["placeholder"].str.isEmpty { tv.setAccessibilityPlaceholderValue(f["placeholder"].str) }
             NotificationCenter.default.addObserver(forName: NSText.didChangeNotification, object: tv, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.values[key] = .string(tv.string) }
             }
@@ -233,7 +281,7 @@ final class DriverFormView: NSStackView {
         default:
             let secret = f["secret"].bool || f["type"].str == "password"
             let tf: NSTextField = secret ? NSSecureTextField(string: "") : NSTextField(string: v.isNull ? "" : v.str)
-            tf.widthAnchor.constraint(equalToConstant: 300).isActive = true
+            tf.widthAnchor.constraint(equalToConstant: controlWidth).isActive = true
             var ph = f["placeholder"].str
             if secret && DriverForm.isSecretSet(original[key]) { ph = tr("storages.secret_set") }
             tf.placeholderString = ph
@@ -244,13 +292,25 @@ final class DriverFormView: NSStackView {
             control = tf
         }
         controls[key] = control
-        if !help.isEmpty { control = UI.hstack([control, InfoButton(help)], spacing: 4, align: .firstBaseline) }
+        var parts: [NSView] = [control]
+        if !help.isEmpty { parts.append(InfoButton(help)) }
+        if let a = accessory { parts.append(a) }
+        if parts.count > 1 { control = UI.hstack(parts, spacing: accessory == nil ? 4 : 8, align: .centerY) }
         return (l, control)
     }
 
     private func changed() {
         refresh()
         onChange?()
+    }
+
+    /// 自测与程序设置字段值（同用户操作：联动显示并通知）。
+    func set(_ key: String, _ value: JSON) {
+        values[key] = value
+        if let p = controls[key] as? NSPopUpButton { p.select(value: value.str) }
+        else if let c = controls[key] as? NSButton { c.state = value.bool ? .on : .off }
+        else if let t = controls[key] as? NSTextField { t.stringValue = value.str }
+        changed()
     }
 
     /// 按 show_if 显示 / 隐藏行。
@@ -262,6 +322,9 @@ final class DriverFormView: NSStackView {
         advGrid.isHidden = !showAdvanced
     }
 
+    /// 单独一行的「登录」是否显示（不需要交互登录的方式下隐藏）。
+    func setLoginRowHidden(_ hidden: Bool) { loginRow?.isHidden = hidden }
+
     func mark(_ errors: [String: DriverForm.FieldError]) {
         for (k, c) in controls {
             let bad = errors[k] != nil
@@ -271,32 +334,91 @@ final class DriverFormView: NSStackView {
     }
 }
 
+/// 登录状态：未登录 / 已登录：<账号> / 需要重新登录（docs/desktop.md §6.1.1）。
+final class LoginStateView: NSStackView {
+    enum State: Equatable { case none, loggedIn(String), expired }
+    private let dot = NSImageView()
+    private let text = UI.label("", size: 12)
+    private(set) var state = State.none
+
+    init() {
+        super.init(frame: .zero)
+        orientation = .horizontal
+        spacing = 5
+        alignment = .centerY
+        dot.image = sym("circle.fill", size: 7)
+        text.lineBreakMode = .byTruncatingTail
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        text.widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true
+        setViews([dot, text], in: .leading)
+        set(.none)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ s: State) {
+        state = s
+        switch s {
+        case .none:
+            dot.contentTintColor = .tertiaryLabelColor
+            text.stringValue = tr("storages.state_none")
+            text.textColor = .secondaryLabelColor
+        case .loggedIn(let account):
+            dot.contentTintColor = .systemGreen
+            text.stringValue = account.isEmpty ? tr("storages.state_ok") : tr("storages.state_ok_account", ["account": account])
+            text.textColor = .labelColor
+        case .expired:
+            dot.contentTintColor = .systemOrange
+            text.stringValue = tr("files.needs_login")
+            text.textColor = .systemOrange
+        }
+        text.toolTip = text.stringValue
+        setAccessibilityLabel(text.stringValue)
+    }
+}
+
 /// 新建 / 编辑存储。
 final class StorageEditor: SheetController {
     private let driver: JSON
     private let storage: JSON?
-    private let name = UI.field("", width: 300)
-    private var form: DriverFormView!
+    private let name = UI.field("", width: nil)
+    private(set) var form: DriverFormView!
     private let readOnly = UI.checkbox("", on: false)
     private let hiddenAI = UI.checkbox("", on: false)
     private let disabled = UI.checkbox("", on: false)
+    /// 新建时登录完成的会话（保存时作为 auth_session 提交）与它对应的登录方式。
     private var authSession = ""
+    private var authMode = ""
+    /// 登录结果里的账号显示名（AuthStep.account）。
+    private var account = ""
+    /// 编辑时本对话框里已经重新登录过。
+    private var relogged = false
+    /// 编辑时已保存的登录方式。
+    private var savedMode = ""
     private let loginButton = NSButton()
-    private let authState = UI.label("", size: 12, color: .systemGreen)
+    private let loginState = LoginStateView()
+    private var loginBox: NSStackView!
     var onSaved: (() -> Void)?
+    /// 打开后直接开始登录（侧栏「重新登录」）。
+    var autoLogin = false
 
     init(driver: JSON, storage: JSON?) {
         self.driver = driver
         self.storage = storage
         super.init(title: storage == nil ? tr("storages.add_title", ["driver": bi(driver, "name", "name_en")]) : tr("storages.edit_title", ["name": storage!["name"].str]),
                    ok: tr("common.save"))
-        width = 560
+        width = 680
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var modeField: String { driver["auth"]["mode_field"].str }
+    private var hasAuth: Bool { !driver["auth"]["modes"].array.isEmpty }
+
     override func build() {
+        name.widthAnchor.constraint(equalToConstant: 300).isActive = true
         name.stringValue = storage?["name"].str ?? ""
-        name.placeholderString = tr("storages.name_ph")
+        // 中文驱动名（百度网盘、阿里云盘…）本身就是合法的存储名，直接拿来做示例；英文名常含空格，用通用示例
+        let dn = bi(driver, "name", "name_en")
+        name.placeholderString = L10n.isZh && DriverForm.validStorageName(dn) ? tr("storages.name_ph_driver", ["name": dn]) : tr("storages.name_ph")
         readOnly.title = tr("storages.read_only")
         hiddenAI.title = tr("storages.hidden_ai")
         disabled.title = tr("storages.disabled")
@@ -307,40 +429,99 @@ final class StorageEditor: SheetController {
                                 UI.label(bi(driver, "name", "name_en"), size: 13, weight: .medium)], spacing: 8)
         body.addArrangedSubview(header)
         body.addArrangedSubview(UI.form([(tr("storages.col_name"), labeled(name, info: tr("storages.name_info")))], labelWidth: 130))
-        form = DriverFormView(fields: driver["fields"].array, config: storage?["config"] ?? .null, editing: storage != nil)
-        form.onChange = { [weak self] in self?.updateAuth() }
-        body.addArrangedSubview(form)
         loginButton.bezelStyle = .rounded
-        loginButton.image = sym("qrcode", size: 13)
         loginButton.imagePosition = .imageLeading
         loginButton.onAction { [weak self] _ in self?.login() }
-        body.addArrangedSubview(UI.hstack([UI.spacer(), loginButton, authState]))
-        (body.arrangedSubviews.last as? NSStackView)?.widthAnchor.constraint(equalToConstant: 0).isActive = false
+        loginBox = UI.hstack([loginButton, loginState], spacing: 10)
+        if let s = storage { savedMode = DriverForm.currentMode(driver, DriverForm.initialValues(driver["fields"].array, config: s["config"])) }
+        form = DriverFormView(fields: driver["fields"].array, config: storage?["config"] ?? .null, editing: storage != nil,
+                              login: hasAuth ? (key: modeField, view: loginBox) : nil)
+        form.onChange = { [weak self] in self?.updateAuth() }
+        body.addArrangedSubview(form)
         body.addArrangedSubview(UI.separator())
         body.addArrangedSubview(UI.vstack([labeled(readOnly, info: tr("storages.read_only_info")), labeled(hiddenAI, info: tr("storages.hidden_ai_info")), disabled], spacing: 6))
         for v in body.arrangedSubviews where v is NSBox { v.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true }
         updateAuth()
         onOK = { [weak self] in await self?.save() ?? true }
+        if autoLogin && needsAuth && !App.selftest { DispatchQueue.main.async { [weak self] in self?.login() } }
     }
 
     private var needsAuth: Bool { DriverForm.needsInteractiveAuth(driver, form.values) }
+    private var mode: String { DriverForm.currentMode(driver, form.values) }
 
     private func updateAuth() {
-        loginButton.isHidden = !needsAuth
-        // 内嵌官方登录页（webview_modes，桌面客户端支持）显示「登录」，扫码类显示「扫码登录」
-        let web = DriverForm.isWebViewMode(driver, form.values)
-        loginButton.image = sym(web ? "globe" : "qrcode", size: 13)
-        loginButton.title = storage != nil ? tr("storages.relogin") : (web ? tr("weblogin.login") : tr("storages.scan_login"))
-        authState.stringValue = authSession.isEmpty ? "" : tr("storages.authorized")
+        let needs = needsAuth
+        loginBox.isHidden = !needs
+        form.setLoginRowHidden(!needs)
+        let kind = DriverForm.loginKind(driver, mode: mode)
+        loginButton.title = tr("storages.login." + kind.rawValue)
+        loginButton.image = sym(Self.symbol(kind), size: 13)
+        if storage == nil {
+            if !authSession.isEmpty && authMode != mode { authSession = ""; account = "" }
+            loginState.set(authSession.isEmpty ? .none : .loggedIn(account))
+        } else if relogged {
+            loginState.set(.loggedIn(account.isEmpty ? DriverForm.savedAccount(driver, config: storage?["config"] ?? .null) : account))
+        } else if mode != savedMode {
+            loginState.set(.none)
+        } else if ["auth_expired", "needs_login"].contains(storage?["status"].str ?? "") {
+            loginState.set(.expired)
+        } else {
+            loginState.set(.loggedIn(DriverForm.savedAccount(driver, config: storage?["config"] ?? .null)))
+        }
+    }
+
+    static func symbol(_ k: DriverForm.LoginKind) -> String {
+        switch k {
+        case .qrcode: return "qrcode"
+        case .webview: return "globe"
+        case .cookie, .token: return "doc.on.clipboard"
+        case .device: return "number.square"
+        case .authorize: return "person.badge.key"
+        }
+    }
+
+    /// 自测：模拟登录完成（不调用接口）。
+    func simulateLogin(account: String) {
+        if storage == nil { authSession = "selftest"; authMode = mode } else { relogged = true }
+        self.account = account
+        updateAuth()
     }
 
     private func login() {
+        if let s = storage {
+            // 编辑时改了登录方式或登录前要填的字段：先保存这些改动，登录按已保存的配置进行（登录结果直接写入这个存储）
+            let (config, errors) = DriverForm.build(driver["fields"].array, form.values, edit: true, original: s["config"], authorized: true)
+            let pre = DriverForm.authPrefill(driver["fields"].array, form.values).object.keys
+            let changed = config.object.filter { pre.contains($0.key) }
+            if !changed.isEmpty {
+                if let k = errors.keys.first(where: { pre.contains($0) }) {
+                    let f = driver["fields"].array.first { $0["key"].str == k }
+                    showError(tr("storages.field_error." + (errors[k]?.rawValue ?? "required"), ["field": f.map { bi($0) } ?? k]))
+                    return
+                }
+                Task {
+                    do {
+                        _ = try await AppState.shared.api.patch("/storages/\(s["id"].int)", ["config": .object(changed)])
+                        savedMode = mode
+                        openLogin()
+                    } catch { showError(errText(error)) }
+                }
+                return
+            }
+        }
+        openLogin()
+    }
+
+    private func openLogin() {
+        errorLabel.isHidden = true
         let cfg = DriverForm.authPrefill(driver["fields"].array, form.values)
         let dlg = LoginDialog(storageID: storage?["id"].int64, driver: storage == nil ? driver["id"].str : nil, config: storage == nil ? cfg : nil)
-        dlg.onDone = { [weak self] session in
+        let m = mode
+        dlg.onDone = { [weak self] session, account in
             guard let self else { return }
-            if self.storage == nil { self.authSession = session }
-            self.authState.stringValue = tr("storages.authorized")
+            if self.storage == nil { self.authSession = session; self.authMode = m } else { self.relogged = true; self.onSaved?() }
+            self.account = account
+            self.updateAuth()
         }
         dlg.present(in: view.window)
     }
@@ -356,8 +537,8 @@ final class StorageEditor: SheetController {
             showError(tr("storages.field_error." + (errors.values.first?.rawValue ?? "required"), ["field": label]))
             return false
         }
-        if storage == nil && needsAuth && authSession.isEmpty {
-            showError(tr("storages.need_scan"))
+        if needsAuth && ((storage == nil && authSession.isEmpty) || (storage != nil && mode != savedMode && !relogged)) {
+            showError(tr("storages.need_login", ["button": loginButton.title]))
             return false
         }
         var b: JSON = ["name": JSON(n), "config": config, "read_only": JSON(readOnly.state == .on),
@@ -395,7 +576,8 @@ final class LoginDialog: SheetController {
     private let content = NSStackView()
     private var clock: Timer?
     private let countdown = UI.secondary("")
-    var onDone: ((String) -> Void)?
+    /// 登录完成：(会话, 账号显示名 AuthStep.account，可能为空)。
+    var onDone: ((String, String) -> Void)?
     /// 自测：直接给定步骤，不调用接口。
     var fixedStep: JSON?
     /// 内嵌官方登录页窗口（kind=webview）。
@@ -413,7 +595,7 @@ final class LoginDialog: SheetController {
         self.driverID = driver
         self.config = config
         super.init(title: tr("storages.login_title"), ok: tr("storages.refresh_qr"), cancel: tr("common.close"))
-        width = 400
+        width = 480
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -476,7 +658,7 @@ final class LoginDialog: SheetController {
         let kind = s["kind"].str
         if kind == "done" {
             stop()
-            onDone?(session)
+            onDone?(session, s["account"].str)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.close() }
             return
         }
@@ -639,9 +821,13 @@ final class LoginDialog: SheetController {
                 tick()
                 views.append(countdown)
             case "input":
-                let f = DriverFormView(fields: step["fields"].array, hideFromAuth: false)
+                let f = DriverFormView(fields: step["fields"].array, hideFromAuth: false, controlWidth: 396, vertical: true)
                 inputForm = f
                 if let m = step["message"].string, !m.isEmpty { views.append(msg(m)) }
+                // OAuth 授权码等：先在系统浏览器里打开授权页，再把结果粘贴到下面（docs/desktop.md §6.2）
+                if let u = step["url"].string, let url = URL(string: u), ["http", "https"].contains(url.scheme ?? "") {
+                    views.append(UI.button(tr("storages.open_auth_page"), symbol: "arrow.up.right.square") { NSWorkspace.shared.open(url) })
+                }
                 views.append(f)
                 okButton.title = tr("common.continue")
             case "webview":

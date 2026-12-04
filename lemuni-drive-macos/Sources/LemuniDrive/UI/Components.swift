@@ -244,21 +244,45 @@ final class InfoButton: NSButton {
     @objc private func show() {
         if let p = popover, p.isShown { p.close(); return }
         let vc = NSViewController()
-        let l = UI.label(text, size: 12, wrap: true)
-        l.preferredMaxLayoutWidth = 300
-        let box = NSView()
-        UI.pin(l, in: box, insets: NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14))
+        let box = Self.content(text)
         vc.view = box
+        vc.preferredContentSize = box.frame.size
         let p = NSPopover()
         p.behavior = .transient
         p.contentViewController = vc
+        p.contentSize = box.frame.size
         p.show(relativeTo: bounds, of: self, preferredEdge: .maxY)
         popover = p
     }
+
+    /// 气泡内容：按文字算好尺寸、用固定 frame 排版。
+    /// 以前的写法是一个 frame 为零、靠约束撑开的根视图：NSPopover 取根视图的 frame / preferredContentSize（都是 0）当内容尺寸，
+    /// 不按约束算 fittingSize，文字被压成 0 宽，弹出来是空的。现在尺寸在弹出前就确定，与约束无关。
+    static func content(_ text: String, maxWidth: CGFloat = 320) -> NSView {
+        let font = NSFont.systemFont(ofSize: 12)
+        let pad = NSSize(width: 14, height: 11)
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byWordWrapping
+        let attr = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: para])
+        let r = attr.boundingRect(with: NSSize(width: maxWidth, height: 10_000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let textSize = NSSize(width: ceil(min(maxWidth, max(r.width, 40))) + 4, height: ceil(r.height) + 2)
+        let l = NSTextField(wrappingLabelWithString: text)
+        l.font = font
+        l.textColor = .labelColor
+        l.isSelectable = true
+        l.preferredMaxLayoutWidth = textSize.width
+        l.frame = NSRect(origin: NSPoint(x: pad.width, y: pad.height), size: textSize)
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: textSize.width + pad.width * 2, height: textSize.height + pad.height * 2))
+        box.addSubview(l)
+        return box
+    }
 }
 
-/// 标签 + 「i」气泡。
-func labeled(_ view: NSView, info: String) -> NSView { UI.hstack([view, InfoButton(info)], spacing: 4) }
+/// 控件 + 「i」气泡；说明为空时不显示「i」（docs/desktop.md §6.1.1：弹出内容不能为空）。
+func labeled(_ view: NSView, info: String) -> NSView {
+    if info.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return view }
+    return UI.hstack([view, InfoButton(info)], spacing: 4)
+}
 
 // MARK: - 空状态 / 错误 / 加载
 

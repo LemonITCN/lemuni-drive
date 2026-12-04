@@ -12,9 +12,9 @@ enum MainMenu {
         let app = NSApp.delegate as? AppDelegate
 
         let appMenu = NSMenu(title: "LemuniDrive")
-        appMenu.addItem(NSMenuItem(tr("menu.about")) { app?.show(page: "about") })
+        appMenu.addItem(NSMenuItem(tr("menu.about")) { app?.showSettings("about") })
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(tr("menu.settings"), key: ",") { app?.show(page: "settings") })
+        appMenu.addItem(NSMenuItem(tr("menu.settings"), key: ",") { app?.showSettings() })
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: tr("menu.hide"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let others = appMenu.addItem(withTitle: tr("menu.hide_others"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -73,8 +73,7 @@ enum MainMenu {
         go.addItem(NSMenuItem(tr("side.all_files"), key: "a", mods: [.command, .shift]) { app?.show(page: "files", path: "/") })
         go.addItem(NSMenuItem(tr("nav.transfers"), key: "l", mods: [.command, .option]) { app?.show(page: "transfers") })
         go.addItem(NSMenuItem(tr("nav.trash")) { app?.show(page: "trash") })
-        go.addItem(NSMenuItem(tr("nav.storages")) { app?.show(page: "storages") })
-        go.addItem(NSMenuItem(tr("nav.mounts")) { app?.show(page: "mounts") })
+        go.addItem(NSMenuItem(tr("nav.jobs")) { app?.show(page: "jobs") })
         add(go, to: bar)
 
         let win = NSMenu(title: tr("menu.window"))
@@ -195,7 +194,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let on = st.server["enabled"].bool
         let srv = NSMenuItem(tr("tray.server"), symbol: "globe") {
             Task {
-                if !on && st.server["needs_setup"].bool { app?.show(page: "settings"); (App.main?.current as? SettingsPage)?.select(tab: "server"); return }
+                if !on && st.server["needs_setup"].bool { app?.showSettings("server"); return }
                 do { _ = try await st.local.patch("/server", ["enabled": JSON(!on)]); await st.refreshServer() } catch { Dialog.error(error) }
             }
         }
@@ -207,7 +206,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(tr("tray.open")) { app?.showMainWindow(nil) })
-        menu.addItem(NSMenuItem(tr("menu.settings"), key: ",") { app?.show(page: "settings") })
+        menu.addItem(NSMenuItem(tr("menu.settings"), key: ",") { app?.showSettings() })
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(tr("menu.quit"), key: "q") { NSApp.terminate(nil) })
         menu.addItem(NSMenuItem(tr("menu.quit_stop")) { app?.quitAndStopDaemon(nil) })
