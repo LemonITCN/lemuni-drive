@@ -166,12 +166,20 @@ lipo -info "$APP/Contents/MacOS/LemuniDrive" "$APP/Contents/Helpers/lemuni-drive
 
 # ---------- 签名：先里后外，不用 --deep 签 ----------
 sign() { codesign --force --timestamp=none ${KC_ARGS[@]+"${KC_ARGS[@]}"} --sign "$SIGN" "$@"; }
-# 内核用固定标识符，系统防火墙等授权在升级后保留
-sign --options runtime --identifier cn.lemonit.lemunidrive.core "$APP/Contents/Helpers/lemuni-drive-core"
+# 内核用固定标识符，系统防火墙等授权在升级后保留。
+# 带扩展时内核要在组容器里另开扩展能连的 socket（daemon --extra-socket）：macOS 只允许签名里带同一个
+# App Group、且与组的团队前缀一致的程序往组容器里建文件（2026-12-04 本机实测：自签名内核 bind 报
+# operation not permitted）。所以扩展用苹果证书签时，内核也用同一张证书并带上 App Group 权限。
 APP_ENT=()
 if [ $HAS_FP = 1 ]; then
   # 扩展已由 FileProvider/build.sh 用 FP_SIGN 签好；主程序带同一个 App Group（不进沙盒）
   APP_ENT=(--entitlements "$WORK/fp/LemuniDrive.host.entitlements")
+fi
+if [ $HAS_FP = 1 ] && [ "$FP_SIGN" != "$SIGN" ]; then
+  codesign --force --timestamp=none --sign "$FP_SIGN" --options runtime --identifier cn.lemonit.lemunidrive.core \
+    "${APP_ENT[@]}" "$APP/Contents/Helpers/lemuni-drive-core"
+else
+  sign --options runtime --identifier cn.lemonit.lemunidrive.core ${APP_ENT[@]+"${APP_ENT[@]}"} "$APP/Contents/Helpers/lemuni-drive-core"
 fi
 sign --options runtime ${APP_ENT[@]+"${APP_ENT[@]}"} "$APP"
 

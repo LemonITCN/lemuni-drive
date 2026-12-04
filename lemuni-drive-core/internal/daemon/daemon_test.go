@@ -170,6 +170,68 @@ func TestDaemonLifecycleAndServerSwitch(t *testing.T) {
 	}
 }
 
+func TestExtraSocket(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "lmdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	env := func(string) (string, bool) { return "", false }
+	data := root + "/data"
+	cfg, err := config.Load(config.Flags{DataDir: &data}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := root + "/grp/daemon.sock"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := make(chan *Core, 1)
+	done := make(chan error, 1)
+	go func() {
+		// 重复的路径、主通道本身、监听不了的路径（相对路径）都不影响启动
+		done <- Run(ctx, cfg, Options{Stderr: io.Discard, Ready: func(c *Core) { ready <- c },
+			ExtraSockets: []string{extra, extra, cfg.Dir().SockPath(), "relative.sock"}})
+	}()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatalf("守护进程启动失败：%v", err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("守护进程启动超时")
+	}
+	if di, err := os.Stat(root + "/grp"); err != nil || di.Mode().Perm() != 0o700 {
+		t.Fatalf("额外 socket 的目录应为 0700：%v %v", di, err)
+	}
+	if fi, err := os.Stat(extra); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("额外 socket 应为 0600：%v %v", fi, err)
+	}
+	// 额外通道与主通道是同一套接口、同样是本机所有者身份
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", extra)
+	}}}
+	st, m := localCall(t, hc, "GET", "/api/v1/info", nil)
+	if st != 200 || m["local_owner"] != true {
+		t.Fatalf("经额外通道调用接口失败：%d %v", st, m)
+	}
+	st, _ = localCall(t, hc, "POST", "/api/v1/client/hello", map[string]any{"name": "test", "platform": "macos", "protocol": 1})
+	if st != 200 {
+		t.Fatalf("额外通道上应能握手：%d", st)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("退出时出错：%v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("守护进程没有退出")
+	}
+	if _, err := os.Stat(extra); !os.IsNotExist(err) {
+		t.Fatal("退出后应删除额外的 socket")
+	}
+}
+
 func TestValidateServer(t *testing.T) {
 	cases := []struct {
 		s  serverSettings

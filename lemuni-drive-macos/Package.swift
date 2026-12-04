@@ -1,5 +1,5 @@
 // swift-tools-version:6.2
-// LemuniDrive macOS 客户端（Swift 6 + AppKit，纯代码界面，不用 SwiftUI、不嵌 WebView）。
+// LemuniDrive macOS 客户端（Swift 6 + AppKit，纯代码界面，不用 SwiftUI；WebView 只用于存储的「内嵌官方登录页」，docs/drivers.md §3.2）。
 // 界面只经本机控制通道（<数据目录>/daemon.sock 上的 HTTP/1.1）调用常驻守护进程 lemuni-drive-core（docs/desktop.md §3、§4）。
 //
 // 开发：swift build；打包成通用二进制 LemuniDrive.app：仓库根目录 scripts/build-macos.sh。
@@ -37,6 +37,7 @@ var targets: [Target] = [
             .linkedFramework("FileProvider"),
             .linkedFramework("ServiceManagement"),
             .linkedFramework("UniformTypeIdentifiers"),
+            .linkedFramework("WebKit"),
         ]
     ),
     .testTarget(

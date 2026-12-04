@@ -207,6 +207,9 @@ func (lm *loginManager) poll(ctx context.Context, p *Principal, sid string, inpu
 	case "done":
 		result := ls.sess.Result()
 		lm.remove(sid)
+		if k := ls.info.AccountField; k != "" && step.Account == "" {
+			step.Account = (vfs.Config{"v": result[k]}).String("v")
+		}
 		if ls.storageID > 0 {
 			err := lm.applyResult(ctx, p, ls, result)
 			if err != nil {
@@ -219,7 +222,7 @@ func (lm *loginManager) poll(ctx context.Context, p *Principal, sid string, inpu
 		if err != nil {
 			return vfs.AuthStep{}, err
 		}
-		stepJSON, _ := json.Marshal(vfs.AuthStep{Kind: "done", Status: step.Status, Message: step.Message})
+		stepJSON, _ := json.Marshal(vfs.AuthStep{Kind: "done", Status: step.Status, Message: step.Message, Account: step.Account})
 		if err := e.st.SavePendingAuth(ctx, &store.PendingAuth{
 			ID: sid, UserID: ls.userID, TokenID: ls.tokenID, Driver: ls.driver, Data: string(data), Step: stepJSON,
 			Expires: e.st.Now().Add(loginResultTTL),

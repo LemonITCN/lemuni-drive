@@ -14,6 +14,33 @@ public enum DaemonPaths {
     public static func consoleLog(dataDir: String) -> String { dataDir + "/logs/daemon-console.log" }
     public static func logsDir(dataDir: String) -> String { dataDir + "/logs" }
 
+    /// 用户真实的家目录（与沙盒无关；主程序不在沙盒里，这里与 NSHomeDirectory() 相同）。
+    static var realHome: String {
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir { return String(cString: dir) }
+        return NSHomeDirectory()
+    }
+
+    /// App Group：打包时 scripts/build-macos.sh 写进主程序 Info.plist 的 LemuniDriveAppGroup（与扩展一致；
+    /// 自签 / 临时签名为 group.cn.lemonit.lemunidrive，苹果证书为 <团队 ID>.cn.lemonit.lemunidrive）。没有扩展时为 nil。
+    public static func appGroup(bundle: Bundle = .main) -> String? {
+        guard let g = bundle.object(forInfoDictionaryKey: "LemuniDriveAppGroup") as? String else { return nil }
+        let t = g.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
+    }
+
+    /// File Provider 扩展连的 socket：~/Library/Group Containers/<App Group>/daemon.sock（docs/desktop.md §9.2）。
+    /// 守护进程用 daemon --extra-socket 另外监听它。环境变量 LEMUNI_EXTRA_SOCKET 可覆盖（开发用；设为空串表示不要）。
+    public static func extensionSocketPath(bundle: Bundle = .main, env: [String: String] = ProcessInfo.processInfo.environment,
+                                           home: String? = nil) -> String? {
+        if let e = env["LEMUNI_EXTRA_SOCKET"] { return e.isEmpty ? nil : (e as NSString).expandingTildeInPath }
+        guard let g = appGroup(bundle: bundle) else { return nil }
+        return extensionSocketPath(group: g, home: home ?? realHome)
+    }
+
+    public static func extensionSocketPath(group: String, home: String) -> String {
+        (home as NSString).appendingPathComponent("Library/Group Containers/\(group)/daemon.sock")
+    }
+
     /// 内核：环境变量 LEMUNI_CORE，否则安装包里的 Contents/Helpers/lemuni-drive-core。
     public static func corePath(bundle: Bundle = .main, env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         if let c = env["LEMUNI_CORE"], !c.isEmpty { return (c as NSString).expandingTildeInPath }
@@ -29,13 +56,27 @@ public struct DaemonStartError: Error, LocalizedError, Sendable {
 }
 
 public enum DaemonControl {
-    /// `lemuni-drive-core daemon --detach --data <目录>`：就绪后才返回（最多 30 秒，desktop.md §3）。
-    public static func start(core: String, dataDir: String, timeout: TimeInterval = 40) async throws {
+    /// `daemon` 子命令的参数：--detach --data <目录>，每个额外 socket 一个 --extra-socket（File Provider 扩展用，docs/desktop.md §9.2）。
+    public static func daemonArgs(dataDir: String, extraSockets: [String] = []) -> [String] {
+        var a = ["daemon", "--detach", "--data", dataDir]
+        for p in extraSockets where !p.isEmpty { a += ["--extra-socket", p] }
+        return a
+    }
+
+    /// `service install` 的参数：带上同样的 --extra-socket，开机自启的守护进程也监听扩展的 socket。
+    public static func serviceInstallArgs(extraSockets: [String] = []) -> [String] {
+        var a = ["service", "install"]
+        for p in extraSockets where !p.isEmpty { a += ["--extra-socket", p] }
+        return a
+    }
+
+    /// `lemuni-drive-core daemon --detach --data <目录> [--extra-socket <路径>]`：就绪后才返回（最多 30 秒，desktop.md §3）。
+    public static func start(core: String, dataDir: String, extraSockets: [String] = [], timeout: TimeInterval = 40) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: core)
-                p.arguments = ["daemon", "--detach", "--data", dataDir]
+                p.arguments = daemonArgs(dataDir: dataDir, extraSockets: extraSockets)
                 var env = ProcessInfo.processInfo.environment
                 env["LEMUNI_DATA_DIR"] = dataDir
                 p.environment = env

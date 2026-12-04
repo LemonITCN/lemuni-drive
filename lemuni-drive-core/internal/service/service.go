@@ -44,6 +44,9 @@ type Options struct {
 	DataDir string
 	// Exe 是要运行的程序，空时取当前程序。
 	Exe string
+	// ExtraSockets 非空时在启动参数里带 --extra-socket（每个一次，绝对路径）：守护进程另外监听这些本机控制通道
+	// （macOS File Provider 扩展连 App Group 容器里的 socket，docs/desktop.md §9.2）。
+	ExtraSockets []string
 
 	// 以下只用于 Windows 用户级（登录时启动 daemon --detach，没有服务管理器）：
 	// StartDaemon 在后台启动守护进程；StopDaemon 正常停止它；Running 判断它是否在运行。
@@ -92,6 +95,11 @@ func (o *Options) RunArgs() []string {
 	}
 	if o.DataDir != "" {
 		args = append(args, "--data", o.DataDir)
+	}
+	for _, p := range o.ExtraSockets {
+		if p != "" {
+			args = append(args, "--extra-socket", p)
+		}
 	}
 	return args
 }

@@ -1,7 +1,7 @@
 // 每个接口一个函数（docs/spec.md §15.1）。页面只调用这里，不直接拼地址。
 import { api, apiURL, itemsOf, request } from './client'
 import type {
-  AuditEntry, AuthStep, Conflict, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount,
+  AuditEntry, AuthStep, Conflict, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount, OAuthInfo, OAuthRequest,
   OpResult, Page, PathGrant, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, StorageInfo, StorageInput, Task,
   TaskSpec, TokenCreated, TokenScope, TotpSetup, TrashItem, UpdateInfo, User,
 } from './types'
@@ -69,6 +69,14 @@ export const Api = {
     return { token: r.token, item: normalizeToken(r.item || r) }
   },
   revokeToken: (id: number) => api.del(`/me/tokens/${id}`),
+
+  // ---- MCP OAuth 授权页（docs/spec.md §13.1） ----
+  oauthInfo: (q: OAuthRequest) => api.post<OAuthInfo>('/oauth/authorize-info', q),
+  /** grant 为空时表示拒绝；expires_at 为 null 表示永不过期。 */
+  oauthConsent: (q: OAuthRequest, grant: TokenScope | null, expires_at: string | null) => api.post<{ redirect: string }>('/oauth/consent', grant
+    ? { ...q, approve: true, grant: { ...grant, storages: grantsOut(grant.storages), host_paths: grantsOut(grant.host_paths) },
+        expires_at: expires_at || undefined, never_expire: expires_at === null ? true : undefined }
+    : { ...q, approve: false }),
 
   // ---- 驱动与存储 ----
   drivers: async () => itemsOf<DriverInfo>(await api.get('/drivers')),

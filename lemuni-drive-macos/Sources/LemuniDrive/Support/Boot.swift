@@ -34,7 +34,7 @@ enum Boot {
             return .blocked(kind: "nocore", message: tr("boot.nocore"), detail: st.dataDir)
         }
         do {
-            try await DaemonControl.start(core: core, dataDir: st.dataDir)
+            try await DaemonControl.start(core: core, dataDir: st.dataDir, extraSockets: st.extraSockets)
         } catch {
             return .blocked(kind: "failed", message: tr("boot.start_failed"), detail: errText(error))
         }

@@ -5,6 +5,7 @@
 #   go           内核：gofmt、go vet、go test（Linux / macOS / Windows），Linux 与 macOS 再跑一次 -race
 #                （macOS 上 internal/mount 会真实挂载一次本机 NFS，不允许时测试自己跳过）
 #   fuse         Linux 真实 FUSE 挂载端到端测试（-tags fuse_e2e，跳过即失败）
+#   protocols    FTP / SMB 驱动对真实服务端（vsftpd、Samba 服务容器）跑一致性测试，跳过即失败
 #   cross        6 个发布平台 + FreeBSD 交叉编译（CGO 关闭、嵌入前端）、Linux / macOS 无头版冒烟测试（scripts/smoke.sh）
 #   macos-client macOS 客户端：swift test（界面侧接口冒烟连真实守护进程、File Provider 扩展含真实内核集成测试）、
 #                scripts/build-macos.sh 出通用 .app + DMG（临时签名）、codesign --verify --deep --strict、离屏 --selftest
@@ -143,6 +144,71 @@ jobs:
             exit 1
           fi
           grep -q -- '--- PASS: TestFUSEMountLinux' "$RUNNER_TEMP/fuse.log"
+
+  protocols:
+    name: FTP / SMB 驱动对真实服务端（服务容器）
+    runs-on: ubuntu-24.04
+    # Samba 与 vsftpd 用服务容器起；口令每次运行现生成（只在这次运行里有效，不是任何真实环境的口令）
+    services:
+      samba:
+        image: dperson/samba:latest
+        ports:
+          - 1445:445
+        env:
+          USER: lemuni;ci-${{ github.run_id }}
+          SHARE: lemuni;/tmp;no;no;no;lemuni
+      ftp:
+        image: delfer/alpine-ftp-server:latest
+        ports:
+          - 2121:21
+          - 21000-21010:21000-21010
+        env:
+          USERS: lemuni|ci-${{ github.run_id }}
+          ADDRESS: 127.0.0.1
+          MIN_PORT: '21000'
+          MAX_PORT: '21010'
+    defaults:
+      run:
+        working-directory: lemuni-drive-core
+    env:
+      LEMUNI_TEST_SMB_ADDR: 127.0.0.1:1445
+      LEMUNI_TEST_SMB_SHARE: lemuni
+      LEMUNI_TEST_SMB_USER: lemuni
+      LEMUNI_TEST_SMB_PASSWORD: ci-${{ github.run_id }}
+      LEMUNI_TEST_FTP_ADDR: 127.0.0.1:2121
+      LEMUNI_TEST_FTP_USER: lemuni
+      LEMUNI_TEST_FTP_PASSWORD: ci-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - name: 等待服务就绪
+        run: |
+          for port in 1445 2121; do
+            ok=""
+            for _ in $(seq 1 60); do
+              if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then ok=1; break; fi
+              sleep 2
+            done
+            [ -n "$ok" ] || { echo "::error::端口 ${port} 没有就绪"; docker ps -a; exit 1; }
+          done
+          sleep 3
+      - name: 真实服务端测试（跳过即失败）
+        run: |
+          go test -count=1 -v -timeout 20m -run '^TestReal$' ./internal/drivers/ftp/ ./internal/drivers/smb/ 2>&1 | tee "$RUNNER_TEMP/proto.log"
+          test "${PIPESTATUS[0]}" = 0
+          if grep -q -- '--- SKIP: TestReal' "$RUNNER_TEMP/proto.log"; then
+            echo "::error::真实服务端测试被跳过"
+            exit 1
+          fi
+          test "$(grep -c -- '--- PASS: TestReal ' "$RUNNER_TEMP/proto.log")" = 2
+      - name: 服务容器日志
+        if: failure()
+        run: |
+          for c in $(docker ps -aq); do docker logs --tail 200 "$c" 2>&1 || true; done
 
   cross:
     name: 交叉编译与冒烟测试

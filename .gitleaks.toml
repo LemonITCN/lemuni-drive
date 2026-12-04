@@ -10,11 +10,13 @@ useDefault = true
 # 用固定的假口令创建测试账号（进程结束即删除整个目录，不对应任何真实环境）。
 # 同时限定文件路径与完整的值，别的文件里出现同样的值仍会报警。
 [[allowlists]]
-description = "Mac 客户端测试与自测里一次性守护进程的假账号口令"
+description = "各端客户端测试与离屏自测里一次性守护进程的假账号口令"
 condition = "AND"
 paths = [
   '''^lemuni-drive-macos/Tests/LemuniDriveKitTests/DaemonSmokeTests\.swift$''',
   '''^lemuni-drive-macos/Sources/LemuniDrive/SelfTest/SelfTest\.swift$''',
+  # 各端原生客户端的离屏自测（同样在一次性临时数据目录里建测试账号）
+  '''^lemuni-drive-(windows|linux|android|ios|harmony)/.*[Ss]elf[_-]?[Tt]est[^/]*$''',
 ]
 regexTarget = "secret"
 regexes = [

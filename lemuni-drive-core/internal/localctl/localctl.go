@@ -89,6 +89,13 @@ func Listen(dir datadir.Dir, log *slog.Logger) (*Listener, error) {
 	return listen(dir, log)
 }
 
+// ListenPath 在数据目录以外的路径上额外监听一个本机控制通道（只支持类 Unix）：
+// 身份核对与主通道相同（socket 0600、对端 UID 必须是本用户），所在目录不存在时以 0700 创建、已存在时收紧到 0700。
+// 用于 macOS File Provider 扩展：沙盒里的扩展只能连 App Group 容器里的 socket（docs/desktop.md §9.2）。
+func ListenPath(path string, log *slog.Logger) (*Listener, error) {
+	return listenPath(path, log)
+}
+
 // Address 返回数据目录对应的通道地址（Unix 为 socket 路径，Windows 为命名管道名）。
 func Address(dir datadir.Dir) (string, error) { return address(dir) }
 

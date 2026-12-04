@@ -298,6 +298,37 @@ func TestStorageAddNonInteractive(t *testing.T) {
 	}
 }
 
+// 需要内嵌浏览器的登录方式（webview_modes）在命令行添加 / 修改时就拦截，不发添加请求。
+func TestStorageAddRejectsWebViewMode(t *testing.T) {
+	f, _, errOut := setup(t, "", false)
+	f.on("GET /drivers", `{"items":[{"id":"baidu","name":"百度网盘","auth":{"modes":["web_qrcode","web_login","paste_cookie"],"mode_field":"login_mode","webview_modes":["web_login"]},
+		"fields":[{"key":"login_mode","label":"登录方式","type":"select","options":[{"value":"web_qrcode","label":"扫码"},{"value":"web_login","label":"官方登录页"},{"value":"paste_cookie","label":"粘贴 Cookie"}]},
+		{"key":"cookie","label":"Cookie","type":"password","secret":true}]}]}`)
+	f.on("GET /storages", `{"items":[{"id":5,"name":"bd","driver":"baidu","config":{"login_mode":"web_qrcode"}}]}`)
+	added := false
+	f.routes["POST /storages"] = func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		added = true
+		w.WriteHeader(201)
+		_, _ = w.Write([]byte(`{"id":7,"name":"bd2","driver":"baidu"}`))
+	}
+	if code := run([]string{"storage", "add", "bd2", "--driver", "baidu", "--set", "login_mode=web_login", "--no-login"}); code != 2 {
+		t.Fatalf("web_login 应在添加时被拦截（退出码 2），实际 %d", code)
+	}
+	if added {
+		t.Fatal("被拦截时不应发出添加请求")
+	}
+	if s := errOut.String(); !strings.Contains(s, "web_login") || !strings.Contains(s, "web_qrcode") || !strings.Contains(s, "paste_cookie") {
+		t.Fatalf("错误信息应说明原因并列出可用方式：%s", s)
+	}
+	if code := run([]string{"storage", "edit", "bd", "--set", "login_mode=web_login"}); code != 2 {
+		t.Fatalf("修改为 web_login 也应被拦截，实际 %d", code)
+	}
+	// 其他方式照常
+	if code := run([]string{"storage", "add", "bd2", "--driver", "baidu", "--set", "login_mode=paste_cookie", "--no-login"}); code != 0 || !added {
+		t.Fatalf("paste_cookie 应能添加，退出码 %d", code)
+	}
+}
+
 func TestStorageAddInteractiveWithLogin(t *testing.T) {
 	f, out, _ := setup(t, "", true)
 	f.on("GET /drivers", `{"items":[{"id":"aliyundrive","name":"阿里云盘","auth":{"modes":["web_qrcode"]},"fields":[

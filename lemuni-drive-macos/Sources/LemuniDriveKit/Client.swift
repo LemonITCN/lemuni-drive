@@ -111,9 +111,7 @@ public final class LemuniClient: Sendable {
                     do {
                         try conn.connect(socketPath: path, timeout: timeout)
                         defer { conn.closeSocket() }
-                        var hs = headers
-                        hs.append(("User-Agent", ua))
-                        if !hs.contains(where: { $0.0.lowercased() == "accept" }) { hs.append(("Accept", "application/json")) }
+                        let hs = Self.requestHeaders(headers, userAgent: ua)
                         try conn.send(method: method, target: target, headers: hs, body: body, sent: sent)
                         let head = try conn.readHead()
                         try onHead?(head)
@@ -132,6 +130,19 @@ public final class LemuniClient: Sendable {
         } onCancel: {
             conn.cancel()
         }
+    }
+
+    /// 每个请求都带的请求头：User-Agent、默认 Accept，以及客户端能力 X-Lemuni-Client-Caps: webview
+    /// （本客户端能内嵌官方登录页；/login/start、/login/poll 据此下发 webview 步骤，经 /remotes/{id}/proxy 时守护进程原样转发给服务器，
+    /// docs/drivers.md §3.1）。
+    public static func requestHeaders(_ headers: [(String, String)], userAgent: String) -> [(String, String)] {
+        var hs = headers
+        hs.append(("User-Agent", userAgent))
+        if !hs.contains(where: { $0.0.lowercased() == "accept" }) { hs.append(("Accept", "application/json")) }
+        if !hs.contains(where: { $0.0.lowercased() == WebLogin.clientCapsHeader.lowercased() }) {
+            hs.append((WebLogin.clientCapsHeader, WebLogin.clientCaps))
+        }
+        return hs
     }
 
     // MARK: 文件内容

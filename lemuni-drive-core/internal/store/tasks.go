@@ -229,6 +229,14 @@ func (s *Store) DeleteUpload(ctx context.Context, id string) error {
 	return s.execAffected(ctx, `DELETE FROM uploads WHERE id = ?`, id)
 }
 
+// UploadUsage 统计账号（0 = 本机所有者）未过期的上传会话个数与声明大小合计（断点续传暂存配额，spec §12.5）。
+func (s *Store) UploadUsage(ctx context.Context, userID int64, now time.Time) (count int, bytes int64, err error) {
+	c, a := whereUser("user_id", userID)
+	err = s.W.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(size), 0) FROM uploads WHERE `+c+` AND expires_at >= ?`,
+		append(a, ms(now))...).Scan(&count, &bytes)
+	return count, bytes, err
+}
+
 // ExpiredUploads 列出已过期的上传会话（调用方清理暂存文件后删除记录）。
 func (s *Store) ExpiredUploads(ctx context.Context, now time.Time) ([]*Upload, error) {
 	rows, err := s.R.QueryContext(ctx, `SELECT `+uploadCols+` FROM uploads WHERE expires_at < ? LIMIT 1000`, ms(now))

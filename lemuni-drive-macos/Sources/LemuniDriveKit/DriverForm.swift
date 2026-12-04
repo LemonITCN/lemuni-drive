@@ -140,6 +140,18 @@ public enum DriverForm {
         return modes.contains(v.str)
     }
 
+    /// 当前登录方式是否是「内嵌官方登录页」（auth.webview_modes，docs/drivers.md §3.1）。
+    /// 桌面客户端能完成这种登录（WKWebView），所以登录方式下拉里照常显示这些方式（Web 与终端才隐藏）。
+    public static func isWebViewMode(_ driver: JSON, _ values: [String: JSON]) -> Bool {
+        let auth = driver["auth"]
+        let web = auth["webview_modes"].stringArray
+        let mf = auth["mode_field"].str
+        if web.isEmpty || mf.isEmpty { return false }
+        let f = driver["fields"].array.first { $0["key"].str == mf }
+        let v = values[mf] ?? (f.map(defaultOf) ?? .null)
+        return web.contains(v.str)
+    }
+
     /// 存储名（spec §7）：字母数字、汉字、_ . -，1～64 个字符。
     public static func validStorageName(_ name: String) -> Bool {
         guard (1...64).contains(name.count), name != ".", name != ".." else { return false }

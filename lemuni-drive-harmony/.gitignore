@@ -1,0 +1,13 @@
+# 本机签名（含本机路径与加密口令）：绝不提交
+/signing.local.json
+# 构建产物与工具缓存
+/entry/libs
+/out
+/.hvigor
+/.idea
+/local.properties
+**/oh_modules
+**/build
+**/.cxx
+**/.test
+oh-package-lock.json5
