@@ -1,0 +1,402 @@
+//! 全局状态：本机控制通道、握手结果、事件流、「管理服务器」模式、侧栏与托盘要用的汇总数据；
+//! 以及把阻塞的通道调用放到后台线程执行的异步包装（`api`）。全部只在 GTK 主线程上使用。
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gtk::glib;
+use lemuni_kit::daemon::{self, Hello};
+use lemuni_kit::http::{Client, Error};
+use lemuni_kit::sse::EventStream;
+use lemuni_kit::JsonExt;
+use serde_json::Value;
+
+pub struct State {
+    pub data_dir: PathBuf,
+    pub core: Option<PathBuf>,
+    pub local: Client,
+    /// 「管理服务器」模式下当前管理的远程服务器（spec §11）。
+    pub managing: Option<Value>,
+    pub hello: Option<Hello>,
+    pub info: Value,
+    pub connected: bool,
+    /// 握手结果要求重启守护进程（版本不同但兼容）：横条提示。
+    pub needs_restart: bool,
+    pub root_entries: Vec<Value>,
+    pub running: BTreeMap<String, Value>,
+    pub server: Value,
+    pub mounts: Vec<Value>,
+    pub drivers: Vec<Value>,
+    pub selftest: bool,
+    stream: Option<EventStream>,
+}
+
+type Listener = Rc<dyn Fn(&str, &Value) -> bool>;
+type Changed = Rc<dyn Fn() -> bool>;
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    static EVENTS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
+    static CHANGED: RefCell<Vec<Changed>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn user_agent() -> String {
+    format!("LemuniDrive-Linux/{}", lemuni_kit::VERSION)
+}
+
+fn make_client(data: &std::path::Path) -> Client {
+    Client::new(daemon::socket_path(data), &user_agent())
+}
+
+pub fn init(data_dir: PathBuf, selftest: bool) {
+    // 后台预先探测内嵌登录页辅助程序（登录时才用到）
+    crate::login::prewarm();
+    let local = make_client(&data_dir);
+    STATE.with(|s| {
+        *s.borrow_mut() = Some(State {
+            data_dir,
+            core: daemon::core_path(),
+            local,
+            managing: None,
+            hello: None,
+            info: Value::Null,
+            connected: false,
+            needs_restart: false,
+            root_entries: Vec::new(),
+            running: BTreeMap::new(),
+            server: Value::Null,
+            mounts: Vec::new(),
+            drivers: Vec::new(),
+            selftest,
+            stream: None,
+        })
+    });
+}
+
+/// 读状态（闭包里不要再调用会改状态的函数）。
+pub fn with<R>(f: impl FnOnce(&State) -> R) -> R {
+    STATE.with(|s| f(s.borrow().as_ref().expect("state initialised")))
+}
+
+pub fn with_mut<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    STATE.with(|s| f(s.borrow_mut().as_mut().expect("state initialised")))
+}
+
+pub fn local() -> Client {
+    with(|s| s.local.clone())
+}
+
+/// 当前页面数据的来源：本机，或经 /remotes/{id}/proxy 转发的服务器。
+pub fn api() -> Client {
+    with(|s| match &s.managing {
+        Some(m) => s.local.proxied(m.i("id")),
+        None => s.local.clone(),
+    })
+}
+
+pub fn is_managing() -> bool {
+    with(|s| s.managing.is_some())
+}
+
+pub fn selftest() -> bool {
+    with(|s| s.selftest)
+}
+
+pub fn data_dir() -> PathBuf {
+    with(|s| s.data_dir.clone())
+}
+
+pub fn core() -> Option<PathBuf> {
+    with(|s| s.core.clone())
+}
+
+pub fn manage(remote: Option<Value>) {
+    with_mut(|s| s.managing = remote);
+    emit_changed();
+}
+
+pub fn has(feature: &str) -> bool {
+    with(|s| match &s.hello {
+        Some(h) => {
+            let f = h.features();
+            f.is_empty() || f.iter().any(|x| x == feature)
+        }
+        None => true,
+    })
+}
+
+/// 当前身份是否管理员（本机所有者一律是）。
+pub fn is_admin() -> bool {
+    with(|s| s.info.at("user").b("is_admin") || s.info.b("local_owner"))
+}
+
+pub fn is_local_owner() -> bool {
+    with(|s| s.managing.is_none() && s.info.b("local_owner"))
+}
+
+pub fn drivers() -> Vec<Value> {
+    with(|s| s.drivers.clone())
+}
+
+pub fn driver(id: &str) -> Option<Value> {
+    with(|s| s.drivers.iter().find(|d| d.s("id") == id).cloned())
+}
+
+/// 需要重新登录的存储数量（托盘状态行）。
+pub fn auth_expired_count() -> usize {
+    with(|s| s.root_entries.iter().filter(|e| matches!(e.s("status").as_str(), "auth_expired" | "needs_login")).count())
+}
+
+// ---------- 观察者 ----------
+
+/// 订阅事件（类型, 数据）；回调返回 false 时取消订阅。
+pub fn on_event(f: impl Fn(&str, &Value) -> bool + 'static) {
+    EVENTS.with(|l| l.borrow_mut().push(Rc::new(f)));
+}
+
+/// 订阅汇总数据变化（连接状态、管理模式、存储列表、任务数）。
+pub fn on_changed(f: impl Fn() -> bool + 'static) {
+    CHANGED.with(|l| l.borrow_mut().push(Rc::new(f)));
+}
+
+pub fn emit_changed() {
+    let list: Vec<Changed> = CHANGED.with(|l| l.borrow().clone());
+    let mut dead = Vec::new();
+    for f in &list {
+        if !f() {
+            dead.push(f.clone());
+        }
+    }
+    if !dead.is_empty() {
+        CHANGED.with(|l| l.borrow_mut().retain(|x| !dead.iter().any(|d| Rc::ptr_eq(x, d))));
+    }
+}
+
+fn emit_event(t: &str, d: &Value) {
+    let list: Vec<Listener> = EVENTS.with(|l| l.borrow().clone());
+    let mut dead = Vec::new();
+    for f in &list {
+        if !f(t, d) {
+            dead.push(f.clone());
+        }
+    }
+    if !dead.is_empty() {
+        EVENTS.with(|l| l.borrow_mut().retain(|x| !dead.iter().any(|d| Rc::ptr_eq(x, d))));
+    }
+}
+
+// ---------- 事件流 ----------
+
+enum Msg {
+    Event(String, Value),
+    State(bool),
+}
+
+pub fn start_events() {
+    stop_events();
+    let (tx, rx) = async_channel::unbounded::<Msg>();
+    let tx2 = tx.clone();
+    let stream = EventStream::start(
+        local(),
+        move |t, d| {
+            let _ = tx.send_blocking(Msg::Event(t, d));
+        },
+        move |up| {
+            let _ = tx2.send_blocking(Msg::State(up));
+        },
+    );
+    with_mut(|s| s.stream = Some(stream));
+    glib::spawn_future_local(async move {
+        while let Ok(m) = rx.recv().await {
+            match m {
+                Msg::Event(t, d) => dispatch(&t, &d),
+                Msg::State(up) => set_connected(up),
+            }
+        }
+    });
+}
+
+pub fn stop_events() {
+    let s = with_mut(|s| s.stream.take());
+    if let Some(s) = s {
+        s.stop();
+    }
+}
+
+fn set_connected(up: bool) {
+    let was = with(|s| s.connected);
+    with_mut(|s| s.connected = up);
+    if up && !was {
+        // 重连成功后全量刷新（desktop.md §3「断线」）
+        glib::spawn_future_local(refresh_summary());
+        if let Some(w) = crate::window::main() {
+            w.reload_current();
+        }
+    }
+    if up != was {
+        emit_changed();
+    }
+}
+
+fn dispatch(t: &str, d: &Value) {
+    match t {
+        "task.progress" => {
+            let id = d.s("id");
+            with_mut(|s| {
+                let e = s.running.entry(id.clone()).or_insert_with(|| serde_json::json!({"id": id}));
+                if let (Some(o), Some(n)) = (e.as_object_mut(), d.as_object()) {
+                    for (k, v) in n {
+                        o.insert(k.clone(), v.clone());
+                    }
+                }
+            });
+        }
+        "task.done" => {
+            let id = d.s("id");
+            with_mut(|s| {
+                s.running.remove(&id);
+            });
+        }
+        "storage.status" => {
+            glib::spawn_future_local(refresh_root());
+        }
+        "fs.changed" if lemuni_kit::paths::components(&d.s("path")).len() <= 1 => {
+            glib::spawn_future_local(refresh_root());
+        }
+        "mount.status" => {
+            glib::spawn_future_local(refresh_mounts());
+        }
+        "server.status" => {
+            glib::spawn_future_local(refresh_server());
+        }
+        _ => {}
+    }
+    emit_event(t, d);
+    if t.starts_with("task.") || matches!(t, "storage.status" | "mount.status" | "server.status") {
+        emit_changed();
+    }
+}
+
+// ---------- 汇总数据 ----------
+
+pub async fn refresh_summary() {
+    refresh_root().await;
+    refresh_running().await;
+    refresh_server().await;
+    refresh_mounts().await;
+    if let Ok(i) = api::get("/info", vec![]).await {
+        with_mut(|s| s.info = i);
+    }
+    if with(|s| s.drivers.is_empty()) {
+        load_drivers().await;
+    }
+    emit_changed();
+}
+
+pub async fn load_drivers() {
+    if let Ok(r) = api::get("/drivers", vec![]).await {
+        with_mut(|s| s.drivers = r.items());
+    }
+}
+
+pub async fn refresh_root() {
+    if let Ok(r) = api::get("/fs/list", vec![("path", Some("/".into()))]).await {
+        with_mut(|s| s.root_entries = r.items());
+        emit_changed();
+    }
+}
+
+pub async fn refresh_running() {
+    if let Ok(r) = api::lget("/tasks", vec![("limit", Some("200".into()))]).await {
+        let mut m = BTreeMap::new();
+        for t in r.items() {
+            if matches!(t.s("state").as_str(), "running" | "queued") {
+                m.insert(t.s("id"), t);
+            }
+        }
+        with_mut(|s| s.running = m);
+    }
+}
+
+pub async fn refresh_server() {
+    if let Ok(v) = api::lget("/server", vec![]).await {
+        with_mut(|s| s.server = v);
+        emit_changed();
+    }
+}
+
+pub async fn refresh_mounts() {
+    if !has("mounts") {
+        return;
+    }
+    if let Ok(m) = api::lget("/mounts", vec![]).await {
+        with_mut(|s| s.mounts = m.items());
+        emit_changed();
+    }
+}
+
+/// 后台线程执行的通道调用。
+pub mod api {
+    use super::*;
+    use lemuni_kit::http::Result;
+
+    pub type Q = Vec<(&'static str, Option<String>)>;
+
+    /// 把阻塞调用放到线程池执行，结果回到主线程。
+    pub async fn run<T: Send + 'static>(c: Client, f: impl FnOnce(&Client) -> Result<T> + Send + 'static) -> Result<T> {
+        match gtk::gio::spawn_blocking(move || f(&c)).await {
+            Ok(r) => r,
+            Err(_) => Err(Error::Channel("worker panicked".into())),
+        }
+    }
+
+    pub async fn call_with(c: Client, method: &'static str, path: String, q: Q, body: Option<Value>, secs: u64) -> Result<Value> {
+        run(c, move |c| c.call(method, &path, &q, body, Duration::from_secs(secs))).await
+    }
+
+    pub async fn get(path: &str, q: Q) -> Result<Value> {
+        call_with(api(), "GET", path.into(), q, None, 60).await
+    }
+    pub async fn get_t(path: &str, q: Q, secs: u64) -> Result<Value> {
+        call_with(api(), "GET", path.into(), q, None, secs).await
+    }
+    pub async fn post(path: &str, body: Value) -> Result<Value> {
+        call_with(api(), "POST", path.into(), vec![], Some(body), 60).await
+    }
+    pub async fn post_t(path: &str, body: Value, secs: u64) -> Result<Value> {
+        call_with(api(), "POST", path.into(), vec![], Some(body), secs).await
+    }
+    pub async fn patch(path: &str, body: Value) -> Result<Value> {
+        call_with(api(), "PATCH", path.into(), vec![], Some(body), 60).await
+    }
+    pub async fn put(path: &str, body: Value) -> Result<Value> {
+        call_with(api(), "PUT", path.into(), vec![], Some(body), 60).await
+    }
+    pub async fn delete(path: &str, q: Q) -> Result<Value> {
+        call_with(api(), "DELETE", path.into(), q, None, 60).await
+    }
+
+    // 本机（不经管理代理）：传输任务、挂载、对外服务、远程服务器、升级、守护进程。
+    pub async fn lget(path: &str, q: Q) -> Result<Value> {
+        call_with(local(), "GET", path.into(), q, None, 60).await
+    }
+    pub async fn lpost(path: &str, body: Value) -> Result<Value> {
+        call_with(local(), "POST", path.into(), vec![], Some(body), 60).await
+    }
+    pub async fn lpost_t(path: &str, body: Value, secs: u64) -> Result<Value> {
+        call_with(local(), "POST", path.into(), vec![], Some(body), secs).await
+    }
+    pub async fn lpatch(path: &str, body: Value) -> Result<Value> {
+        call_with(local(), "PATCH", path.into(), vec![], Some(body), 60).await
+    }
+    pub async fn ldelete(path: &str, q: Q) -> Result<Value> {
+        call_with(local(), "DELETE", path.into(), q, None, 60).await
+    }
+
+    pub fn enc(s: &str) -> String {
+        lemuni_kit::http::encode(s)
+    }
+}

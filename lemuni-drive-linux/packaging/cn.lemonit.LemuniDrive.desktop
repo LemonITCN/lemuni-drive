@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LemuniDrive
+GenericName=Storage Manager
+GenericName[zh_CN]=聚合存储
+Comment=One client for all your storage: cloud drives, object storage, WebDAV, SFTP
+Comment[zh_CN]=一个客户端连接一切存储：网盘、对象存储、WebDAV、SFTP
+Exec=@EXEC@
+Icon=cn.lemonit.LemuniDrive
+Terminal=false
+Categories=Utility;FileTools;Network;
+Keywords=cloud;drive;storage;s3;webdav;sftp;mount;mcp;
+Keywords[zh_CN]=网盘;存储;挂载;同步;备份;
+StartupNotify=true
+StartupWMClass=cn.lemonit.LemuniDrive
+SingleMainWindow=true

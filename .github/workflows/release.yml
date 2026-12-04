@@ -424,12 +424,47 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  client-linux:
+    # Linux 图形客户端（docs/desktop.md §13）：deb / rpm / AppImage（x86_64、aarch64）在 ci.yml 的 client-linux 作业里
+    # 编好、自测、安装测试，这里只取同一次运行的产物上传到 Release，附 SHA256SUMS-linux-gui（与 Release 的 SHA256SUMS 分开）。
+    name: Linux 图形客户端发布包
+    needs: [ci, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: client-linux-*
+          path: dist-linux
+          merge-multiple: true
+      - name: 核对（两个架构的 deb / rpm / AppImage 与校验和）
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          P="${V//-/\~}"
+          cd dist-linux
+          for a in x86_64 aarch64; do
+            sha256sum -c "SHA256SUMS-linux-gui-$a"
+            test -s "LemuniDrive-${V}-linux-${a}.AppImage"
+            test -s "lemuni-drive-${P}-1.${a}.rpm"
+          done
+          test -s "lemuni-drive_${P}_amd64.deb"
+          test -s "lemuni-drive_${P}_arm64.deb"
+          cat SHA256SUMS-linux-gui-* | LC_ALL=C sort -k2 > SHA256SUMS-linux-gui
+      - name: 上传到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          FILES=(dist-linux/*.deb dist-linux/*.rpm dist-linux/*.AppImage dist-linux/SHA256SUMS-linux-gui)
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
+
   # ---------- 后续阶段（docs/spec.md §18、§20），各端工程建好后在这里加作业，产物并入 release 的 SHA256SUMS ----------
   #
   # client-macos 已加入（见上）。File Provider 扩展目前与主程序同用自签名证书；改用苹果证书时给 build-macos.sh 加
   #                    --fp-sign（或环境变量 MACOS_FP_SIGN_IDENTITY），证书另用 Secrets 导入（docs/desktop.md §9.2）。
   # client-windows:    已加入（上面的 client-windows 作业）；代码签名证书就绪后在这里给 exe 与安装包签名。
-  # client-linux:      ubuntu-24.04 与 ubuntu-24.04-arm；lemuni-drive-linux（Rust + GTK4）→ .deb / .rpm / .AppImage（x86_64、ARM64）。
+  # client-linux:      已加入（见上面的 client-linux 作业；包在 ci.yml 的 client-linux 作业里编好并自测）。
   # client-android:    ubuntu-24.04；lemuni-drive-android → APK + AAB（ANDROID_KEYSTORE_* Secrets）。
   # client-ios:        macos-26；lemuni-drive-ios → TestFlight（APPLE_* Secrets）。
   # client-harmony:    lemuni-drive-harmony → .app（HARMONY_* Secrets）。

@@ -1,0 +1,19 @@
+[package]
+name = "lemuni-drive-webview41"
+description = "LemuniDrive 内嵌官方登录页辅助程序的 WebKitGTK 4.1 版（GTK 3）：没有 WebKitGTK 6.0 的系统（例如 Ubuntu 22.04）上使用（docs/drivers.md §3.2）"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "lemuni-drive-webview41"
+path = "src/main.rs"
+
+[dependencies]
+lemuni-kit = { path = "../kit" }
+gtk3 = { package = "gtk", version = "0.19" }
+# WebKitGTK 4.1（libsoup 3）；按地址读 Cookie（cookie_urls），不依赖 2.42 才有的 get_all_cookies
+webkit2gtk = { version = "3.1", features = ["v2_38"] }
+serde_json = "1"
+javascriptcore = { package = "javascriptcore-rs", version = "2.1" }

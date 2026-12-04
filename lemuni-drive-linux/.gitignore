@@ -1,0 +1,4 @@
+# 构建产物（scripts/build-linux-gui.sh 的默认输出与 CI 里 Ubuntu 22.04 容器的编译目录）
+/target/
+/target-*/
+/dist/

@@ -14,6 +14,7 @@
 #   docker       构建镜像并自测（非 root、只读根文件系统、健康检查、初始化令牌），不推送
 #   client-windows  Windows 客户端（lemuni-drive-windows，WPF net48）：界面单元测试、编译、组装 x64 / ARM64、Inno Setup 安装包（不签名）、
 #                --selftest 离屏渲染各页（中英文 × 浅色深色）并实测一次同步根注册，上传截图、report.json 与安装包
+#   client-linux Linux 图形客户端（x86_64、aarch64）：编译、单元测试、Xvfb 离屏自测、deb / rpm / AppImage 与安装测试
 #   mobile       手机绑定层（lemuni-drive-core/mobile）：go vet、go test -race、Android AAR（scripts/build-mobile-android.sh）
 #   mobile-ios   iOS XCFramework（scripts/build-mobile-ios.sh）
 #                HarmonyOS 产物需要 DevEco / OpenHarmony SDK，GitHub runner 上没有，只在本机用 scripts/build-mobile-harmony.sh 构建
@@ -254,6 +255,123 @@ jobs:
           dist/build/darwin-arm64/lemuni-drive version
           # RUNNER_TEMP 路径较长，Unix socket 路径有长度上限，用系统临时目录
           RUNNER_TEMP= scripts/smoke.sh dist/build/darwin-arm64/lemuni-drive 17812
+
+  client-linux:
+    # Linux 图形客户端（docs/desktop.md §2、§11、§13）：界面与 WebKitGTK 4.1 登录页辅助程序在 Ubuntu 22.04 容器里编
+    # （GTK 4.6 / glibc 2.35，编出来的程序在 Ubuntu 22.04、Debian 12、Fedora 36 起都能运行，用了 4.6 之后的接口编译期就报错）；
+    # WebKitGTK 6.0 辅助程序在 runner 本机编（22.04 没有 6.0）。单元测试、Xvfb 离屏自测、deb / rpm / AppImage 打包与安装测试。
+    name: Linux 图形客户端（${{ matrix.arch }}）
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, goarch: amd64, runner: ubuntu-24.04 }
+          - { arch: aarch64, goarch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: 版本号
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) V="${GITHUB_REF_NAME#v}" ;;
+            *) V="0.0.0-ci" ;;
+          esac
+          echo "VERSION=${V}" >> "$GITHUB_ENV"
+      - name: 编译内核（无头版同一个程序，静态链接）
+        run: scripts/build.sh --skip-web --version "$VERSION" --out "$RUNNER_TEMP/core" "linux/${{ matrix.goarch }}"
+      - name: 编译界面与 WebKitGTK 4.1 登录页辅助程序（Ubuntu 22.04 容器）
+        run: |
+          docker run --rm -v "$PWD":/w -w /w/lemuni-drive-linux -e LEMUNI_VERSION="$VERSION" -e CARGO_TERM_COLOR=never \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" ubuntu:22.04 bash -euc '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends ca-certificates curl build-essential pkg-config \
+                libgtk-4-dev libwebkit2gtk-4.1-dev >/dev/null
+              pkg-config --modversion gtk4 webkit2gtk-4.1 glib-2.0
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain stable
+              . "$HOME/.cargo/env"
+              export CARGO_TARGET_DIR=/w/lemuni-drive-linux/target-jammy
+              cargo build --release --locked -p lemuni-drive-linux
+              cargo build --release --locked -p lemuni-drive-webview41
+              chown -R "$HOST_UID:$HOST_GID" /w/lemuni-drive-linux/target-jammy'
+          ldd lemuni-drive-linux/target-jammy/release/LemuniDrive | grep -E "gtk-4|libc\.so"
+          objdump -T lemuni-drive-linux/target-jammy/release/LemuniDrive | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
+      - name: 系统依赖（GTK 4、WebKitGTK 6.0、Xvfb、字体与图标、打包工具）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwebkit2gtk-4.1-0 pkg-config \
+            xvfb xauth dbus dbus-x11 at-spi2-core fonts-noto-cjk fonts-dejavu-core adwaita-icon-theme \
+            librsvg2-bin dpkg-dev fakeroot rpm squashfs-tools fuse3 >/dev/null
+      - name: Rust 工具链
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - name: 单元测试（通道客户端、事件流、驱动表单、文案、登录页判定；与真实守护进程的端到端；主程序）
+        working-directory: lemuni-drive-linux
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo --version
+          LEMUNI_CORE="$RUNNER_TEMP/core/lemuni-drive" cargo test --locked -p lemuni-kit
+          cargo test --locked -p lemuni-drive-linux
+      - name: 编译 WebKitGTK 6.0 登录页辅助程序
+        working-directory: lemuni-drive-linux
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          LEMUNI_VERSION="$VERSION" cargo build --release --locked -p lemuni-drive-webview
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 target-jammy/release/LemuniDrive target-jammy/release/lemuni-drive-webview41 target/release/lemuni-drive-webview "$RUNNER_TEMP/bin/"
+          # 两个辅助程序都要能在 runner 上加载（6.0 版用 runner 的 WebKitGTK 6.0，4.1 版用 22.04 编、24.04 的 4.1 运行库）
+          for h in lemuni-drive-webview lemuni-drive-webview41; do "$RUNNER_TEMP/bin/$h" --probe; echo "${h}：可以加载"; done
+      - name: 离屏自测（Xvfb）与打包（deb / rpm / AppImage）
+        run: scripts/build-linux-gui.sh --version "$VERSION" --core "$RUNNER_TEMP/core/lemuni-drive" --bin-dir "$RUNNER_TEMP/bin" --out "$PWD/dist-linux" --selftest
+      - name: 上传自测截图与报告
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: selftest-linux-${{ matrix.arch }}
+          path: dist-linux/selftest-${{ matrix.arch }}
+          if-no-files-found: warn
+      - name: 检查自测报告（有失败项、缺翻译即失败）
+        run: |
+          R="dist-linux/selftest-${{ matrix.arch }}/report.json"
+          jq '{ok, fatal, failed, missing_keys, unknown_keys, webview_helper, pages: (.pages | length)}' "$R"
+          jq -e '.ok == true' "$R" >/dev/null
+      - name: 安装测试（deb）
+        run: |
+          sudo apt-get install -y -qq ./dist-linux/lemuni-drive_*.deb >/dev/null
+          /opt/lemuni-drive/LemuniDrive --version
+          lemuni-drive version
+          test -f /usr/share/applications/cn.lemonit.LemuniDrive.desktop
+          sudo apt-get remove -y -qq lemuni-drive >/dev/null
+      - name: AppImage 能启动
+        run: |
+          f="$(ls dist-linux/LemuniDrive-*.AppImage)"
+          "$f" --appimage-extract-and-run --version || APPIMAGE_EXTRACT_AND_RUN=1 "$f" --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-linux-${{ matrix.arch }}
+          path: |
+            dist-linux/*.deb
+            dist-linux/*.rpm
+            dist-linux/*.AppImage
+            dist-linux/SHA256SUMS-linux-gui-*
+          if-no-files-found: error
 
   macos-client:
     name: macOS 客户端（构建、测试、离屏自测）
