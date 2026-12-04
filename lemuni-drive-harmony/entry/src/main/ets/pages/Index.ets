@@ -47,7 +47,6 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor(theme.c.background)
-    .expandSafeArea([SafeAreaType.KEYBOARD])
   }
 
   onBackPress(): boolean | void {

@@ -1,5 +1,5 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { display, window } from '@kit.ArkUI';
+import { display, window, KeyboardAvoidMode } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { app } from '../model/AppModel';
 import { theme, Density } from '../theme/Theme';
@@ -22,6 +22,13 @@ export default class EntryAbility extends UIAbility {
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(0x4c44, TAG, 'loadContent failed %{public}d', err.code);
+        return;
+      }
+      // 键盘弹出时页面缩高（不整体上推），表单底部的按钮留在键盘上方
+      try {
+        windowStage.getMainWindowSync().getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+      } catch (e) {
+        hilog.warn(0x4c44, TAG, 'keyboard avoid mode failed');
       }
     });
     windowStage.getMainWindow().then((win: window.Window) => {
