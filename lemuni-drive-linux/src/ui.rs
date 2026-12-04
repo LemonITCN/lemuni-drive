@@ -140,6 +140,8 @@ pub fn info(text: &str) -> gtk::MenuButton {
     let mb = gtk::MenuButton::new();
     mb.set_icon_name("dialog-information-symbolic");
     mb.add_css_class("flat");
+    // 「i」不要按钮边框，只是一个小图标
+    mb.set_has_frame(false);
     mb.add_css_class("lmd-info");
     mb.set_tooltip_text(Some(&tr("common.more_info")));
     mb.set_valign(gtk::Align::Center);
