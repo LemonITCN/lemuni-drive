@@ -345,7 +345,8 @@ func (b *backend) Upload(ctx context.Context, u *netdisk.Upload) (netdisk.Item, 
 		if r.Completed && r.FileID != 0 {
 			return item(r.FileID), nil
 		}
-		if err := sleep(ctx, time.Second); err != nil {
+		// 小文件通常很快校验完：200ms 起步，逐步放宽到 1 秒。
+		if err := sleep(ctx, min(time.Duration(200*(i+1))*time.Millisecond, time.Second)); err != nil {
 			return netdisk.Item{}, netdisk.NetErr("put", "", err)
 		}
 	}

@@ -412,7 +412,7 @@ func (f *Fake) pre(w http.ResponseWriter, b map[string]any) {
 		return
 	}
 	f.mu.Lock()
-	id := fmt.Sprintf("up%d", len(f.uploads)+1)
+	id := fmt.Sprintf("up%d", f.Disk.Seq())
 	u := &upload{parent: parent, name: name, size: int64(size), mime: mt, objKey: "2026/" + id + "/obj", uploadID: "UPLOADID" + id,
 		parts: map[int][]byte{}, authInfo: "authinfo-" + id, keys: map[string]bool{}}
 	f.uploads[id] = u

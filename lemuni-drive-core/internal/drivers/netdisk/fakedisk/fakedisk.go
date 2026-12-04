@@ -46,6 +46,7 @@ type Disk struct {
 	Root  string
 	nodes map[string]*Node
 	next  int64
+	seq   int64
 	// AutoRename 为 true 时同名冲突自动加「(1)」后缀（模拟会自动改名的网盘），否则报 ErrExists。
 	AutoRename bool
 }
@@ -109,6 +110,14 @@ func (d *Disk) freeName(parent, name string) (string, error) {
 			return n, nil
 		}
 	}
+}
+
+// Seq 返回一个不重复的序号（模拟服务端给上传任务等编号用，并发安全）。
+func (d *Disk) Seq() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seq++
+	return d.seq
 }
 
 // Get 返回未进回收站的条目。

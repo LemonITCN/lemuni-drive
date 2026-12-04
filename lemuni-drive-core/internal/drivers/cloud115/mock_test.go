@@ -373,7 +373,7 @@ func (f *fake) initUpload(w http.ResponseWriter, v func(string) string) {
 		return
 	}
 	f.mu.Lock()
-	obj := fmt.Sprintf("tmp/%d/%s", len(f.uploads)+1, sha1Upper([]byte(v("file_name")))[:8])
+	obj := fmt.Sprintf("tmp/%d/%s", f.disk.Seq(), sha1Upper([]byte(v("file_name")))[:8])
 	f.uploads[obj] = &fupload{parent: parent, name: v("file_name"), size: size, sha1: fileid}
 	f.mu.Unlock()
 	cb := `{"callbackUrl":"https://uplb.115.com/3.0/callback.php","callbackBody":"bucket=${bucket}&object=${object}&etag=${etag}&size=${size}"}`
@@ -433,7 +433,7 @@ func (f *fake) oss(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && q.Has("uploads"):
 		f.mu.Lock()
-		id := fmt.Sprintf("UPID%d", len(f.multipart)+1)
+		id := fmt.Sprintf("UPID%d", f.disk.Seq())
 		f.multipart[id] = map[int][]byte{}
 		f.mu.Unlock()
 		fmt.Fprintf(w, "<InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>", bucket, object, id)

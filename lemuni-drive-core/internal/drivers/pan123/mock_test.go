@@ -474,7 +474,7 @@ func (f *fake) create(w http.ResponseWriter, b map[string]any) {
 		return
 	}
 	f.mu.Lock()
-	pre := fmt.Sprintf("pre-%d", len(f.uploads)+1)
+	pre := fmt.Sprintf("pre-%d", f.disk.Seq())
 	f.uploads[pre] = &fakeUpload{parent: parent, name: nm, size: size, etag: etag, slices: map[int][]byte{}}
 	f.mu.Unlock()
 	ok(w, map[string]any{"fileID": 0, "reuse": false, "preuploadID": pre, "sliceSize": testSliceSize, "servers": []string{f.srv.URL}})
