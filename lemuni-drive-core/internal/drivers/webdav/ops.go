@@ -381,19 +381,32 @@ func relabel(err error, op, p string) error {
 	return err
 }
 
-// cleanup 删除上传失败留下的临时文件（服务端可能还在收尾、短暂加锁，重试几次）。
+// cleanup 删除上传失败留下的临时文件。客户端中断上传后，服务端处理这次 PUT 的协程可能还没结束，
+// 会在我们 DELETE 之后才把临时文件落盘，所以「已删除 / 不存在」要隔一小段时间连续确认两次才算干净；
+// 服务端短暂加锁时也会重试。
 func (s *Storage) cleanup(tmp string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for i := 0; i < 4; i++ {
+	gone := 0
+	for i := 0; i < 8; i++ {
 		resp, err := s.do(ctx, "DELETE", s.urlFor(tmp, false), nil, nil, true)
 		if err == nil {
 			code := resp.StatusCode
 			drain(resp)
 			if code < 300 || code == http.StatusNotFound {
-				return
+				gone++
+				if gone >= 2 {
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(300 * time.Millisecond):
+				}
+				continue
 			}
 		}
+		gone = 0
 		select {
 		case <-ctx.Done():
 			return

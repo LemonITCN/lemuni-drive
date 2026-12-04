@@ -207,8 +207,10 @@ func (m *Manager) create(ctx context.Context, p *engine.Principal, spec engine.T
 	if err != nil {
 		return engine.Task{}, err
 	}
+	// 先取快照再启动：启动后运行协程会并发改 t
+	out := m.toTask(t)
 	m.launch(t)
-	return m.toTask(t), nil
+	return out, nil
 }
 
 // Validate 校验任务定义并按身份检查权限（不创建任务）。定时任务在保存时用它提前发现问题。
@@ -451,8 +453,10 @@ func (m *Manager) Retry(ctx context.Context, p *engine.Principal, id string) (en
 	if err := m.st.SaveTask(ctx, t); err != nil {
 		return engine.Task{}, err
 	}
+	// 先取快照再启动：启动后运行协程会并发改 t
+	out := m.toTask(t)
 	m.launch(t)
-	return m.toTask(t), nil
+	return out, nil
 }
 
 // ---------- 转换 ----------
