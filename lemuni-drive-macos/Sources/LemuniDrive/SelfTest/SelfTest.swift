@@ -443,6 +443,20 @@ enum SelfTest {
         }
         guard copied else { fail(name, "fs/copy paste failed (started \(n))"); return }
         _ = try? await api.post("/fs/delete", ["path": "/Archive/Budget 2027.csv"])
+        // 访达 → 存储：剪贴板里的本机文件作为 upload 传输任务上传
+        let local = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lmd-paste-\(UUID().uuidString.prefix(8)).txt")
+        try? Data("pasted from Finder\n".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        pb.clearContents()
+        pb.writeObjects([local as NSURL])
+        let msg = await FileClipboard.paste(into: "/Archive", api: api, existing: nil, window: nil, from: pb)
+        var uploaded = false
+        for _ in 0..<100 where !msg.isEmpty && !uploaded {
+            uploaded = (try? await api.get("/fs/stat", ["path": "/Archive/" + local.lastPathComponent])) != nil
+            if !uploaded { await settle(100) }
+        }
+        guard uploaded else { fail(name, "upload paste failed: \(msg)"); return }
+        _ = try? await api.post("/fs/delete", ["path": JSON("/Archive/" + local.lastPathComponent)])
         shots.append(Shot(name: name, file: "", ok: true, error: "", ms: 0))
     }
 

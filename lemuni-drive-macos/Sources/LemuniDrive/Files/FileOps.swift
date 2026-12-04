@@ -62,8 +62,7 @@ enum FileClipboard {
     }
 
     /// ⌘V：粘贴到统一路径目录 dir。返回给提示条的文字（为空表示没有可粘贴的）。
-    static func paste(into dir: String, api: LemuniClient, existing: [JSON]?, window: NSWindow?) async -> String {
-        let pb = NSPasteboard.general
+    static func paste(into dir: String, api: LemuniClient, existing: [JSON]?, window: NSWindow?, from pb: NSPasteboard = .general) async -> String {
         if let (list, client, cut) = entries(pb) {
             guard client == api.prefix else { return tr("files.paste_other_source") }
             let r = await FileOps.transfer(list, to: dir, move: cut, api: api, existing: existing, window: window)
@@ -287,7 +286,7 @@ enum FileOps {
             names = Set(r.items.map { $0["name"].str })
         }
         let st = AppState.shared
-        let viaTask = st.isLocalOwner && !App.selftest
+        let viaTask = st.isLocalOwner
         var policy: String?
         var started = 0
         for (i, u) in urls.enumerated() {
