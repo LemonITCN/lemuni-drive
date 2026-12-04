@@ -4,7 +4,7 @@ import Foundation
 //
 // 扩展在 App Sandbox 里，实测（macOS 27.2）连 ~/Library/Application Support/LemuniDrive/daemon.sock 会被沙盒拒绝
 // （connect 返回 EPERM，加 temporary-exception 文件例外也不行），连 App Group 容器里的 socket 可以。因此守护进程要在
-// App Group 容器里再监听一个 socket：~/Library/Group Containers/<App Group>/daemon.sock（内核侧改动见 docs/desktop.md §9.2）。
+// App Group 容器里再监听一个 socket：~/Library/Group Containers/<App Group>/daemon.sock（daemon --extra-socket，主程序拉起守护进程时传入，docs/desktop.md §9.2）。
 
 public enum FPEnvironment {
     /// 默认 App Group；打包时 build.sh 会把实际值写进扩展 Info.plist 的 LemuniDriveAppGroup。

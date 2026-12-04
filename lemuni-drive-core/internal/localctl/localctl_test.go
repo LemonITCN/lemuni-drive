@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,5 +140,83 @@ func TestPathTooLong(t *testing.T) {
 	}
 	if _, err := Address(datadir.Dir{Root: long}); err == nil {
 		t.Fatal("过长的 socket 路径应报错")
+	}
+}
+
+func TestListenPathExtraSocket(t *testing.T) {
+	base := shortDir(t).Root
+	// 目录不存在时以 0700 创建
+	p := base + "/grp/daemon.sock"
+	ln, err := ListenPath(p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "extra") }), nil)
+	go func() { _ = srv.Serve(ln) }()
+	if ln.Address() != p {
+		t.Fatalf("地址不对：%s", ln.Address())
+	}
+	if di, _ := os.Stat(base + "/grp"); di.Mode().Perm() != 0o700 {
+		t.Fatalf("目录权限应为 0700，实际 %o", di.Mode().Perm())
+	}
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 || fi.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("socket 权限应为 0600，实际 %v", fi.Mode())
+	}
+	c, err := net.DialTimeout("unix", p, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(c, "GET / HTTP/1.0\r\nHost: x\r\n\r\n")
+	b, _ := io.ReadAll(c)
+	c.Close()
+	if !strings.HasSuffix(string(b), "extra") {
+		t.Fatalf("响应不对：%q", b)
+	}
+	// 同一路径不能有第二个监听者
+	if _, err := ListenPath(p, nil); err == nil {
+		t.Fatal("第二次监听应失败")
+	}
+	_ = srv.Close()
+	_ = ln.Close()
+	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("关闭后应删除 socket 文件")
+	}
+
+	// 已存在的宽权限目录收紧到 0700
+	loose := base + "/loose"
+	if err := os.Mkdir(loose, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err = ListenPath(loose+"/d.sock", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ln.Close()
+	if di, _ := os.Stat(loose); di.Mode().Perm() != 0o700 {
+		t.Fatalf("已有目录应收紧到 0700，实际 %o", di.Mode().Perm())
+	}
+
+	// 相对路径、过长路径、同名普通文件、父目录是符号链接都拒绝
+	if _, err := ListenPath("rel/d.sock", nil); err == nil {
+		t.Fatal("相对路径应被拒绝")
+	}
+	long := base + "/"
+	for len(long) < 120 {
+		long += "abcdefghij"
+	}
+	if _, err := ListenPath(long+"/d.sock", nil); err == nil {
+		t.Fatal("过长的路径应被拒绝")
+	}
+	if err := os.WriteFile(base+"/f.sock", []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ListenPath(base+"/f.sock", nil); err == nil {
+		t.Fatal("同名普通文件不应被覆盖")
+	}
+	if err := os.Symlink(loose, base+"/link"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ListenPath(base+"/link/d.sock", nil); err == nil {
+		t.Fatal("父目录是符号链接时应拒绝")
 	}
 }

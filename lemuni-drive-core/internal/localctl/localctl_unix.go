@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -36,6 +37,43 @@ func listen(dir datadir.Dir, log *slog.Logger) (*Listener, error) {
 	if err := datadir.EnsureDir(dir.Root); err != nil {
 		return nil, err
 	}
+	return listenSocket(p, log)
+}
+
+// listenPath 在任意路径上监听（额外的 socket，例如 macOS File Provider 扩展用的 App Group 容器里的 daemon.sock）。
+// 所在目录不存在时以 0700 创建；已存在时必须是本用户的目录，并收紧到 0700。
+func listenPath(p string, log *slog.Logger) (*Listener, error) {
+	if !filepath.IsAbs(p) {
+		return nil, fmt.Errorf("额外的本机控制通道必须是绝对路径：%s", p)
+	}
+	p = filepath.Clean(p)
+	if len(p) > maxSockPath {
+		return nil, fmt.Errorf("额外的本机控制通道路径过长（%d 字节，上限 %d）：%s", len(p), maxSockPath, p)
+	}
+	parent := filepath.Dir(p)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return nil, fmt.Errorf("创建目录 %s 失败：%w", parent, err)
+	}
+	fi, err := os.Lstat(parent)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s 不是目录（不跟随符号链接）", parent)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return nil, fmt.Errorf("目录 %s 不属于当前用户，拒绝在里面监听", parent)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		if err := os.Chmod(parent, 0o700); err != nil {
+			return nil, fmt.Errorf("设置目录 %s 权限失败：%w", parent, err)
+		}
+	}
+	return listenSocket(p, log)
+}
+
+// listenSocket 在 p 上监听：清理残留文件、socket 0600、每个连接核对对端 UID。
+func listenSocket(p string, log *slog.Logger) (*Listener, error) {
 	if fi, err := os.Lstat(p); err == nil {
 		if fi.Mode()&fs.ModeSocket == 0 {
 			return nil, fmt.Errorf("%s 已存在且不是 socket，拒绝覆盖", p)
@@ -44,7 +82,7 @@ func listen(dir datadir.Dir, log *slog.Logger) (*Listener, error) {
 		c, err := net.DialTimeout("unix", p, 500*time.Millisecond)
 		if err == nil {
 			_ = c.Close()
-			return nil, errors.New("已有守护进程在本机控制通道上监听")
+			return nil, fmt.Errorf("已有守护进程在本机控制通道 %s 上监听", p)
 		}
 		if err := os.Remove(p); err != nil {
 			return nil, fmt.Errorf("清理残留的 socket 失败：%w", err)

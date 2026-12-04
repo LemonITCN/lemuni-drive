@@ -72,6 +72,10 @@ type Options struct {
 	Hooks  Hooks
 	// Ready 在本机控制通道开始监听后回调（测试与 --detach 父进程用）。
 	Ready func(c *Core)
+	// ExtraSockets 是数据目录以外另外监听的本机控制通道（Unix socket 的绝对路径，daemon --extra-socket）。
+	// 与主通道同一套接口、同样核对对端 UID；用于 macOS File Provider 扩展连 App Group 容器里的 socket（docs/desktop.md §9.2）。
+	// 某个额外通道监听失败只记警告，不影响守护进程启动。
+	ExtraSockets []string
 }
 
 // shutdownTimeout 是退出时等待挂载上传、连接关闭的总时限。
@@ -276,6 +280,14 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 		}
 	})
 	log.Info("本机控制通道已就绪", "address", ln.Address())
+	extra := listenExtra(opt.ExtraSockets, ln.Address(), log)
+	for _, x := range extra {
+		goBG(func() {
+			if err := local.Serve(x); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				log.Warn("额外的本机控制通道异常退出", "address", x.Address(), "err", err.Error())
+			}
+		})
+	}
 
 	// ---- 对外服务（默认关闭） ----
 	ctl.start(ctx)
@@ -297,6 +309,9 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	}
 	lcancel()
 	_ = ln.Close()
+	for _, x := range extra {
+		_ = x.Close()
+	}
 	js.Close()
 	tm.Close()
 	if mounts != nil {
@@ -310,6 +325,30 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 		log.Warn("退出前写快照失败", "err", err.Error())
 	}
 	return nil
+}
+
+// listenExtra 监听额外的本机控制通道（去掉空路径、重复路径与主通道本身）；失败的只记警告。
+func listenExtra(paths []string, main string, log *slog.Logger) []*localctl.Listener {
+	var out []*localctl.Listener
+	seen := map[string]bool{filepath.Clean(main): true}
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		p = filepath.Clean(p)
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		x, err := localctl.ListenPath(p, log)
+		if err != nil {
+			log.Warn("额外的本机控制通道监听失败", "address", p, "err", err.Error())
+			continue
+		}
+		log.Info("额外的本机控制通道已就绪", "address", x.Address())
+		out = append(out, x)
+	}
+	return out
 }
 
 // ensureAdmin 按 LEMUNI_ADMIN_USERNAME / LEMUNI_ADMIN_PASSWORD 在首次启动时创建管理员（spec §10.3）。

@@ -1,5 +1,6 @@
 import AppKit
 import LemuniDriveKit
+import WebKit
 
 /// --selftest <输出目录>（docs/desktop.md §11）：
 /// 用临时数据目录拉起真实的内核守护进程（daemon --detach --data <临时目录>），经本机控制通道建示例数据
@@ -262,6 +263,16 @@ enum SelfTest {
         urlStep.fixedStep = ["kind": "url", "url": "https://openapi.baidu.com/device", "user_code": "K7Q2-M9XD",
                              "message": JSON(tr("storages.open_url_hint")), "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(540)))]
         await sheet(urlStep, "09e-login-device-code")
+        // 内嵌官方登录页（docs/drivers.md §3.2）：对话框 + 登录窗口；登录窗口用本地假页面渲染（loadHTMLString，不访问网络）
+        let webStep: JSON = ["kind": "webview", "message": JSON(tr("weblogin.hint")),
+                             "webview": ["url": "https://passport.example.com/login?tpl=netdisk",
+                                         "success_cookies": [["domain": "example.com", "name": "SID"]], "cookie_domains": ["example.com"],
+                                         "timeout_sec": 900],
+                             "expires_at": JSON(JSONDate.format(Date().addingTimeInterval(895)))]
+        let webDlg = LoginDialog(storageID: nil, driver: "baidu", config: nil)
+        webDlg.fixedStep = webStep
+        await sheet(webDlg, "09f-login-webview")
+        await webLogin(webStep)
         await page("mounts", name: "10-mounts")
         await sheet(MountEditor(), "10b-mount-editor", wait: 600)
         await page("remotes", name: "11-remotes")
@@ -324,6 +335,63 @@ enum SelfTest {
         vc.view.layoutSubtreeIfNeeded()
         w.setContentSize(vc.view.fittingSize)
         await snapshot(vc.view, name, window: w)
+    }
+
+    /// 登录窗口：WKWebView 的网页内容由网页进程绘制，cacheDisplay 取不到；用 takeSnapshot（取不到时 createPDF）取网页内容，
+    /// 盖一张同位置的图片后再按普通视图取图。窗口不上屏。
+    static func webLogin(_ step: JSON) async {
+        let name = "09g-weblogin-window"
+        let w = WebLoginWindow(spec: WebLogin.Spec(step: step))
+        w.fixtureHTML = fakeLoginPage()
+        guard let win = w.window, let root = win.contentView else { fail(name, "no window"); return }
+        win.setContentSize(NSSize(width: 980, height: 660))
+        w.start(show: false)
+        if !(await wait(15) { w.loaded }) { fail(name, "page not loaded"); w.cancel(); return }
+        root.layoutSubtreeIfNeeded()
+        await settle(400)
+        var img: NSImage? = await withCheckedContinuation { (c: CheckedContinuation<NSImage?, Never>) in
+            w.webView.takeSnapshot(with: nil) { image, _ in c.resume(returning: image) }
+        }
+        if img == nil || img!.size.width < 10 {
+            img = await withCheckedContinuation { (c: CheckedContinuation<NSImage?, Never>) in
+                w.webView.createPDF(configuration: WKPDFConfiguration()) { r in
+                    if case .success(let d) = r { c.resume(returning: NSImage(data: d)) } else { c.resume(returning: nil) }
+                }
+            }
+        }
+        guard let shot = img else { fail(name, "web snapshot failed"); w.cancel(); return }
+        let cover = NSImageView(frame: w.webView.frame)
+        cover.image = shot
+        cover.imageScaling = .scaleAxesIndependently
+        cover.autoresizingMask = [.width, .height]
+        root.addSubview(cover, positioned: .above, relativeTo: w.webView)
+        await snapshot(root, name, window: win)
+        cover.removeFromSuperview()
+        w.cancel()
+    }
+
+    /// 自测用的本地假登录页（固定内容，不引用任何外部资源）。
+    static func fakeLoginPage() -> String {
+        let zh = L10n.isZh
+        let t = { (a: String, b: String) in zh ? a : b }
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><title>Example</title><style>
+        body{margin:0;font:14px -apple-system,system-ui,sans-serif;background:#f3f5f8;color:#1d2129}
+        .top{height:56px;background:#fff;border-bottom:1px solid #e5e6eb;display:flex;align-items:center;padding:0 28px;font-weight:600;font-size:17px;color:#2f6fed}
+        .card{width:360px;margin:56px auto;background:#fff;border-radius:10px;box-shadow:0 2px 14px rgba(0,0,0,.07);padding:28px 32px}
+        .tabs{display:flex;gap:22px;margin-bottom:22px;font-size:15px}.tabs span{padding-bottom:6px}.tabs .on{color:#2f6fed;border-bottom:2px solid #2f6fed}
+        input{display:block;width:100%;box-sizing:border-box;height:40px;margin:0 0 14px;border:1px solid #dcdfe6;border-radius:6px;padding:0 12px;font-size:14px;background:#fff}
+        button{width:100%;height:40px;border:0;border-radius:6px;background:#2f6fed;color:#fff;font-size:15px}
+        .alt{margin-top:22px;display:flex;justify-content:center;gap:18px;color:#86909c;font-size:13px}
+        .dot{width:30px;height:30px;border-radius:15px;background:#e8f0fe;display:inline-block}
+        </style></head><body><div class="top">Example Cloud</div><div class="card">
+        <div class="tabs"><span class="on">\(t("账号登录", "Password"))</span><span>\(t("短信登录", "SMS"))</span><span>\(t("扫码登录", "QR code"))</span></div>
+        <input placeholder="\(t("手机号 / 用户名 / 邮箱", "Phone / user name / email"))">
+        <input type="password" placeholder="\(t("密码", "Password"))">
+        <button>\(t("登录", "Sign In"))</button>
+        <div class="alt"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+        </div></body></html>
+        """
     }
 
     /// 菜单栏菜单的预览：菜单本身不能离屏绘制，按同一份 NSMenu 画成列表。

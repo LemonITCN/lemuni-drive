@@ -112,10 +112,12 @@ lemuni-drive/
 
 ```
 lemuni-drive                                  在终端里直接运行：进入交互式菜单（§5.1）；非终端时打印帮助
-lemuni-drive daemon [--detach] [--data DIR]   运行守护进程（前台；--detach 转后台并立即返回）
+lemuni-drive daemon [--detach] [--data DIR] [--extra-socket PATH]
+                                              运行守护进程（前台；--detach 转后台并立即返回）；--extra-socket（可重复）
+                                              另外监听一个本机控制通道 Unix socket（macOS File Provider 扩展用，docs/desktop.md §9.2）
 lemuni-drive stop                             正常停止守护进程
 lemuni-drive status [--json]                  守护进程、存储、挂载、对外服务、任务概况
-lemuni-drive service install|uninstall|start|stop|status [--system] [--user USER]
+lemuni-drive service install|uninstall|start|stop|status [--system] [--user USER] [--extra-socket PATH]
                                               装成开机自启：默认当前用户级（launchd agent / systemd --user / Windows 计划任务登录启动）；
                                               --system 为系统服务（Linux systemd、Windows 服务），用于无人登录的服务器
 lemuni-drive update [--check] [--yes]         检查并升级（§16）

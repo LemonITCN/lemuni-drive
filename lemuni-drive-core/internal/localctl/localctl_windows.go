@@ -139,3 +139,7 @@ func dial(ctx context.Context, dir datadir.Dir) (net.Conn, error) {
 	}
 	return c, nil
 }
+
+func listenPath(string, *slog.Logger) (*Listener, error) {
+	return nil, errors.New("Windows 不支持额外的 Unix socket 本机控制通道")
+}

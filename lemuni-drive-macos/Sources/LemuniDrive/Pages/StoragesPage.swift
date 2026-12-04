@@ -327,7 +327,10 @@ final class StorageEditor: SheetController {
 
     private func updateAuth() {
         loginButton.isHidden = !needsAuth
-        loginButton.title = storage == nil ? tr("storages.scan_login") : tr("storages.relogin")
+        // 内嵌官方登录页（webview_modes，桌面客户端支持）显示「登录」，扫码类显示「扫码登录」
+        let web = DriverForm.isWebViewMode(driver, form.values)
+        loginButton.image = sym(web ? "globe" : "qrcode", size: 13)
+        loginButton.title = storage != nil ? tr("storages.relogin") : (web ? tr("weblogin.login") : tr("storages.scan_login"))
         authState.stringValue = authSession.isEmpty ? "" : tr("storages.authorized")
     }
 
@@ -378,7 +381,9 @@ final class StorageEditor: SheetController {
 
 // MARK: - 扫码登录
 
-/// 交互授权（扫码 / 设备码 / 验证码，vfs.Authenticator）：按 AuthStep 渲染，按 poll_after 轮询（对照 Web StorageLoginDialog）。
+/// 交互授权（扫码 / 设备码 / 验证码 / 内嵌官方登录页，vfs.Authenticator）：按 AuthStep 渲染，按 poll_after 轮询（对照 Web StorageLoginDialog）。
+/// kind=webview 时打开 WebLoginWindow（docs/drivers.md §3.2），判定成功后把 Cookie 等经 /login/poll 一次提交；
+/// 请求都带 X-Lemuni-Client-Caps: webview（LemuniClient 统一加，经 /remotes/{id}/proxy 时同样转发给服务器）。
 final class LoginDialog: SheetController {
     private let storageID: Int64?
     private let driverID: String?
@@ -393,6 +398,15 @@ final class LoginDialog: SheetController {
     var onDone: ((String) -> Void)?
     /// 自测：直接给定步骤，不调用接口。
     var fixedStep: JSON?
+    /// 内嵌官方登录页窗口（kind=webview）。
+    private var webWindow: WebLoginWindow?
+    /// 本会话是否已自动打开过登录页（之后由用户点按钮重新打开）。
+    private var webOpened = false
+    /// webview 步骤的状态行：waiting / submitting / cancelled / retry。
+    private var webState = "waiting"
+    /// 网络或限流导致提交失败时保留的提交内容（只在内存里，关闭对话框即丢弃），用于「重新提交」。
+    private var pendingWebInputs: JSON?
+    private var webError = ""
 
     init(storageID: Int64?, driver: String?, config: JSON?) {
         self.storageID = storageID
@@ -413,6 +427,10 @@ final class LoginDialog: SheetController {
         onOK = { [weak self] in
             guard let self else { return true }
             if self.step["kind"].str == "input" { await self.submitInputs(); return false }
+            if self.step["kind"].str == "webview" {
+                if let inputs = self.pendingWebInputs { self.submitWeb(inputs) } else { self.openWebLogin() }
+                return false
+            }
             self.start()
             return false
         }
@@ -424,10 +442,15 @@ final class LoginDialog: SheetController {
         generation += 1
         clock?.invalidate()
         clock = nil
+        closeWebLogin()
+        pendingWebInputs = nil
     }
 
     func start() {
         stop()
+        // 新会话：webview 步骤重新自动打开登录页
+        webOpened = false
+        webState = "waiting"
         let gen = generation
         render(loading: true)
         Task {
@@ -447,6 +470,7 @@ final class LoginDialog: SheetController {
     }
 
     private func apply(_ s: JSON, gen: Int) {
+        if s["kind"].str != "webview" { closeWebLogin() } else if step["kind"].str != "webview" { webOpened = false; webState = "waiting" }
         step = s
         render()
         let kind = s["kind"].str
@@ -454,6 +478,10 @@ final class LoginDialog: SheetController {
             stop()
             onDone?(session)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.close() }
+            return
+        }
+        if kind == "webview" && fixedStep == nil && !webOpened {
+            openWebLogin()
             return
         }
         if kind == "qrcode" || kind == "url" {
@@ -483,6 +511,80 @@ final class LoginDialog: SheetController {
             } catch {
                 guard gen == generation else { return }
                 render(error: errText(error))
+            }
+        }
+    }
+
+    // MARK: 内嵌官方登录页
+
+    private func openWebLogin() {
+        closeWebLogin()
+        let spec = WebLogin.Spec(step: step)
+        guard spec.isValid else { render(error: tr("weblogin.invalid")); return }
+        webOpened = true
+        webState = "waiting"
+        pendingWebInputs = nil
+        render()
+        let gen = generation
+        let w = WebLoginWindow(spec: spec)
+        w.onFinish = { [weak self] outcome in
+            guard let self, gen == self.generation else { return }
+            self.webWindow = nil
+            switch outcome {
+            case .success(let cookies, let result, let url):
+                self.submitWeb(WebLogin.pollInputs(cookies: cookies, result: result, url: url))
+            case .cancelled:
+                self.webState = "cancelled"
+                self.render()
+            case .timedOut:
+                self.webState = "timeout"
+                self.render()
+            }
+        }
+        webWindow = w
+        w.start()
+    }
+
+    private func closeWebLogin() {
+        let w = webWindow
+        webWindow = nil
+        w?.onFinish = nil
+        w?.cancel()
+    }
+
+    /// 一次提交登录页取到的凭据（不按 poll_after 轮询：没有 webview_* 键的 poll 不会推进）。
+    private func submitWeb(_ inputs: JSON) {
+        let gen = generation
+        guard !session.isEmpty else { return }
+        pendingWebInputs = nil
+        webState = "submitting"
+        render()
+        Task {
+            do {
+                let path = storageID.map { "/storages/\($0)/login/poll" } ?? "/storages/login/poll"
+                let r = try await AppState.shared.api.post(path, ["session": JSON(session), "inputs": inputs], timeout: 90)
+                guard gen == generation else { return }
+                let next = r["step"].isNull ? r : r["step"]
+                if next["kind"].str == "webview" {
+                    // 服务器没有接受这次提交（仍停在登录页）：显示原因，由用户重新打开登录页
+                    webState = "incomplete"
+                    webError = next["message"].string ?? ""
+                    step = next
+                    render()
+                    return
+                }
+                apply(next, gen: gen)
+            } catch {
+                guard gen == generation else { return }
+                if WebLogin.isRetryable(error) {
+                    // 网络或限流：会话保留，凭据留在内存里可以重新提交
+                    pendingWebInputs = inputs
+                    webState = "retry"
+                    webError = errText(error)
+                    render()
+                } else {
+                    render(error: errText(error))
+                }
             }
         }
     }
@@ -542,15 +644,62 @@ final class LoginDialog: SheetController {
                 if let m = step["message"].string, !m.isEmpty { views.append(msg(m)) }
                 views.append(f)
                 okButton.title = tr("common.continue")
+            case "webview":
+                views = webViews()
             case "done":
                 views = [icon("checkmark.circle", .systemGreen), UI.label(tr("storages.login_ok"), size: 13, weight: .medium)]
                 okButton.isHidden = true
             default:
                 views = [icon("exclamationmark.triangle", .systemOrange),
                          msg(step["kind"].str == "expired" ? tr("storages.qr_expired") : (step["message"].string ?? tr("storages.login_failed")))]
+                if WebLogin.Spec(step: step).url != nil || webOpened { okButton.title = tr("weblogin.restart") }
             }
         }
         for v in views { content.addArrangedSubview(v) }
+    }
+
+    /// kind=webview：说明、当前状态，按钮「打开登录页」/「重新提交」。
+    private func webViews() -> [NSView] {
+        var views: [NSView] = [icon("globe", .controlAccentColor)]
+        if let m = step["message"].string, !m.isEmpty { views.append(msg(m)) } else { views.append(msg(tr("weblogin.hint"))) }
+        if let h = WebLogin.Spec(step: step).url.map({ WebLogin.displayHost($0) }), !h.isEmpty {
+            let host = UI.label(h, size: 12, color: .secondaryLabelColor)
+            host.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+            views.append(UI.hstack([NSImageView(image: sym("lock.fill", size: 10) ?? NSImage()), host], spacing: 4))
+        }
+        okButton.title = tr("weblogin.open")
+        switch webState {
+        case "submitting":
+            let sp = NSProgressIndicator()
+            sp.style = .spinning
+            sp.controlSize = .small
+            sp.startAnimation(nil)
+            views.append(UI.hstack([sp, UI.label(tr("weblogin.verifying"), size: 12.5)], spacing: 6))
+            okButton.isHidden = true
+        case "retry":
+            views.append(status(webError.isEmpty ? tr("weblogin.retry_hint") : webError + "\n" + tr("weblogin.retry_hint"), .systemOrange))
+            okButton.title = tr("weblogin.resubmit")
+        case "cancelled":
+            views.append(status(tr("weblogin.cancelled"), .secondaryLabelColor))
+        case "timeout":
+            views.append(status(tr("weblogin.timeout"), .systemOrange))
+        case "incomplete":
+            views.append(status(webError.isEmpty ? tr("weblogin.incomplete") : webError, .systemOrange))
+        default:
+            if webWindow != nil {
+                views.append(UI.label(tr("weblogin.waiting"), size: 12.5, color: .secondaryLabelColor))
+            }
+        }
+        tick()
+        views.append(countdown)
+        return views
+    }
+
+    private func status(_ text: String, _ c: NSColor) -> NSView {
+        let l = UI.label(text, size: 12.5, color: c, wrap: true)
+        l.alignment = .center
+        l.preferredMaxLayoutWidth = width - 60
+        return l
     }
 
     private func icon(_ s: String, _ c: NSColor) -> NSView {
