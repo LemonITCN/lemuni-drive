@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -51,6 +52,14 @@ func listenPath(p string, log *slog.Logger) (*Listener, error) {
 		return nil, fmt.Errorf("额外的本机控制通道路径过长（%d 字节，上限 %d）：%s", len(p), maxSockPath, p)
 	}
 	parent := filepath.Dir(p)
+	group := inGroupContainer(p)
+	if group != "" {
+		// macOS 的 App Group 容器只能由系统（containermanagerd）创建：自己 mkdir 出来的是系统不认的残缺容器，
+		// 之后连真正属于这个 App Group 的程序也会被拒绝访问（2026-12-04 实测，docs/desktop.md §9.2）。所以容器不存在时不代为创建。
+		if _, err := os.Stat(group); err != nil {
+			return nil, fmt.Errorf("App Group 容器 %s 不存在：它只能由系统在带该 App Group 的程序首次使用时创建，守护进程不代为创建", group)
+		}
+	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, fmt.Errorf("创建目录 %s 失败：%w", parent, err)
 	}
@@ -69,7 +78,29 @@ func listenPath(p string, log *slog.Logger) (*Listener, error) {
 			return nil, fmt.Errorf("设置目录 %s 权限失败：%w", parent, err)
 		}
 	}
-	return listenSocket(p, log)
+	ln, err := listenSocket(p, log)
+	if err != nil && group != "" && errors.Is(err, syscall.EPERM) {
+		// macOS 15 起组容器受「App 数据」保护：没有描述文件时只有创建容器的程序（及它直接拉起的子进程）能在里面建文件，
+		// 开机自启（launchd）的守护进程、容器由 fileproviderd 等别的进程创建时都会在这里被拒绝。
+		return nil, fmt.Errorf("%w（App Group 容器受系统保护，守护进程没有权限在里面建 socket；File Provider 扩展改连数据目录里的 daemon.sock，见 docs/desktop.md §9.2）", err)
+	}
+	return ln, err
+}
+
+// inGroupContainer 判断 p 是否在 macOS 的 App Group 容器（<家目录>/Library/Group Containers/<组>/...）里，
+// 是则返回容器目录，否则返回空串。只按路径判断，不访问文件系统。
+func inGroupContainer(p string) string {
+	const marker = "/Library/Group Containers/"
+	i := strings.Index(p, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := p[i+len(marker):]
+	j := strings.IndexByte(rest, '/')
+	if j <= 0 {
+		return ""
+	}
+	return p[:i+len(marker)+j]
 }
 
 // listenSocket 在 p 上监听：清理残留文件、socket 0600、每个连接核对对端 UID。

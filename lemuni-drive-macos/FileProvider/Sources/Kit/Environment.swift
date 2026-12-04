@@ -2,18 +2,31 @@ import Foundation
 
 // 扩展运行环境：App Group、本机控制通道 socket 的位置、日志（docs/desktop.md §9.2）。
 //
-// 扩展在 App Sandbox 里，实测（macOS 27.2）连 ~/Library/Application Support/LemuniDrive/daemon.sock 会被沙盒拒绝
-// （connect 返回 EPERM，加 temporary-exception 文件例外也不行），连 App Group 容器里的 socket 可以。因此守护进程要在
-// App Group 容器里再监听一个 socket：~/Library/Group Containers/<App Group>/daemon.sock（daemon --extra-socket，主程序拉起守护进程时传入，docs/desktop.md §9.2）。
+// 扩展在 App Sandbox 里。2026-12-04 在 macOS 27.2 上实测：
+//   - 沙盒默认不许 connect 数据目录里的 ~/Library/Application Support/LemuniDrive/daemon.sock（EPERM；文件例外
+//     temporary-exception.files.* 不管 Unix socket）；扩展的 entitlements 用 temporary-exception.sbpl 只放行这一个 socket 的
+//     network-outbound（home-literal），就能连上，守护进程照旧按对端 UID 核对身份。
+//   - 不再让守护进程在 App Group 容器里另开 socket：macOS 15 起组容器受「App 数据」保护，没有描述文件时只有创建容器的那个
+//     程序（及它拉起的子进程）能写，由 fileproviderd 先建出的容器、开机自启（launchd）的守护进程都会 bind 失败（EPERM）。
+// 数据目录（相对家目录）由 build.sh 写进扩展 Info.plist 的 LemuniDriveDataDir，与 sbpl 放行的路径一致。
 
 public enum FPEnvironment {
     /// 默认 App Group；打包时 build.sh 会把实际值写进扩展 Info.plist 的 LemuniDriveAppGroup。
     public static let defaultAppGroup = "group.cn.lemonit.lemunidrive"
     public static let socketFileName = "daemon.sock"
+    /// 默认数据目录（相对家目录），与内核 / 主程序一致（spec §4.1）。
+    public static let defaultDataDir = "Library/Application Support/LemuniDrive"
 
     /// 当前进程使用的 App Group：Info.plist 的 LemuniDriveAppGroup，没有时用默认值。
     public static var appGroup: String {
         (Bundle.main.object(forInfoDictionaryKey: "LemuniDriveAppGroup") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? defaultAppGroup
+    }
+
+    /// 守护进程数据目录（相对家目录）：Info.plist 的 LemuniDriveDataDir（build.sh --data-dir 写入），没有时用默认值。
+    public static var dataDirRelative: String {
+        let v = (Bundle.main.object(forInfoDictionaryKey: "LemuniDriveDataDir") as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        guard let v, !v.isEmpty, !v.hasPrefix("__") else { return defaultDataDir }
+        return v
     }
 
     /// 当前进程是否在 App Sandbox 里（扩展是；主程序、守护进程、单元测试不是）。
@@ -34,17 +47,23 @@ public enum FPEnvironment {
         return URL(fileURLWithPath: realHome).appendingPathComponent("Library/Group Containers").appendingPathComponent(group)
     }
 
-    /// 按顺序尝试的 socket 路径：LEMUNI_FP_SOCKET（开发与测试）、App Group 容器、数据目录（非沙盒进程才连得上）。
+    /// 按顺序尝试的 socket 路径：
+    ///   1. LEMUNI_FP_SOCKET（开发与测试）；
+    ///   2. 数据目录里的 daemon.sock：LEMUNI_DATA_DIR（非沙盒的开发、测试），否则 ~/<LemuniDriveDataDir>/daemon.sock
+    ///      （扩展经 entitlements 的 sbpl 例外连它）；
+    ///   3. App Group 容器里的 daemon.sock：兼容仍带 daemon --extra-socket 运行的守护进程（例如手动指定的开发环境）。
     public static func socketCandidates(environment: [String: String] = ProcessInfo.processInfo.environment,
-                                        group: String = appGroup) -> [String] {
+                                        group: String = appGroup, dataDir: String = dataDirRelative,
+                                        home: String = realHome) -> [String] {
         var out: [String] = []
         if let p = environment["LEMUNI_FP_SOCKET"], !p.isEmpty { out.append(p) }
-        out.append(groupContainer(group).appendingPathComponent(socketFileName).path)
         if let d = environment["LEMUNI_DATA_DIR"], !d.isEmpty {
             out.append((d as NSString).appendingPathComponent(socketFileName))
         } else {
-            out.append(realHome + "/Library/Application Support/LemuniDrive/" + socketFileName)
+            out.append((home as NSString).appendingPathComponent(dataDir + "/" + socketFileName))
         }
+        out.append(URL(fileURLWithPath: home).appendingPathComponent("Library/Group Containers").appendingPathComponent(group)
+            .appendingPathComponent(socketFileName).path)
         return out
     }
 
@@ -82,7 +101,14 @@ public final class FPLog: @unchecked Sendable {
         if let d = env["LEMUNI_FP_LOG_DIR"], !d.isEmpty {
             dir = URL(fileURLWithPath: d)
         } else if FPEnvironment.isSandboxed {
-            dir = FPEnvironment.groupContainer().appendingPathComponent("Library/Logs")
+            // 组容器不可写时（自签名的 group.* App Group 被系统拒绝：containerURL 仍返回路径但没有权限，
+            // 见 docs/desktop.md §9.2「签名与权限」）写扩展自己的沙盒容器（~/Library/Containers/<扩展 Bundle ID>/Data/Library/Logs）
+            if let g = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: FPEnvironment.appGroup),
+               FileManager.default.isWritableFile(atPath: g.path) {
+                dir = g.appendingPathComponent("Library/Logs")
+            } else {
+                dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Logs")
+            }
         }
         return dir
     }

@@ -27,12 +27,6 @@ public final class FileProviderDomains: @unchecked Sendable {
         self.pins = pins
     }
 
-    /// 守护进程应额外监听的 socket（扩展在沙盒里只能连 App Group 容器里的 socket，docs/desktop.md §9.2）。
-    /// 主程序拉起守护进程时把它传给内核（内核侧接口见 docs/desktop.md §9.2「内核待办」）。
-    public static func extensionSocketPath(group: String = FPEnvironment.appGroup) -> String {
-        FPEnvironment.groupContainer(group).appendingPathComponent(FPEnvironment.socketFileName).path
-    }
-
     // MARK: 新建 / 移除
 
     /// 把统一路径下的目录做成 Finder 侧栏里的位置。返回域标识。

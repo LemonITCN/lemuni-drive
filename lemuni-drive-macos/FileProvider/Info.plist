@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- LemuniDriveFileProvider.appex 的 Info.plist 模板：打包时替换 __VERSION__ / __BUILD__；App Group 与 Bundle ID 写的是默认值，
-     FileProvider/build.sh 按 --app-group / --bundle-id 替换（主程序 Info.plist 的 LemuniDriveAppGroup 必须是同一个值）。 -->
+     FileProvider/build.sh 按 --app-group / --bundle-id 替换（主程序 Info.plist 的 LemuniDriveAppGroup 必须是同一个值）。
+     LemuniDriveDataDir 是守护进程数据目录相对家目录的路径（扩展连其中的 daemon.sock），按 --data-dir 替换，
+     必须与 entitlements 里 sbpl 放行的路径一致。 -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
@@ -37,6 +39,8 @@
 	<string>Copyright © LemonIT. MIT License.</string>
 	<key>LemuniDriveAppGroup</key>
 	<string>group.cn.lemonit.lemunidrive</string>
+	<key>LemuniDriveDataDir</key>
+	<string>__DATA_DIR__</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

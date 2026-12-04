@@ -24,16 +24,16 @@ final class CoreIntegrationTests: XCTestCase {
         dataDir = URL(fileURLWithPath: "/tmp/ldfpi-\(UInt32.random(in: 0...UInt32.max))")
         try FileManager.default.createDirectory(at: dataDir.appendingPathComponent("files/docs"), withIntermediateDirectories: true)
         try Data("hello".utf8).write(to: dataDir.appendingPathComponent("files/docs/a.txt"))
-        // 同真实安装：守护进程另外监听「组容器」里的 socket（daemon --extra-socket），扩展按候选顺序选中它
-        let extra = dataDir.appendingPathComponent("group/daemon.sock").path
-        try run([core, "daemon", "--detach", "--data", dataDir.path, "--extra-socket", extra])
-        let socket = FPEnvironment.resolveSocket(candidates: [extra, dataDir.appendingPathComponent("daemon.sock").path])
-        XCTAssertEqual(socket, extra, "额外的 socket 应已在监听")
+        // 同真实安装：扩展连数据目录里的 daemon.sock（沙盒经 entitlements 的 sbpl 例外放行，docs/desktop.md §9.2），
+        // 守护进程不带 --extra-socket；组容器候选里的路径不存在，按候选顺序选中数据目录里的 socket
+        try run([core, "daemon", "--detach", "--data", dataDir.path])
+        let main = dataDir.appendingPathComponent("daemon.sock").path
+        let socket = FPEnvironment.resolveSocket(candidates: FPEnvironment.socketCandidates(environment: ["LEMUNI_DATA_DIR": dataDir.path],
+                                                                                          group: "T.nonexistent", home: dataDir.path))
+        XCTAssertEqual(socket, main, "应选中数据目录里的 socket")
         var st = stat()
-        XCTAssertEqual(stat(extra, &st), 0)
-        XCTAssertEqual(st.st_mode & 0o777, 0o600, "额外的 socket 应为 0600")
-        XCTAssertEqual(stat(dataDir.appendingPathComponent("group").path, &st), 0)
-        XCTAssertEqual(st.st_mode & 0o777, 0o700, "额外 socket 所在目录应为 0700")
+        XCTAssertEqual(stat(main, &st), 0)
+        XCTAssertEqual(st.st_mode & 0o777, 0o600, "socket 应为 0600")
         client = FPClient(transport: UnixSocketTransport(socketPath: socket))
     }
 

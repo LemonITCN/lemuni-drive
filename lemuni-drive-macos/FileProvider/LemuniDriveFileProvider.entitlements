@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- 扩展的权限：File Provider 扩展必须在 App Sandbox 里；App Group 用来连守护进程在组容器里的 socket、写日志与保留记录。 -->
+<!-- 扩展的权限（模板，FileProvider/build.sh 替换 App Group 与数据目录后签名）：
+     - File Provider 扩展必须在 App Sandbox 里；
+     - App Group：系统要求（NSExtensionFileProviderDocumentGroup），也用来放扩展日志与保留记录；
+     - temporary-exception.sbpl：只放行「连接」数据目录里的守护进程 socket 这一个路径（home-literal 相对用户家目录），
+       扩展经它连守护进程（docs/desktop.md §9.2「扩展怎么连守护进程」，2026-12-04 实测）。不放行该目录里的其他任何文件。 -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.app-sandbox</key>
@@ -8,6 +12,10 @@
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.cn.lemonit.lemunidrive</string>
+	</array>
+	<key>com.apple.security.temporary-exception.sbpl</key>
+	<array>
+		<string>(allow network-outbound (home-literal "/__DATA_DIR__/daemon.sock"))</string>
 	</array>
 </dict>
 </plist>

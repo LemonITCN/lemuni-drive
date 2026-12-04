@@ -216,10 +216,17 @@
 ### 9.2 macOS File Provider
 
 - 扩展：`LemuniDriveFileProvider.appex`，主类 `LemuniDriveFileProviderExtension` 实现 `NSFileProviderReplicatedExtension`（macOS 13 起）与 `NSFileProviderCustomAction`，经本机控制通道（同 §4.1 的 HTTP/1.1 over Unix socket）调用守护进程。代码在 `lemuni-drive-macos/FileProvider/`（独立 SwiftPM 包：`Sources/Kit` 通道客户端与纯映射逻辑、`Sources/Extension` 扩展、`Sources/Main` 入口、`Shared` 主程序用的域管理；主程序的 Package.swift 也可以把 `FileProvider/Sources` 当成一个单模块可执行目标编译，两种方式都能编出扩展），不依赖主程序的 `LemuniDriveKit`。扩展进程由系统按需拉起，不常驻；守护进程没在运行时扩展回 `NSFileProviderError(.serverUnreachable)`，系统稍后重试（扩展自己不拉起守护进程——它在沙盒里不能执行包外程序；守护进程由界面或开机自启服务保证）。
-- **扩展怎么连守护进程**（2026-12-04 在 macOS 27.2 上实测）：File Provider 扩展必须在 App Sandbox 里。沙盒进程 `connect` 数据目录里的 `daemon.sock`（`~/Library/Application Support/LemuniDrive/`）返回 `EPERM`，加 `temporary-exception.files.home-relative-path` 文件例外也一样（文件例外不管 Unix socket）；连 App Group 容器里的 socket 可以——临时签名、自签证书、Apple Development 证书三种签名下，带 App Group 的沙盒进程都能在组容器里 `bind` / `connect`，并能连上非沙盒进程在组容器里监听的 socket。因此：
-  - 守护进程在 `~/Library/Group Containers/<App Group>/daemon.sock` **另外**监听一个 socket（与数据目录里的 `daemon.sock` 同一套接口、同样核对对端 UID）：`daemon --extra-socket <路径>`（可重复；2026-12-04 已实现，见下面「内核待办」1）；
-  - 扩展按顺序找 socket：环境变量 `LEMUNI_FP_SOCKET`（开发、测试）→ 组容器里的 `daemon.sock` → 数据目录里的 `daemon.sock`（非沙盒时才连得上）。
-  - 不选「主程序经 XPC / NSFileProviderServiceSource 中转」：主程序退出后占位就不能用了，违背「守护进程常驻、界面可退出」（§3）；也不选 TCP 回环（无法核对对端用户）。
+- **扩展怎么连守护进程**（2026-12-04 在 macOS 27.2.1 上实测，结论见下面「通道实测」）：扩展直接连**数据目录里的主 socket** `~/Library/Application Support/LemuniDrive/daemon.sock`，与界面、命令行同一个通道、同样按对端 UID 核对身份（§4.1）。File Provider 扩展必须在 App Sandbox 里，沙盒默认拒绝 `connect` 这个 socket（`EPERM`；`temporary-exception.files.*` 文件例外不管 Unix socket），所以扩展的 entitlements 带一条 `com.apple.security.temporary-exception.sbpl`，**只放行这一个路径**的连接：
+  ```
+  (allow network-outbound (home-literal "/Library/Application Support/LemuniDrive/daemon.sock"))
+  ```
+  - `FileProvider/build.sh --data-dir <相对家目录的路径>`（默认 `Library/Application Support/LemuniDrive`）同时写进 entitlements 的这条例外与扩展 Info.plist 的 `LemuniDriveDataDir`，两者必须一致；测试拷贝用别的数据目录时改它。主程序用环境变量 `LEMUNI_DATA_DIR` 换了数据目录时扩展连不上（开发用 `LEMUNI_FP_SOCKET` 只对非沙盒的测试有效）。
+  - 扩展按顺序找 socket：环境变量 `LEMUNI_FP_SOCKET`（开发、测试）→ 数据目录（`LEMUNI_DATA_DIR`，否则 `~/<LemuniDriveDataDir>/daemon.sock`）→ 组容器里的 `daemon.sock`（只为兼容手动带 `--extra-socket` 跑的守护进程）。每个请求重新选。
+  - 不再让守护进程在 App Group 容器里另开 socket（2026-12-04 上午的做法，用户实测失败）：macOS 15 起组容器受「App 数据」保护（TCC `kTCCServiceSystemPolicyAppDataDetailed`），**没有描述文件时只有创建这个容器的程序（及它直接拉起、没有放弃责任进程的子进程）能在里面建文件**；用户机器上的容器由 `fileproviderd` 先建出（`.com.apple.containermanagerd.metadata.plist` 的 `MCMMetadataCreator` 为 `com.apple.fileproviderd`），主程序与它拉起的内核都不是创建者，签名怎么换都 `bind` 失败；开机自启（launchd 拉起）的守护进程自己是责任进程，也一定失败。数据目录不受这层保护，任何方式拉起的守护进程都能监听。
+  - 安全性：沙盒例外只放行 `network-outbound` 到这一个 socket 路径，不放行读写该目录的任何文件；守护进程照旧核对对端 UID（别的系统用户连不上：数据目录 0700、socket 0600、UID 不符即断开）。同一用户的其他进程本来就能连这个 socket（与界面、命令行同等），扩展没有扩大可信范围。
+  - 不选的方案：主程序经 XPC / `NSFileProviderServiceSource` 中转（主程序退出后占位不能用，违背 §3）；守护进程改由 launchd 以 `MachServices` / 套接字激活拉起、扩展按「App Group 前缀的 Mach 服务」连（要把守护进程改成 launchd 任务、内核要接 libxpc，且开机自启以外的拉起方式都不行）；`responsibility_spawnattrs_setdisclaim`（实测放弃责任进程后子进程连自己创建的组容器都进不去，反而更糟）；127.0.0.1 + 随机令牌（需要把令牌交给扩展，交接位置又回到组容器的问题，且回环端口对本机所有用户可见）。
+  - `temporary-exception.*` 只是 Mac App Store 审核不接受；本项目走 Developer ID / 自签发布，系统照常执行（自签与 Apple Development 签名实测都生效）。
+- 内核 `daemon --extra-socket <路径>`（可重复）保留给开发与特殊部署；路径在 `~/Library/Group Containers/<组>/` 下时内核**不代为创建**容器目录（自己 `mkdir` 出来的是系统不认的「残缺容器」，containermanagerd 报 `PATH_IS_INCOMPLETE_CONTAINER`，之后连该 App Group 的程序也进不去），`bind` 被拒时报错里说明原因。主程序默认不再传它（只有设了环境变量 `LEMUNI_EXTRA_SOCKET` 时才传）。
 - 域标识与根路径：系统的域标识就是内核的 `domain_id`；接口参数 `root` 要的是根路径，扩展第一次用到时查 `GET /fp/roots` 找到对应路径并缓存。主程序另在组容器的 `FileProvider/domains.json` 记下「域标识 → 根路径」，守护进程的 `fileprovider.db` 被删除重建后据此把系统里仍在的域重新登记（`domain_id` 由路径哈希派生，反推不出路径）。
 - 域管理（主程序做，现成代码在 `FileProvider/Shared/FileProviderDomains.swift`，产品 `LemuniDriveFPShared`）：用户在「挂载 → 系统级占位」里选一个目录新建：`POST /api/v1/fp/roots {path}` → 返回 `domain_id` → `NSFileProviderManager.add(NSFileProviderDomain(identifier: domain_id, displayName: 名字))`；移除时先 `NSFileProviderManager.remove(domain)`，再 `DELETE /api/v1/fp/roots?root=`。域出现在 Finder 侧栏「位置」下。主程序启动时调 `GET /api/v1/fp/roots`（同时让守护进程开始后台比对），与 `NSFileProviderManager.getDomains` 对账（`reconcile()`）：系统里有而守护进程没有、且 `domains.json` 知道路径的重新登记；不知道路径的（`orphanedDomains`）与守护进程有而系统里没有的（`missingDomains`）询问用户。
 - 枚举：
@@ -240,7 +247,7 @@
   - 冲突副本的命名规则写进内核文案，三端一致。
 - 释放空间 / 始终保留：macOS 13 起驱逐不再是能力位（`.allowsEvicting` 已废弃），由条目的 `contentPolicy` 决定：默认继承（根为按需下载、可驱逐），「始终保留」的条目报告 `.downloadEagerlyAndKeepDownloaded`（目录的子项继承）。Finder 右键菜单里有扩展声明的两个操作（Info.plist 的 `NSExtensionFileProviderActions`，中英文）：「始终保留在此 Mac 上」（记为保留并通知系统重新取该条目）、「释放空间」（取消保留，再对每个条目 `evictItem`；正在使用或未上传完的系统会拒绝并说明）。保留记录目前放在组容器的 `FileProvider/pins.json`（扩展与主程序共享），改了保留状态的条目记为「待报告」，在下一次工作集变更枚举里随其他变更一起报告；内核加上占位保留接口后改为以内核为准（见「内核待办」）。主程序菜单栏可对某个域「释放全部空间」（取消根的保留后 `evictItem(.rootContainer)`）。系统在磁盘紧张时自动驱逐未保留的文件。
 - 与守护进程缓存的关系：File Provider 的本地副本由系统管理，**不使用**守护进程的挂载缓存（`cache/`，spec §9.3）。同一个存储可以同时挂载成虚拟盘与做成占位，两者各自缓存，互不影响；通过任一方写入都会经引擎发 `fs.changed`，另一方随之刷新。
-- 扩展日志：写 App Group 容器里的 `Library/Logs/LemuniDriveFileProvider.log`（按天轮转，保留 7 天），「关于 → 日志」可打开。
+- 扩展日志：写 App Group 容器里的 `Library/Logs/LemuniDriveFileProvider.log`（按天轮转，保留 7 天），「关于 → 日志」可打开。组容器不可写时（自签名的 `group.*` 被系统拒绝，见下）改写扩展自己的沙盒容器 `~/Library/Containers/<扩展 Bundle ID>/Data/Library/Logs/`。
 - 改名 / 移动的标识：驱动给内部 ID 的条目（`i…`）改名移动后标识不变；路径派生的条目（`p…`）改名移动后 `modifyItem` 返回的是新标识的条目，随后的变更里旧标识为 `delete`、新标识为 `update`。系统是否接受 `modifyItem` 返回不同标识要真机确认；不接受时由随后的增量变更收敛（最坏情况是该文件被系统当作删除后新增，重新下载一次）。
 
 #### 签名与权限（2026-12-04 实测与结论）
@@ -248,8 +255,8 @@
 | 项目 | 结论 | 依据 |
 |---|---|---|
 | 扩展 entitlements | `com.apple.security.app-sandbox` + `com.apple.security.application-groups`；不需要 `network.client`（连 Unix socket 不需要） | `FileProvider/LemuniDriveFileProvider.entitlements` |
-| 自签证书「LemuniDrive Code Signing」签扩展 | `codesign` 成功、`--verify --strict` 通过，`TeamIdentifier=not set`；带沙盒 + App Group 的自签进程能正常运行并使用组容器与其中的 socket（内核不拒绝这些权限）。`spctl --assess` 拒绝（Gatekeeper 只认 Developer ID / App Store，Apple Development 签的也同样被拒；只影响从网上下载、带隔离属性的包） | 用临时钥匙串导入、签名、运行测试程序，用完删除钥匙串 |
-| 自签扩展能否被 pluginkit 加载、`NSFileProviderManager.add` 能否成功 | **未实测**。注册扩展（`pluginkit -a`、`lsregister`、把 .app 放进 /Applications 或运行主程序添加域）都会改变系统状态，本阶段按要求不做；需要用户在真机按下面「真机验证步骤」确认 | — |
+| 自签证书「LemuniDrive Code Signing」签扩展 | `codesign` 成功、`--verify --strict` 通过，`TeamIdentifier=not set`；带沙盒的自签进程能正常运行，sbpl 例外生效、能连数据目录里的 socket（2026-12-04 下午用同类一次性自签证书实测）。**但 `group.*` 组容器被拒绝**：containermanagerd 记「Requestor's signature does not allow it to access a TCC-protected group container」，`containerURL(forSecurityApplicationGroupIdentifier:)` 仍返回路径、但不可写（与上午「能使用组容器」的结论不同，以本次为准）。所以扩展不能依赖组容器：通道走数据目录，日志退回扩展自己的容器，`pins.json` 在自签版本里读写失败（保留记录待内核接口，见「内核待办」2）。`spctl --assess` 拒绝（Gatekeeper 只认 Developer ID / App Store，Apple Development 签的也同样被拒；只影响从网上下载、带隔离属性的包） | 用临时钥匙串导入、签名、运行测试程序，用完删除钥匙串 |
+| 扩展能否被 pluginkit 加载、`NSFileProviderManager.add` 能否成功 | 两种签名都能：测试拷贝（下面「通道实测」）用 Apple Development 与一次性自签证书各打一份，`pluginkit -m` 列出扩展，`fileproviderd` 读到 provider，宿主调用 `NSFileProviderManager.add` 成功、`~/Library/CloudStorage/<名字>` 出现。宿主必须经 LaunchServices 启动（`open`）：直接在终端执行包里的程序时 `fileproviderd` 认不出调用方（`No provider found … for calling bundle`，`-2001/-2014`）。新加的域**默认是「用户停用」**（`fileproviderctl dump` 显示 `user-disabled`，访问报 `-2011 domainDisabled`「未启用同步」），要用户在「系统设置 → 通用 → 登录项与扩展 → 文件提供程序」里打开，这一步没有接口可以代劳；界面添加域后要提示用户去打开 | 2026-12-04 测试拷贝 |
 | Apple Development 证书签扩展 | `codesign` 成功，`TeamIdentifier` 为证书团队；带沙盒 + `<团队 ID>.cn.lemonit.lemunidrive` 的进程不需要描述文件即可使用组容器 | 本机钥匙串里的 Apple Development 证书 |
 | 现有第三方扩展的做法 | 微信的 File Provider 扩展：Developer ID 签名、App Group `<团队 ID>.com.tencent.xinWeChat`、**没有内嵌描述文件**；OneDrive：App Store 签名、App Group `<团队 ID>.OneDriveSyncClientSuite`。说明「苹果证书 + 团队 ID 前缀的 App Group + 无描述文件」是能发布的配置 | `pluginkit -m -p com.apple.fileprovider-nonui`（只读）+ `codesign -d` |
 | `xcodebuild -allowProvisioningUpdates` | 没有执行：本机 Xcode 已登录开发者账号，自动签名会在该账号下注册 App ID 与 App Group（改动用户的开发者账号）。按上一行的结论，用团队 ID 前缀的 App Group 时**不需要描述文件**，因此也不需要这一步 | — |
@@ -258,7 +265,7 @@
 
 1. 正式发布：扩展与主程序用 **Developer ID Application** 证书签名并公证（notarize），App Group 用 `<团队 ID>.cn.lemonit.lemunidrive`。这是唯一确定能被所有 Mac 加载、且下载后不被 Gatekeeper 拦下的方式；公证要求包内所有可执行代码（含内核）都用 Developer ID 签名，所以发布包整体用 Developer ID；客户端在线升级（§10）核对的签名要求也随之改成该团队。
 2. 本机开发：`FileProvider/build.sh --sign "Apple Development: …"`（自动用团队 ID 前缀的 App Group），主程序用同一身份签名。
-3. 只有自签证书时：扩展照样能编出、签好并打进 .app，但系统能否加载它未确认；不能加载时「挂载 → 系统级占位」应提示「此版本的 LemuniDrive 未使用苹果证书签名，系统级占位不可用，请使用虚拟盘」，虚拟盘（spec §9.1）不受影响。
+3. 只有自签证书时（当前发布方式）：2026-12-04 测试拷贝实测扩展能注册、域能添加、通道能连（见下「通道实测」），只是组容器不可用、域要用户在系统设置里手动启用；「挂载 → 系统级占位」新建域后应提示用户去「系统设置 → 通用 → 登录项与扩展 → 文件提供程序」打开 LemuniDrive。扩展进程经系统拉起后的完整浏览 / 下载还需用户打开开关后补测。
 
 完整安装包签名流程（2026-12-04 本机实测，`scripts/build-macos.sh`）：
 
@@ -268,18 +275,31 @@
 | 全部用「LemuniDrive Code Signing」（临时钥匙串导入 `macos-codesign.p12`，`--keychain` 指定，不改搜索列表，用完删除；release.yml 同样做法） | 内核、扩展、主程序 `Authority=LemuniDrive Code Signing`、`TeamIdentifier=not set`，App Group `group.cn.lemonit.lemunidrive`；整包与 DMG `--verify --strict` 通过，DMG 内的 .app `--deep --strict` 通过；`spctl` 拒绝（预期）；签名后的程序 `--selftest` 148/148 |
 | 主程序与内核自签、扩展用 Apple Development（`--fp-sign`） | 扩展 `TeamIdentifier=7XU74H895V`，App Group 自动取 `7XU74H895V.cn.lemonit.lemunidrive`，主程序 entitlements 与 Info.plist 跟着一致；整包 `--deep --strict` 通过，`--selftest` 148/148 |
 
-三种签法下系统是否真的加载扩展都**没有验证**（下面的步骤会改变系统状态）。内核的组容器 socket（「内核待办」1）已在 2026-12-04 加上，主程序拉起的守护进程会监听它；扩展经它连守护进程同样要等真机加载扩展后才能确认。
+#### 通道实测（2026-12-04 下午，macOS 27.2.1，测试拷贝，测完已全部移除）
 
-真机验证步骤（需要用户操作或明确授权，会改变系统状态）：用 Apple Development 或自签证书打出完整的 LemuniDrive.app → 放到 `/Applications`（或任意位置后运行一次让 LaunchServices 登记）→ `pluginkit -m -v -i cn.lemonit.lemunidrive.fileprovider` 应能列出扩展 → 在「挂载 → 系统级占位」新建一个域 → Finder 侧栏「位置」出现该域、能浏览与打开文件 → `log stream --predicate 'subsystem == "com.apple.FileProvider"'` 里没有签名 / 权限错误。两种证书各做一遍，结论写回本节与 spec §9.2。
+测试拷贝：`~/Applications/LemuniDriveFPTest.app`（Bundle ID `cn.lemonit.lemunidrive.fptest` / 自签版 `…fptestss`，App Group `7XU74H895V.cn.lemonit.lemunidrive.fptest` / `group.cn.lemonit.lemunidrive.fptestss`，数据目录 `~/Library/Application Support/LemuniDriveFPTest`，扩展由 `FileProvider/build.sh --data-dir` 构建）；守护进程用 **`launchctl submit` 由 launchd 拉起**（等同开机自启，与主程序无关）。
+
+| 实验 | 结果 |
+|---|---|
+| 组容器由 A 程序（经 containermanagerd）创建后，A 自己 / A 直接拉起的子进程（内核、自签或不签都行）在里面 `bind` | 成功 |
+| 同上，子进程用 `responsibility_spawnattrs_setdisclaim` 放弃责任进程 | `EPERM`（不论子进程签名与 App Group 权限） |
+| 组容器由同团队、同 App Group 权限的另一个程序创建后，主程序在里面 `bind` | `EPERM`（不是创建者；用户机器上的容器由 fileproviderd 创建，即这种情况） |
+| launchd 拉起的内核 / 包内带 App Group 权限的辅助 .app 在组容器里 `bind` | `EPERM` |
+| 组容器目录被别的进程直接 `mkdir` 出来（残缺容器）后，主程序 `bind` | `EPERM`，日志 `PATH_IS_INCOMPLETE_CONTAINER` |
+| 沙盒进程（扩展同款 entitlements，Apple Development 与自签各一）用扩展的通道代码（`Sources/Kit`）连数据目录里的 socket：选 socket → `GET /fp/roots` → 列根目录 → 下载文件 | 成功（launchd 拉起的守护进程）；去掉 sbpl 例外则 `connect` 报 `EPERM` |
+| 扩展注册与添加域 | 见上表；域默认「用户停用」，系统没有拉起扩展进程，所以**扩展进程本身经 fileproviderd 拉起后连守护进程这一步没有走到**，要用户在系统设置里打开测试域后补测（步骤见下） |
+
+真机补测步骤（需要用户在系统设置里点一次开关）：按上面做出测试拷贝并 `open` 一次 → 宿主 `add` 一个域 → 在「系统设置 → 通用 → 登录项与扩展 → 文件提供程序」打开 LemuniDriveFPTest → `ls ~/Library/CloudStorage/LemuniDriveFPTest-*` 应列出存储里的文件、`cat` 能读到内容 → 扩展日志（组容器或扩展容器的 `Library/Logs/LemuniDriveFileProvider.log`）记有「扩展启动 … socket ~/Library/Application Support/LemuniDriveFPTest/daemon.sock」。之后移除域、`pluginkit -r`、删除拷贝与 `~/Library/Group Containers`、`~/Library/Containers` 里的测试目录。
+
+两种签法的可行性：
+
+- 发布版（20 年自签证书「LemuniDrive Code Signing」，App Group `group.cn.lemonit.lemunidrive`）：扩展能注册、能添加域、经 sbpl 例外能连守护进程；组容器不可用（日志退回扩展容器，`pins.json` 不可用），域要用户手动启用。Gatekeeper 对下载的包照旧拦截（右键打开）。
+- 本机开发（Apple Development，App Group `7XU74H895V.cn.lemonit.lemunidrive`）：同上，且组容器可用（containermanagerd「APPROVED」）。注意组容器的创建者：若容器先被 fileproviderd 建出，主程序（非沙盒）对它没有写权限——主程序不应往组容器写东西（当前主程序也不写）。
+- 两种签法下通道都不依赖组容器，守护进程无论由主程序、命令行还是 launchd 拉起都一样。
 
 #### 内核待办（扩展需要、本阶段未改内核）
 
-1. **组容器 socket（必需，2026-12-04 已完成）**：
-   - 实现：`localctl.ListenPath`（路径必须是绝对路径且不超过 103 字节；所在目录不存在时以 0700 创建、已存在时必须是本用户的目录（不跟随符号链接）并收紧到 0700；残留 socket 清理、有人监听时拒绝；socket 0600；每个连接核对对端 UID 与主通道相同）；`daemon.Options.ExtraSockets` 与主通道共用同一个 `http.Server`（同一套接口、同样是本机所有者身份），某个额外通道监听失败只记警告不影响启动，退出时删除；命令行 `daemon --extra-socket <路径>`（可重复，`--detach` 原样传给后台进程）、`service install --extra-socket <路径>`（写进 launchd / systemd 的启动参数 `service run --extra-socket …`）。
-   - 主程序：从 Info.plist 的 `LemuniDriveAppGroup` 得到 App Group（自签 / 临时签名 `group.cn.lemonit.lemunidrive`，苹果证书 `<团队 ID>.cn.lemonit.lemunidrive`，`scripts/build-macos.sh` 写入；没有扩展时没有这个键、不加参数），拉起守护进程时传 `--extra-socket ~/Library/Group Containers/<App Group>/daemon.sock`，「设置 → 通用 → 开机自动运行后台服务」执行 `service install --extra-socket …`；`--selftest` 用临时数据目录，不监听组容器。开发时可用环境变量 `LEMUNI_EXTRA_SOCKET` 覆盖（空串表示不要）。
-   - 扩展：按上面的顺序（`LEMUNI_FP_SOCKET` → 组容器 → 数据目录）选 socket，每个请求重新选；`FileProvider` 的真实内核集成测试改为经 `--extra-socket` 的 socket 跑。
-   - 注意：守护进程已经在运行（例如命令行 `lemuni-drive daemon --detach` 拉起、或旧版 `service install` 装的）且没带 `--extra-socket` 时，扩展连不上，需在「设置」里重新启动后台服务或重装开机自启。
-   - 原始设计：守护进程额外监听 `~/Library/Group Containers/<App Group>/daemon.sock`。建议做法：`daemon` 增加选项 `--extra-socket <路径>`（可重复）与对应配置项；主程序拉起守护进程时传 `FileProviderDomains.extensionSocketPath()`（`FileProvider/Shared`）。监听逻辑复用 `internal/localctl` 的 `ListenUnix` 与对端 UID 核对，目录不存在时创建（0700），退出时删除。开机自启服务（`lemuni-drive service install`）装的守护进程同样需要这个选项（`service install --extra-socket …` 或写进配置），否则主程序没运行时扩展连不上。注意 macOS 15 起访问别的程序的组容器可能弹「想访问其他 App 的数据」：由主程序拉起的守护进程归属主程序（同一个 App Group）不会弹；launchd 拉起的守护进程是否弹窗要真机确认，必要时给内核也签上同一个 App Group。
+1. **组容器 socket（2026-12-04 上午实现，下午改为不用）**：`daemon --extra-socket` / `service install --extra-socket` 与 `localctl.ListenPath` 保留（开发与特殊部署用），但扩展改连数据目录里的主 socket（见上「扩展怎么连守护进程」），主程序默认不再传 `--extra-socket`。`ListenPath` 新增：路径在 `~/Library/Group Containers/<组>/` 下而容器不存在时拒绝（不代为创建），`bind` 被拒时报错里说明是组容器保护。已经用旧版 `service install --extra-socket …` 装过开机自启的，额外通道会在启动时记一条警告，不影响使用；重装开机自启即去掉。
 2. **占位的保留接口（建议）**：`POST /api/v1/fp/pin {root, id, pinned}`，条目 JSON 增加 `pinned`，变更里带上保留状态的变化；这样 Windows 同步根的「始终保留」与 Mac 共用一处记录。加上后扩展改用它，组容器里的 `pins.json` 只作缓存。
 3. **`root` 参数接受 `domain_id`（可选）**：扩展就不必先查 `/fp/roots`。
 4. **冲突副本命名进内核文案（建议）**：目前扩展按系统语言生成「名字（与 <设备名> 冲突 2026-12-04 10.00）.扩展名」/「name (conflict with <device> 2026-12-04 10.00).ext」（`ConflictNamer`）；Windows 端实现时应改为由内核统一给出，三端一致。

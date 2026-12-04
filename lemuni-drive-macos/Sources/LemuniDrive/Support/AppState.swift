@@ -86,11 +86,11 @@ final class AppState {
 
     var socketPath: String { local.socketPath }
 
-    /// 守护进程另外监听的 socket：File Provider 扩展在沙盒里只能连 App Group 容器里的 daemon.sock（docs/desktop.md §9.2）。
-    /// 安装包里没有扩展（Info.plist 没有 LemuniDriveAppGroup）或自测（临时数据目录，不碰真实的组容器）时为空。
+    /// 守护进程另外监听的 socket：默认没有（File Provider 扩展直接连数据目录里的 daemon.sock，docs/desktop.md §9.2）；
+    /// 只在开发时用 LEMUNI_EXTRA_SOCKET 指定。自测不加。
     var extraSockets: [String] {
         if App.selftest { return [] }
-        return DaemonPaths.extensionSocketPath().map { [$0] } ?? []
+        return DaemonPaths.extraSocketOverride().map { [$0] } ?? []
     }
 
     /// 当前页面数据的来源：本机，或经 /remotes/{id}/proxy 转发的服务器。

@@ -10,6 +10,9 @@
 #                        用 <团队 ID>.cn.lemonit.lemunidrive（不需要描述文件），否则（自签、临时签名、--no-sign）用
 #                        group.cn.lemonit.lemunidrive。实际值写进扩展 Info.plist 的 LemuniDriveAppGroup，并打印出来
 #   --bundle-id <标识>   扩展 Bundle ID（默认 cn.lemonit.lemunidrive.fileprovider）
+#   --data-dir <路径>    守护进程数据目录，相对家目录（默认 Library/Application Support/LemuniDrive）。扩展连其中的
+#                        daemon.sock：写进扩展 Info.plist 的 LemuniDriveDataDir，并写进 entitlements 的 sbpl 例外（只放行这一个 socket）。
+#                        测试拷贝用不同的数据目录时改它（docs/desktop.md §9.2）
 #   --sign <身份>        签名身份（证书名或 SHA-1；默认取 MACOS_SIGN_IDENTITY，都没有时临时签名 "-"）
 #   --keychain <文件>    签名身份所在的钥匙串（例如 CI 临时导入证书的钥匙串；默认用搜索列表）
 #   --profile <文件>     描述文件，放进 Contents/embedded.provisionprofile（Apple 证书签名、App Group 需要授权时用）
@@ -37,6 +40,7 @@ V="${LEMUNI_VERSION:-}"
 BUILD=""
 APP_GROUP="auto"
 BUNDLE_ID="cn.lemonit.lemunidrive.fileprovider"
+DATA_DIR="Library/Application Support/LemuniDrive"
 SIGN="${MACOS_SIGN_IDENTITY:--}"
 PROFILE=""
 KEYCHAIN=""
@@ -50,13 +54,14 @@ while [ $# -gt 0 ]; do
     --build) BUILD="${2:?}"; shift 2 ;;
     --app-group) APP_GROUP="${2:?}"; shift 2 ;;
     --bundle-id) BUNDLE_ID="${2:?}"; shift 2 ;;
+    --data-dir) DATA_DIR="${2:?}"; shift 2 ;;
     --sign) SIGN="${2:?}"; shift 2 ;;
     --profile) PROFILE="${2:?}"; shift 2 ;;
     --keychain) KEYCHAIN="${2:?}"; shift 2 ;;
     --no-sign) DO_SIGN=0; shift ;;
     --debug) CONFIG=debug; shift ;;
     --arch) ARCHS="${2:?}"; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) echo "未知参数：${1}" >&2; exit 2 ;;
   esac
 done
@@ -66,6 +71,14 @@ for tool in swift lipo codesign plutil; do
   command -v "$tool" >/dev/null 2>&1 || { echo "缺少 ${tool}（装 Xcode 或 Command Line Tools）" >&2; exit 1; }
 done
 if [ -n "$PROFILE" ] && [ ! -f "$PROFILE" ]; then echo "描述文件不存在：${PROFILE}" >&2; exit 1; fi
+# 数据目录：去掉首尾的 /；只允许常见路径字符（要原样写进 sbpl 字符串与 plist，不能含引号、反斜杠、& 等）
+DATA_DIR="${DATA_DIR#/}"; DATA_DIR="${DATA_DIR%/}"
+case "$DATA_DIR" in
+  ""|*..*) echo "--data-dir 不合法：${DATA_DIR}" >&2; exit 2 ;;
+esac
+if ! printf '%s' "$DATA_DIR" | LC_ALL=C grep -Eq '^[A-Za-z0-9 ._/-]+$'; then
+  echo "--data-dir 只能包含字母、数字、空格与 . _ / -：${DATA_DIR}" >&2; exit 2
+fi
 
 # CFBundleShortVersionString 只能是数字与点
 SHORT="$(printf '%s' "${V:-0.0.0}" | sed 's/^v//; s/[^0-9.].*$//')"
@@ -89,6 +102,7 @@ if [ "$APP_GROUP" = auto ]; then
   fi
 fi
 echo "==> App Group：${APP_GROUP}"
+echo "==> 守护进程数据目录：~/${DATA_DIR}"
 
 # ---------- 编译 ----------
 ARCH_FLAGS=""
@@ -113,7 +127,7 @@ cp "$BIN" "$APPEX/Contents/MacOS/LemuniDriveFileProvider"
 strip -x "$APPEX/Contents/MacOS/LemuniDriveFileProvider" 2>/dev/null || true
 # 模板里的 App Group / Bundle ID 是默认值，按参数替换；去掉注释
 sed -e "s/__VERSION__/${SHORT}/g" -e "s/__BUILD__/${BUILD}/g" -e "s/group\.cn\.lemonit\.lemunidrive/${APP_GROUP}/g" \
-  -e "s/cn\.lemonit\.lemunidrive\.fileprovider/${BUNDLE_ID}/g" "$HERE/Info.plist" | perl -0pe 's/<!--.*?-->\n?//gs' > "$APPEX/Contents/Info.plist"
+  -e "s/cn\.lemonit\.lemunidrive\.fileprovider/${BUNDLE_ID}/g" -e "s|__DATA_DIR__|${DATA_DIR}|g" "$HERE/Info.plist" | perl -0pe 's/<!--.*?-->\n?//gs' > "$APPEX/Contents/Info.plist"
 plutil -lint "$APPEX/Contents/Info.plist" >/dev/null
 for l in en zh-Hans; do
   mkdir -p "$APPEX/Contents/Resources/$l.lproj"
@@ -125,7 +139,7 @@ printf 'XPC!????' > "$APPEX/Contents/PkgInfo"
 if [ -n "$PROFILE" ]; then cp "$PROFILE" "$APPEX/Contents/embedded.provisionprofile"; fi
 
 # entitlements（扩展与主程序各一份，主程序打包脚本签名时用）
-sed -e "s/group\.cn\.lemonit\.lemunidrive/${APP_GROUP}/g" "$HERE/LemuniDriveFileProvider.entitlements" | perl -0pe 's/<!--.*?-->\n?//gs' > "$OUT/LemuniDriveFileProvider.entitlements"
+sed -e "s/group\.cn\.lemonit\.lemunidrive/${APP_GROUP}/g" -e "s|__DATA_DIR__|${DATA_DIR}|g" "$HERE/LemuniDriveFileProvider.entitlements" | perl -0pe 's/<!--.*?-->\n?//gs' > "$OUT/LemuniDriveFileProvider.entitlements"
 sed -e "s/group\.cn\.lemonit\.lemunidrive/${APP_GROUP}/g" "$HERE/LemuniDrive.host.entitlements" | perl -0pe 's/<!--.*?-->\n?//gs' > "$OUT/LemuniDrive.host.entitlements"
 plutil -lint "$OUT/LemuniDriveFileProvider.entitlements" "$OUT/LemuniDrive.host.entitlements" >/dev/null
 
