@@ -1,0 +1,21 @@
+{
+  "apiType": "stageMode",
+  "buildOption": {
+    "nativeLib": {
+      // libs/arm64-v8a/ 下的 libLemuniDriveCore.so 与 liblemunidrive_napi.so 由 scripts/build.sh
+      // 调用仓库根的 scripts/build-mobile-harmony.sh 生成后复制进来（不入库）
+      "debugSymbol": { "strip": true }
+    }
+  },
+  "buildOptionSet": [
+    {
+      "name": "release",
+      "arkOptions": {
+        "obfuscation": { "ruleOptions": { "enable": false } }
+      }
+    }
+  ],
+  "targets": [
+    { "name": "default" }
+  ]
+}

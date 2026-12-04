@@ -113,9 +113,10 @@ type Engine struct {
 	closeOnce sync.Once
 	stop      chan struct{}
 
-	hooksMu    sync.Mutex
-	closeHooks []func() // OnClose 注册的回调（hooks.go）
-	hooksRan   bool
+	hooksMu     sync.Mutex
+	closeHooks  []func()           // OnClose 注册的回调（hooks.go）
+	changeHooks []func(dir string) // OnChange 注册的回调（hooks.go）
+	hooksRan    bool
 }
 
 var (

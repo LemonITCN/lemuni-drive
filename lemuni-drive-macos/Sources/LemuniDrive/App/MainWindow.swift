@@ -1,0 +1,414 @@
+import AppKit
+import LemuniDriveKit
+
+/// 页面基类：内容区里的一页。工具栏右侧的按钮由页面提供（actions），搜索框按 searchable 显示。
+class Page: NSViewController {
+    let pageID: String
+    let stateView = StateView()
+    var loaded = false
+    /// 最近一次加载是否完成（自测用来等页面就绪）。
+    var ready = false
+    private var hasData = false
+
+    init(_ id: String) {
+        pageID = id
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    var pageTitle: String { tr("nav." + pageID) }
+    var subtitle: String { "" }
+    var actions: [NSView] { [] }
+    var searchable: Bool { false }
+    func search(_ q: String) {}
+    var api: LemuniClient { AppState.shared.api }
+    var window: NSWindow? { view.window ?? App.mainWindow }
+
+    override func loadView() {
+        let v = NSView()
+        view = v
+        build()
+        UI.pin(stateView, in: v)
+        stateView.isHidden = true
+    }
+
+    /// 子类构建界面。
+    func build() {}
+    /// 子类加载数据。
+    func reload() {}
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        if !loaded { loaded = true; reload() }
+    }
+
+    /// 包一层 do / catch：失败时在列表区域就地显示错误与重试。
+    func load(_ fn: @escaping () async throws -> Void) {
+        ready = false
+        if !hasData { stateView.loading() }
+        Task {
+            do {
+                try await fn()
+                if stateView.isLoading { stateView.hide() }
+                hasData = true
+                ready = true
+            } catch {
+                stateView.error(error) { self.reload() }
+                ready = true
+            }
+        }
+    }
+
+    /// 操作类调用：失败时弹提示，成功后刷新。
+    func run(_ fn: @escaping () async throws -> Void, refresh: Bool = true) {
+        Task {
+            do {
+                try await fn()
+                if refresh { reload() }
+            } catch {
+                Dialog.error(error, in: window)
+            }
+        }
+    }
+
+    /// 标准的「工具栏 + 表格」布局：上方可选的筛选条，下方表格。
+    func tableLayout(_ table: DataTable, header: NSView? = nil, footer: NSView? = nil) {
+        var views: [NSView] = []
+        if let h = header {
+            let wrap = NSView()
+            UI.pin(h, in: wrap, insets: NSEdgeInsets(top: 10, left: 16, bottom: 8, right: 16))
+            views.append(wrap)
+        }
+        views.append(table.scroll)
+        if let f = footer {
+            let wrap = NSView()
+            UI.pin(f, in: wrap, insets: NSEdgeInsets(top: 6, left: 16, bottom: 8, right: 16))
+            views.append(UI.separator())
+            views.append(wrap)
+        }
+        let stack = UI.vstack(views, spacing: 0, align: .leading)
+        for v in views { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        table.scroll.setContentHuggingPriority(.init(1), for: .vertical)
+        UI.pin(stack, in: view)
+    }
+
+    /// 页面数据为空时的空状态。
+    func showEmpty(_ rows: [JSON], symbol: String, text: String, detail: String = "", action: (String, () -> Void)? = nil) {
+        if rows.isEmpty { stateView.empty(symbol, text, detail: detail, action: action) } else { stateView.hide() }
+    }
+}
+
+/// 主窗口（desktop.md §6.1）：左侧边栏 + 右侧内容（顶部横条 + 页面），统一标题栏工具栏。
+final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate {
+    let split = NSSplitViewController()
+    let sidebar = SidebarController()
+    let content = ContentController()
+    private(set) var pages: [String: Page] = [:]
+    private(set) var current: Page?
+    private let actionsHost = NSStackView()
+    private var searchItem: NSSearchToolbarItem?
+    private weak var navSeg: NSSegmentedControl?
+    var onCloseRequest: (() -> Void)?
+
+    init(offscreen: Bool = false) {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 740),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: offscreen)
+        w.minSize = NSSize(width: 900, height: 560)
+        w.title = "LemuniDrive"
+        w.toolbarStyle = .unified
+        w.isReleasedWhenClosed = false
+        super.init(window: w)
+        w.delegate = self
+        let sideItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+        sideItem.minimumThickness = 190
+        sideItem.maximumThickness = 320
+        sideItem.canCollapse = true
+        let contentItem = NSSplitViewItem(viewController: content)
+        contentItem.minimumThickness = 560
+        split.addSplitViewItem(sideItem)
+        split.addSplitViewItem(contentItem)
+        split.splitView.autosaveName = offscreen ? nil : "LemuniDrive.split"
+        w.contentViewController = split
+        w.setContentSize(NSSize(width: 1180, height: 740))
+        let tb = NSToolbar(identifier: offscreen ? "LemuniDrive.toolbar.offscreen" : "LemuniDrive.toolbar")
+        tb.delegate = self
+        tb.displayMode = .iconOnly
+        tb.allowsUserCustomization = false
+        w.toolbar = tb
+        actionsHost.orientation = .horizontal
+        actionsHost.spacing = 6
+        if !offscreen {
+            w.setFrameAutosaveName("LemuniDrive.main")
+            if !w.setFrameUsingName("LemuniDrive.main") { w.center() }
+        }
+        sidebar.onSelect = { [weak self] id, payload in self?.show(id, path: payload) }
+        App.main = self
+        App.mainWindow = w
+        AppState.shared.changed.on(self) { [weak self] in self?.refreshChrome() }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: 页面
+
+    func page(_ id: String) -> Page {
+        if let p = pages[id] { return p }
+        let p: Page
+        switch id {
+        case "files": p = FilesPage()
+        case "transfers": p = TransfersPage()
+        case "trash": p = TrashPage()
+        case "jobs": p = JobsPage()
+        case "storages": p = StoragesPage()
+        case "mounts": p = MountsPage()
+        case "remotes": p = RemotesPage()
+        case "users": p = UsersPage()
+        case "tokens": p = TokensPage()
+        case "audit": p = AuditPage()
+        case "settings": p = SettingsPage()
+        case "about": p = AboutPage()
+        default: p = FilesPage()
+        }
+        pages[id] = p
+        return p
+    }
+
+    /// 切到某页；文件页可以带路径。
+    func show(_ id: String, path: String? = nil) {
+        let p = page(id)
+        if current !== p {
+            current = p
+            content.host(p)
+        }
+        // 不依赖 viewWillAppear：离屏自测时窗口不上屏，视图不会收到出现通知
+        if !p.loaded && !(p is FilesPage && path != nil) { p.loaded = true; p.reload() }
+        if let fp = p as? FilesPage, let path { fp.navigate(path) }
+        sidebar.select(id: id, path: (p as? FilesPage)?.path)
+        refreshToolbar()
+    }
+
+    func reloadCurrent() { current?.reload() }
+
+    /// 管理模式切换后，各页的数据来源变了：丢掉缓存的页面重新建。
+    func resetPages() {
+        let id = current?.pageID ?? "files"
+        pages.removeAll()
+        current = nil
+        show(id, path: id == "files" ? "/" : nil)
+    }
+
+    func refreshToolbar() {
+        guard let p = current else { return }
+        window?.title = p.pageTitle
+        window?.subtitle = p.subtitle
+        actionsHost.setViews(p.actions, in: .leading)
+        navSeg?.isEnabled = p is FilesPage
+        if let s = searchItem {
+            s.searchField.isEnabled = p.searchable
+            s.searchField.placeholderString = p.searchable ? tr("files.search_placeholder") : ""
+            if !p.searchable { s.searchField.stringValue = "" }
+        }
+    }
+
+    func refreshChrome() {
+        sidebar.reload()
+        content.refreshBanners()
+        if current?.pageID == "files" { window?.subtitle = current?.subtitle ?? "" }
+    }
+
+    func focusSearch() {
+        guard let s = searchItem, current?.searchable == true else { return }
+        window?.makeFirstResponder(s.searchField)
+    }
+
+    // MARK: 工具栏
+
+    private static let actionsID = NSToolbarItem.Identifier("actions")
+    private static let searchID = NSToolbarItem.Identifier("search")
+    private static let navID = NSToolbarItem.Identifier("nav")
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.toggleSidebar, .sidebarTrackingSeparator, Self.navID, .flexibleSpace, Self.actionsID, Self.searchID]
+    }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch id {
+        case Self.actionsID:
+            let it = NSToolbarItem(itemIdentifier: id)
+            it.view = actionsHost
+            it.label = ""
+            return it
+        case Self.navID:
+            let it = NSToolbarItem(itemIdentifier: id)
+            let seg = NSSegmentedControl(images: [sym("chevron.left", size: 13)!, sym("chevron.right", size: 13)!], trackingMode: .momentary, target: nil, action: nil)
+            seg.segmentStyle = .separated
+            seg.setToolTip(tr("files.back"), forSegment: 0)
+            seg.setToolTip(tr("files.forward"), forSegment: 1)
+            seg.onAction { [weak self] s in
+                guard let f = self?.current as? FilesPage, let seg = s as? NSSegmentedControl else { return }
+                seg.selectedSegment == 0 ? f.goBack() : f.goForward()
+            }
+            navSeg = seg
+            it.view = seg
+            it.label = tr("files.back")
+            return it
+        case Self.searchID:
+            let it = NSSearchToolbarItem(itemIdentifier: id)
+            it.searchField.delegate = self
+            it.searchField.sendsSearchStringImmediately = false
+            it.searchField.sendsWholeSearchString = true
+            it.searchField.onAction { [weak self] s in
+                guard let f = s as? NSSearchField else { return }
+                self?.current?.search(f.stringValue)
+            }
+            searchItem = it
+            return it
+        default:
+            return nil
+        }
+    }
+
+    // MARK: 关窗
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let f = onCloseRequest { f(); return false }
+        return true
+    }
+}
+
+/// 内容区：顶部横条（后台服务停止 / 需要重启 / 管理服务器模式）+ 当前页。
+final class ContentController: NSViewController {
+    private let banners = NSStackView()
+    private let host = NSView()
+    private var hosted: NSViewController?
+
+    override func loadView() {
+        let v = NSView()
+        banners.orientation = .vertical
+        banners.spacing = 0
+        let stack = UI.vstack([banners, host], spacing: 0)
+        banners.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        host.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        host.setContentHuggingPriority(.init(1), for: .vertical)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
+        view = v
+        refreshBanners()
+    }
+
+    func host(_ vc: NSViewController) {
+        hosted?.view.removeFromSuperview()
+        hosted?.removeFromParent()
+        addChild(vc)
+        UI.pin(vc.view, in: host)
+        hosted = vc
+    }
+
+    func refreshBanners() {
+        let st = AppState.shared
+        var views: [NSView] = []
+        if !st.connected && st.hello != nil && !App.selftest {
+            views.append(Banner(symbol: "bolt.horizontal.circle", text: tr("banner.stopped"), tint: .systemRed, button: tr("banner.start")) {
+                Task {
+                    if case .blocked(_, let m, let d) = await Boot.connect() { Dialog.alert(m, d) } else { AppState.shared.startEvents() }
+                }
+            })
+        }
+        if st.needsRestart {
+            views.append(Banner(symbol: "arrow.clockwise.circle", text: tr("banner.restart"), tint: .systemOrange, button: tr("banner.restart_now")) {
+                Task { await App.delegate?.restartDaemon() }
+            })
+        }
+        if let m = st.managing {
+            views.append(Banner(symbol: "server.rack", text: tr("banner.managing", ["name": m["name"].str]), tint: .controlAccentColor, button: tr("banner.back_local")) {
+                App.delegate?.stopManaging()
+            })
+        }
+        banners.setViews(views, in: .top)
+        for v in views { v.widthAnchor.constraint(equalTo: banners.widthAnchor).isActive = true }
+    }
+}
+
+/// 内容区顶部的横条。
+final class Banner: NSBox {
+    init(symbol: String, text: String, tint: NSColor, button: String?, _ fn: @escaping () -> Void) {
+        super.init(frame: .zero)
+        boxType = .custom
+        borderWidth = 0
+        fillColor = tint.withAlphaComponent(0.13)
+        titlePosition = .noTitle
+        contentViewMargins = .zero
+        let icon = NSImageView(image: sym(symbol, size: 14) ?? NSImage())
+        icon.contentTintColor = tint
+        var views: [NSView] = [icon, UI.label(text, size: 12.5), UI.spacer()]
+        if let b = button {
+            let btn = UI.button(b, fn)
+            btn.controlSize = .small
+            views.append(btn)
+        }
+        let row = UI.hstack(views, spacing: 8)
+        UI.pin(row, in: contentView!, insets: NSEdgeInsets(top: 7, left: 16, bottom: 7, right: 16))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// 握手失败、后台服务起不来等情况下的整窗说明（desktop.md §3、§4.3）。
+final class BlockedController: NSViewController {
+    let kind: String, message: String, detail: String
+
+    init(kind: String, message: String, detail: String) {
+        self.kind = kind; self.message = message; self.detail = detail
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let v = NSView()
+        let icon = NSImageView(image: sym(kind.hasPrefix("upgrade") ? "arrow.up.circle" : "exclamationmark.triangle", size: 44, weight: .light) ?? NSImage())
+        icon.contentTintColor = kind.hasPrefix("upgrade") ? .controlAccentColor : .systemOrange
+        let title = UI.label(tr("boot.title." + kind), size: 18, weight: .semibold)
+        let msg = UI.label(message, size: 13, color: .secondaryLabelColor, wrap: true)
+        msg.alignment = .center
+        msg.preferredMaxLayoutWidth = 460
+        var views: [NSView] = [icon, title, msg]
+        if !detail.isEmpty {
+            let d = UI.mono(detail, size: 11)
+            d.textColor = .tertiaryLabelColor
+            d.preferredMaxLayoutWidth = 460
+            d.alignment = .center
+            views.append(d)
+        }
+        var buttons: [NSView] = []
+        let app = App.delegate
+        switch kind {
+        case "unresponsive":
+            buttons.append(UI.button(tr("boot.force_restart"), primary: true) { Task { await app?.handle(await Boot.forceRestart()) } })
+        case "stopped", "failed":
+            buttons.append(UI.button(tr("banner.start"), primary: true) { Task { await app?.handle(await Boot.connect()) } })
+        case "upgrade_daemon":
+            buttons.append(UI.button(tr("boot.use_bundled"), primary: true) { Task { await app?.handle(await Boot.restartDaemon()) } })
+        default: break
+        }
+        buttons.append(UI.button(tr("boot.view_log")) { App.delegate?.openConsoleLog() })
+        buttons.append(UI.button(tr("menu.quit")) { NSApp.terminate(nil) })
+        views.append(UI.hstack(buttons, spacing: 8))
+        let stack = UI.vstack(views, spacing: 12, align: .centerX)
+        stack.setCustomSpacing(18, after: msg)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: v.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: v.centerYAnchor),
+            v.widthAnchor.constraint(greaterThanOrEqualToConstant: 640),
+            v.heightAnchor.constraint(greaterThanOrEqualToConstant: 420),
+        ])
+        view = v
+    }
+}

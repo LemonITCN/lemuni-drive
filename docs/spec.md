@@ -25,7 +25,7 @@ lemuni-drive/
   lemuni-drive-core/               Go 内核（module github.com/LemonITCN/lemuni-drive/lemuni-drive-core）
     cmd/lemuni-drive/              命令行入口（§5）
     internal/...                   见 §21
-    mobile/                        给手机端的绑定层（gomobile / c-shared，§14.3；手机端阶段再建）
+    mobile/                        给手机端的绑定层（gomobile / c-shared + NAPI，§14.3；独立 Go 模块）
   lemuni-drive-web/                Vue 3 + Vite + TypeScript Web 界面，dist 打包时嵌进内核
   lemuni-drive-macos/              macOS 客户端（Swift/AppKit + File Provider 扩展）
   lemuni-drive-windows/            Windows 客户端（WPF net48，纯代码界面）
@@ -71,7 +71,7 @@ lemuni-drive/
   master.key           32 字节主密钥（0600）；加密存储凭据、Cookie、令牌、两步验证密钥
   lemuni-drive.db      元数据库（SQLite，WAL）
   daemon.lock          进程锁
-  daemon.sock          本机控制通道（Unix，0600，目录 0700）；Windows 为命名管道 \\.\pipe\lemuni-drive-<用户 SID>
+  daemon.sock          本机控制通道（Unix，0600，目录 0700）；Windows 为命名管道 \\.\pipe\lemuni-drive-<用户 SID>（系统服务模式为 \\.\pipe\lemuni-drive-service，§14.1）
   snapshots/           元数据库一致性快照（每小时一份，保留 3 份）
   cache/               挂载缓存（§9.3）
   spool/               上传暂存（需要先算哈希的驱动）；spool/uploads/ 为断点续传上传的会话数据
@@ -83,6 +83,8 @@ lemuni-drive/
 ```
 
 默认位置：Linux root `/var/lib/lemuni-drive`，Linux 普通用户 `~/.local/share/lemuni-drive`，macOS `~/Library/Application Support/LemuniDrive`，Windows `%LOCALAPPDATA%\LemuniDrive`（以系统服务运行时 `%ProgramData%\LemuniDrive`）。Docker 固定 `/data`。
+
+Windows 上权限位不起作用，守护进程每次启动（`datadir.Dir.Ensure`）给数据目录设**受保护的显式 DACL**（不继承上级目录的 ACE，自身 ACE 向子目录与文件继承），并单独收紧已存在的 `master.key`、`setup-token`、数据库及其 `-wal` / `-shm`、`daemon.lock`、配置文件：用户模式为当前用户 + SYSTEM（完全控制）；系统服务模式（本进程是 Windows 服务，或数据目录就是 `%ProgramData%\LemuniDrive`）为 SYSTEM + Administrators——`%ProgramData%` 默认允许 Users 读取与新建，不收紧的话本机任何账号都能读主密钥。文件系统不支持 ACL（FAT32 等）时跳过。实现：`internal/datadir/acl*.go`。
 
 ### 4.2 配置项
 
@@ -112,10 +114,12 @@ lemuni-drive/
 
 ```
 lemuni-drive                                  在终端里直接运行：进入交互式菜单（§5.1）；非终端时打印帮助
-lemuni-drive daemon [--detach] [--data DIR]   运行守护进程（前台；--detach 转后台并立即返回）
+lemuni-drive daemon [--detach] [--data DIR] [--extra-socket PATH]
+                                              运行守护进程（前台；--detach 转后台并立即返回）；--extra-socket（可重复）
+                                              另外监听一个本机控制通道 Unix socket（macOS File Provider 扩展用，docs/desktop.md §9.2）
 lemuni-drive stop                             正常停止守护进程
 lemuni-drive status [--json]                  守护进程、存储、挂载、对外服务、任务概况
-lemuni-drive service install|uninstall|start|stop|status [--system] [--user USER]
+lemuni-drive service install|uninstall|start|stop|status [--system] [--user USER] [--extra-socket PATH]
                                               装成开机自启：默认当前用户级（launchd agent / systemd --user / Windows 计划任务登录启动）；
                                               --system 为系统服务（Linux systemd、Windows 服务），用于无人登录的服务器
 lemuni-drive update [--check] [--yes]         检查并升级（§16）
@@ -184,10 +188,14 @@ lemuni-drive version
 | aliyundrive | 阿里云盘 | ✓ | 登录：网页扫码 / 阿里云盘官方登录页（客户端内嵌）/ 粘贴 refresh_token / 开放平台 |
 | webdav | WebDAV | ✓ | 含坚果云、NextCloud、Alist/OpenList 等 |
 | sftp | SFTP | ✓ | 主机指纹首次确认后固定 |
-| ftp | FTP / FTPS | 二期 | |
-| smb | SMB | 二期 | |
+| ftp | FTP / FTPS | 二期（已实现） | 显式 / 隐式 TLS，被动模式，连接池 |
+| smb | SMB | 二期（已实现） | SMB 2/3，NTLM，服务端复制 |
+| onedrive | OneDrive | 二期（已实现） | 个人版、工作学校账户、世纪互联版；设备码 / 授权码 + PKCE（填自己的应用 client_id） |
+| googledrive | Google 云端硬盘 | 二期（已实现） | 授权码 + PKCE（填自己的桌面应用客户端），支持共享云端硬盘 |
+| dropbox | Dropbox | 二期（已实现） | 授权码 + PKCE（填自己应用的 App key） |
+| azureblob | Azure Blob 存储 | 二期（已实现） | 访问密钥或 SAS，全球 / 中国区 / 美国政府云 |
 | lemuni | LemuniDrive 服务器 | ✓ | 远程服务器的存储（§11），由「添加服务器」自动产生 |
-| 115、123pan、quark、uc、tianyi、xunlei、onedrive、googledrive、dropbox、box、pikpak、mega、azure、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
+| 115、123pan、quark、uc、tianyi、xunlei、box、pikpak、mega、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
 
 网盘驱动只用账号本身的权益，**不实现绕过会员限速、绕过风控的功能**。
 
@@ -302,7 +310,7 @@ lemuni-drive version
 - 登录限速：每 IP 每分钟 10 次；每账号连续失败 5 次锁 15 分钟，之后翻倍，最长 24 小时。失败只回「用户名或密码错误」。
 - 浏览器会话：32 字节随机令牌存哈希；Cookie `lemuni_session`：HttpOnly、SameSite=Strict、Secure（经 HTTPS 反向代理时）、Path=/；空闲 12 小时、最长 7 天。改密码 / 重置两步验证时吊销该用户其他会话与设备令牌。
 - 敏感操作（改密码、关两步验证、建 MCP 令牌、改授权、加本机目录存储、看存储配置里的非密钥字段以外的任何东西都不行）需要 10 分钟内重新输入密码或两步验证码。
-- 本机控制通道：Unix socket 0600 且目录 0700，连接时用 `SO_PEERCRED` / `LOCAL_PEERCRED` 核对对端 UID 等于守护进程 UID；Windows 命名管道 ACL 只允许当前用户 SID 与 SYSTEM，并核对客户端进程令牌的 SID。通过即本机所有者，不需要登录。
+- 本机控制通道：Unix socket 0600 且目录 0700，连接时用 `SO_PEERCRED` / `LOCAL_PEERCRED` 核对对端 UID 等于守护进程 UID；Windows 命名管道 ACL 只允许当前用户 SID 与 SYSTEM（拒绝网络登录），并核对客户端进程令牌的 SID。通过即本机所有者，不需要登录。Windows 系统服务模式见 §14.1。
 
 ### 12.2 Web 防护
 
@@ -327,7 +335,9 @@ lemuni-drive version
 ### 12.5 资源上限
 
 - 每用户同时进行的传输任务 16 个；单次同步读取（MCP `read_file`）上限 10 MiB；目录递归（`tree`、`find`）默认深度 10、条目上限 10 万。
-- MCP 每令牌每分钟 300 次请求。
+- MCP 每令牌（含 OAuth 授权）每分钟 300 次请求。
+- 断点续传上传（`/api/v1/uploads`）的暂存数据落在守护进程所在机器的 `spool/uploads/`，按账号限额：每个账号未过期的会话最多 32 个，会话声明大小合计不超过 50 GiB（本机所有者不限合计大小，个数上限同样适用）；超出返回 `quota_exceeded`（HTTP 507），完成或取消其他上传后再试。会话 24 小时没有新数据即过期，过期会话不计入并由每小时的清理删除暂存文件。单个会话上限 4 TiB，另受 `MaxUploadSize`（单文件上传上限）约束。两个上限是 `api.Options.UploadQuota` / `UploadSessions`（负数 = 不限合计大小）。
+- OAuth 动态注册每 IP 每小时 20 次、全部客户端最多 5000 个（注册 7 天仍没有任何授权的客户端由每小时清理删除）；换令牌每 IP 每分钟 60 次。
 
 ### 12.6 审计
 
@@ -338,7 +348,12 @@ lemuni-drive version
 ### 13.1 接入方式
 
 - **本机 stdio**：`lemuni-drive mcp`，AI 客户端（Claude Code、Cursor、Codex……）把它作为 stdio MCP 服务器启动；它经本机控制通道连守护进程。默认以本机所有者身份 + 「本机默认 AI 权限」（设置里配置，默认：全部存储 read/write/delete、本机文件读写限定在用户主目录、不含 manage 与 purge）；`--token` 指定某个令牌时以令牌权限为准。
-- **远程 HTTP**：对外服务开启时 `/mcp`（Streamable HTTP），`Authorization: Bearer <MCP 令牌>`；同时支持 OAuth 2.1（授权码 + PKCE，用户在 Web 上用密码 + 两步验证登录后勾选授权范围，复用 Lemi 的 oauth 实现）以便支持只能走 OAuth 的 AI 客户端——**尚未实现**：`internal/oauth` 还没有移植，接入点 `daemon.Hooks.OAuth` / `api.Options.OAuthBearer` 已预留。
+- **远程 HTTP**：对外服务开启时 `/mcp`（Streamable HTTP），`Authorization: Bearer <MCP 令牌>`；同时支持 OAuth 2.1，给只能走 OAuth 的 AI 客户端（实现：`internal/oauth`，从 Lemi 的 oauth 改造；守护进程经 `daemon.Hooks.OAuth` 接入，`cmd/lemuni-drive/hooks.go`）：
+  - 发现：`/mcp` 回 401 时 `WWW-Authenticate` 带 `resource_metadata="<对外地址>/.well-known/oauth-protected-resource"`（RFC 9728）；授权服务器元数据 `/.well-known/oauth-authorization-server`（RFC 8414，issuer 即对外地址；配置了 `public_url` 时用它）。
+  - 动态注册 `POST /oauth/register`（RFC 7591）：只支持公开客户端（`token_endpoint_auth_method=none`）；回调地址只允许 https、本机回环的 http（任意端口，按 RFC 8252 匹配时忽略端口）、自定义协议（如 `cursor://`），拒绝 javascript / data / file 等与带片段的地址；客户端名称去掉控制字符、截到 64 个字符。
+  - 授权：`GET /oauth/authorize` 原样带查询参数跳到 Web 授权页 `/connect/authorize`；只支持 `response_type=code` 与 PKCE `S256`，`scope` 只能是 `mcp`（可带 `offline_access`），`resource`（RFC 8707）必须精确等于对外地址或 `<对外地址>/mcp`。授权页要求已完成两步验证的浏览器会话（设备令牌、本机控制通道不行），授权本身要求 10 分钟内验证过身份（与新建 MCP 令牌相同）。用户勾选的授权范围就是 MCP 令牌的 `TokenScope`（storages / host_paths / manage / purge / 有效期，默认 90 天），`host_paths` 只有管理员能授予；回调地址带 `code`、`state`、`iss`（RFC 9207）。授权页接口：`POST /api/v1/oauth/authorize-info`、`POST /api/v1/oauth/consent`（会话 + CSRF）。
+  - 换令牌 `POST /oauth/token`：授权码 10 分钟、一次性（重放时把它换出的令牌全部作废，校验失败时这次授权一并吊销）；访问令牌 `lmdo_` 前缀、1 小时；刷新令牌 `lmdr_` 前缀、60 天（都不超过授权有效期），每次刷新轮换，旧刷新令牌再被使用视为泄露、整条链作废。撤销 `POST /oauth/revoke`（RFC 7009）。库里只存令牌与授权码的 SHA-256。
+  - 一次授权是 `mcp_tokens` 里 `kind=oauth` 的一行，名称为客户端名称：令牌列表（`GET /api/v1/me/tokens`、Web「我的 → MCP 令牌」，标 OAuth）里能看到并吊销，吊销即令其全部访问 / 刷新令牌失效；账号停用、改密码时一并失效。`/mcp` 上每个请求重新校验访问令牌与授权，有效权限、「对 AI 隐藏」、限速与 MCP 令牌完全一致；OAuth 访问令牌不能调用 `/api/v1` 管理接口。
 - 校验 Host / Origin；每次工具调用都重新确认令牌有效与授权。
 - `--scope 文件` 的实现：桥把授权范围 JSON 以 base64url 放进请求头 `X-Lemuni-Scope`，守护进程只在本机控制通道上接受它，并与原有权限逐路径取最小（只能收窄）；对外服务上带这个头返回 400。实现：`internal/mcpserver`（工具与 Streamable HTTP）、`cmd/lemuni-drive/mcp.go`（stdio 桥，守护进程连不上时用内置工具清单，调用时返回 unavailable）。
 
@@ -392,15 +407,29 @@ lemuni-drive version
 
 与 §15 完全相同的 HTTP 接口，跑在 Unix socket / 命名管道上；对端身份按 §12.1 核对，通过即本机所有者。不使用 Cookie，不需要 CSRF。事件流同样经 SSE。
 
+**Windows 系统服务模式**（守护进程以 LocalSystem 运行，数据目录 `%ProgramData%\LemuniDrive`；实现：`internal/localctl/localctl_windows.go`，命名与 DACL 的纯函数在 `internal/datadir/acl.go`）：
+
+- 命名管道固定为 `\\.\pipe\lemuni-drive-service`（非默认数据目录加目录路径的 8 位哈希），普通进程据此找到服务；DACL 受保护：拒绝网络登录（NU），只允许 SYSTEM 与 Administrators。
+- 每个连接核对客户端进程令牌：SYSTEM，或 Administrators 组处于启用状态（即「以管理员身份运行」的已提升进程；没有提升的管理员该组只用于拒绝）。通过即本机所有者。
+- 客户端拨号时核对服务端进程同样是 SYSTEM 或已提升的管理员，防止普通用户在服务没运行时抢注同名管道冒充守护进程。
+- 命令行、MCP stdio 桥用默认数据目录且找不到自己的用户模式管道时，会再试服务的管道；指定 `--data-dir %ProgramData%\LemuniDrive` 时直接按服务模式连接。
+- **普通用户**（以及没有提升的管理员）连不上服务的控制通道，命令行提示原因。他们不是本机所有者：由管理员在服务上开启对外服务（可以只监听回环地址），给他们建账号并授权，普通用户用桌面客户端或浏览器经回环地址以账号登录（密码 + 两步验证，客户端拿设备令牌），按账号授权行事；MCP 用 MCP 令牌或 OAuth 连 `/mcp`。这样一台机器上的多个 Windows 用户共用一个服务时，彼此的存储与凭据互相隔离。
+
 ### 14.2 桌面客户端
 
 三端界面只经本机控制通道调用守护进程；客户端安装包里带 `lemuni-drive-core`，界面启动时确保守护进程在运行（版本不一致时提示升级 / 重启守护进程）。界面连上后先调 `POST /api/v1/client/hello` 协商协议版本。细节见 docs/desktop.md。
 
 ### 14.3 手机端
 
-- 状态：绑定层与三端 App 都还没有开始（spec §20 第 5–7 期）。
-- Android：gomobile 生成 AAR；iOS：gomobile 生成 XCFramework；HarmonyOS：`-buildmode=c-shared` + NAPI 适配层。
-- 绑定层（`lemuni-drive-core/mobile`）只暴露：`Start(dataDir)`、`Stop()`、`Call(method, path, headersJSON, body) -> (status, headersJSON, body)`、`OpenStream(...)`（大文件读写与事件流）。手机界面调用的就是 §15 接口。
+- 状态：绑定层已完成（三个产物本机可构建，见 `lemuni-drive-core/mobile/README.md`）；三端 App 还没有开始（spec §20 第 5–7 期）。
+- Android：gomobile 生成 AAR（`cn.lemonit.lemunidrive.mobile.Mobile`，arm64-v8a / armeabi-v7a / x86_64，minSdk 26）；iOS：gomobile 生成 XCFramework（Objective-C 前缀 `LMD`，iOS 16 起）；HarmonyOS NEXT：用 OHOS SDK 的 clang 交叉编译 `-buildmode=c-shared` 的 `libLemuniDriveCore.so`（C 接口 `lmd_*`）+ NAPI 适配层 `liblemunidrive_napi.so`（arm64-v8a）。构建脚本 `scripts/build-mobile-{android,ios,harmony}.sh`，产物在 `dist/mobile/`、不进 git，脚本会核对导出符号。
+- 绑定层（`lemuni-drive-core/mobile`，独立 Go 模块，`replace` 指向内核模块）只暴露：
+  - `Start(dataDir, optionsJSON)`、`Stop()`、`IsRunning()`、`Version()`：进程内启动 / 停止内核（`daemon.Options.Embedded`）；同一时间一个实例，Stop 后可再 Start；
+  - `Call(method, path, headersJSON, body) -> Response{Status, HeadersJSON, Body}`：一次完整请求（响应上限 64 MiB），接口层错误照常以状态码返回；
+  - `OpenStream(method, path, headersJSON) -> Stream`（`Read(max)` / `Close()`，大文件下载与 Range）、`OpenUpload(method, path, headersJSON, contentLength) -> Upload`（`Write` / `Finish` / `Abort`，大文件上传与断点续传分段）、`SubscribeEvents(query) -> Events`（`Next()` 返回 `{"event","data"}` JSON，空字符串表示结束）。
+  - 手机界面调用的就是 §15 接口，身份为本机所有者；不监听端口、不建 socket（对外服务仍可在 App 里经 `PATCH /api/v1/server` 打开）。
+- 手机端关闭：挂载（嵌入模式不建挂载管理器）、开机自启与自升级（不接入）、本机文件桥（`engine.DisableHostBridge()`：`/host/*`、MCP host_* 工具、本机路径的传输与定时任务一律拒绝）。配置只来自 optionsJSON 与数据目录里的配置文件，不读进程环境变量；临时目录默认 `<数据目录>/tmp`。
+- HarmonyOS 风险：Go c-shared 在 linux/arm64 用 initial-exec TLS，标准 musl 的 dlopen 会拒绝；HarmonyOS 上是否能加载须真机确认（README 写了确认与替代办法）。
 - 手机端不提供挂载与系统服务；iOS 用 File Provider 扩展把存储接入「文件」App（后续阶段）；Android 用 DocumentsProvider 接入系统文件选择器（后续阶段）；HarmonyOS 对应 FileAccessExtension（后续阶段）。
 
 ## 15. HTTP 接口约定
@@ -461,6 +490,8 @@ lemuni-drive version
 | POST | /api/v1/auth/device | 远程客户端登录：`{username, password, code, device:{name, platform, version}}` → `{token}`（设备令牌，只返回一次） |
 | POST | /api/v1/me/recovery-codes | 重新生成恢复码（需重新验证） |
 | PATCH | /api/v1/me/tokens/{id} | 改令牌名称、备注、授权范围（改范围需重新验证） |
+| POST | /api/v1/oauth/authorize-info、/api/v1/oauth/consent | MCP OAuth 授权页：校验授权请求 / 授权或拒绝（只限对外服务上的浏览器会话，授权需重新验证，§13.1） |
+| GET/POST | /oauth/authorize、/oauth/register、/oauth/token、/oauth/revoke、/.well-known/oauth-* | MCP OAuth 2.1 授权服务器（只在对外服务上，§13.1） |
 | GET/DELETE | /api/v1/admin/tokens[/{id}] | 管理员查看 / 吊销全部令牌 |
 | POST | /api/v1/admin/users/{id}/reset-password、/reset-totp、/unlock | 也可以用 PATCH /admin/users/{id} 的 `password`、`reset_totp`、`unlock` |
 | GET | /api/v1/uploads/{id} | 断点续传会话状态（刷新页面后续传）；偏移不符时错误的 `detail.offset` 给出服务端已接收字节数 |
@@ -504,15 +535,15 @@ SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `
 
 ## 18. 打包与发布
 
-- 推 main / PR：`ci.yml` 跑前端类型检查、构建、vitest 与 npm audit；Go 的 gofmt、`go mod tidy -diff`、vet、test（Linux / macOS / Windows，Linux 与 macOS 另跑 -race；S3 / COS / OSS 用进程内 gofakes3，WebDAV / SFTP 用进程内测试服务器，不需要容器）；Linux 真实 FUSE 挂载（`-tags fuse_e2e`，跳过即失败）；8 个平台交叉编译与 Linux / macOS 冒烟测试（`scripts/smoke.sh`）；gitleaks（全部历史 + 工作区）；govulncheck；Docker 镜像构建与自测（不推送）。
+- 推 main / PR：`ci.yml` 跑前端类型检查、构建、vitest 与 npm audit；Go 的 gofmt、`go mod tidy -diff`、vet、test（Linux / macOS / Windows，Linux 与 macOS 另跑 -race；S3 / COS / OSS 用进程内 gofakes3，WebDAV / SFTP 用进程内测试服务器，不需要容器）；Linux 真实 FUSE 挂载（`-tags fuse_e2e`，跳过即失败）；8 个平台交叉编译与 Linux / macOS 冒烟测试（`scripts/smoke.sh`）；macOS 客户端（`swift test` 含连真实守护进程的接口冒烟与 File Provider 集成测试、`scripts/build-macos.sh --selftest` 出临时签名的通用 .app 与 DMG 并离屏自测、`codesign --verify --deep --strict`）；gitleaks（全部历史 + 工作区）；govulncheck；Docker 镜像构建与自测（不推送）。
 - 推 `v*` 标签：`release.yml` 全端打包、签名、发 Release：
   - 无头版：`lemuni-drive-<版本>-<linux|darwin|windows|freebsd>-<amd64|arm64>.tar.gz|zip`（共 8 个，全部 CGO 关闭静态编译，包内一层目录 `lemuni-drive-<版本>-<系统>-<架构>/` 放 `lemuni-drive(.exe)`、README.md、LICENSE）；macOS 程序用下面的 20 年自签名证书签名（标识符 `cn.lemonit.lemunidrive.cli`）；`SHA256SUMS` + `SHA256SUMS.sig`。本地同样用 `scripts/build.sh --package all` 生成。
-  - macOS：`LemuniDrive-<版本>-macos-universal.dmg`，用 20 年自签名证书签名（`MACOS_CERT_P12`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`），File Provider 扩展按 §9.2。
+  - macOS 客户端：`LemuniDrive-<版本>-macos-universal.dmg`（作业 `client-macos`，`scripts/build-macos.sh`）：.app 里的界面、内核（标识符 `cn.lemonit.lemunidrive.core`）、File Provider 扩展与 DMG 本身都用 20 年自签名证书签名（`MACOS_CERT_P12`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`，导入临时钥匙串，用完删除），`codesign --verify --deep --strict` 通过；Gatekeeper（`spctl`）拒绝自签名包是预期，用户首次打开需右键「打开」或在系统设置里允许（README）。扩展可另用苹果证书签（`--fp-sign`，§9.2）。DMG 进 `SHA256SUMS`，随之被 Ed25519 签名。
   - Windows：安装包 `LemuniDrive-<版本>-windows-x64-setup.exe`（含 WinFsp），ARM64 版。
   - Linux 图形版：`.deb`、`.rpm`、`.AppImage`（x86_64、ARM64）。
   - Android：APK + AAB（keystore 在 Secrets）；iOS：TestFlight（后续）；HarmonyOS：.app（后续）。
   - Docker 镜像（ghcr.io/lemonitcn/lemuni-drive:<版本>，正式版另打 latest；linux/amd64 + arm64），无头版 + 对外服务：非 root（10001）、数据卷 /data、`LEMUNI_SERVER_ENABLED=true`、默认监听 0.0.0.0:7800，仍需 `LEMUNI_TRUSTED_PROXIES` 或 `LEMUNI_ALLOW_PLAIN_HTTP` 才会真正对外（§10.2）。
-  - 当前（第一期）release.yml 只发布无头版与 Docker 镜像；macOS / Windows / Linux 图形版与手机端的作业在文件末尾以注释占位。
+  - 当前 release.yml 发布无头版、macOS 客户端与 Docker 镜像；Windows / Linux 图形版与手机端的作业在文件末尾以注释占位。
 - 所有密钥只在 Secrets；本机备份在 `~/.lemuni-drive-secrets/`（0700）。
 
 ## 19. 测试
@@ -558,7 +589,7 @@ lemuni-drive-core/
     remote/               远程服务器客户端（lemuni 驱动的传输层）
     auth/                 账号、密码、两步验证、会话、设备令牌、限速（复用 Lemi）
     tokens/               MCP 令牌与授权范围
-    oauth/                MCP OAuth（复用 Lemi；尚未实现）
+    oauth/                MCP OAuth 2.1 授权服务器（从 Lemi 改造，§13.1）
     audit/                审计
     api/                  HTTP 接口（路由、中间件、各资源处理器）
     web/                  嵌入 Web 产物、安全响应头
@@ -570,5 +601,5 @@ lemuni-drive-core/
     tui/                  交互式菜单
     cliclient/            本机控制通道客户端、AI 客户端接入片段
     trash/                回收站（驱动原生回收站或 /.lemuni-trash）
-  mobile/                 手机绑定层（尚未开始）
+  mobile/                 手机绑定层（§14.3，独立 Go 模块）
 ```

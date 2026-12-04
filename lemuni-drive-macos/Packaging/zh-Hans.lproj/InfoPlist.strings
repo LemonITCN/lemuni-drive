@@ -1,0 +1,8 @@
+/* Info.plist 的中文：名字中英文相同；系统隐私提示里显示的说明 */
+"CFBundleDisplayName" = "LemuniDrive";
+"NSDesktopFolderUsageDescription" = "LemuniDrive 需要上传、下载你选择的文件。";
+"NSDocumentsFolderUsageDescription" = "LemuniDrive 需要上传、下载你选择的文件。";
+"NSDownloadsFolderUsageDescription" = "LemuniDrive 需要上传、下载你选择的文件。";
+"NSRemovableVolumesUsageDescription" = "LemuniDrive 需要上传、下载你选择的文件。";
+"NSNetworkVolumesUsageDescription" = "LemuniDrive 需要上传、下载你选择的文件。";
+"NSLocalNetworkUsageDescription" = "LemuniDrive 需要连接局域网里的存储与 LemuniDrive 服务器。";

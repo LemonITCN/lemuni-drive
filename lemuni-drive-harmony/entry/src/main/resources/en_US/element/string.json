@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "LemuniDrive: one client for every storage." },
+    { "name": "EntryAbility_desc", "value": "Browse and manage files across all connected storages." },
+    { "name": "EntryAbility_label", "value": "LemuniDrive" }
+  ]
+}

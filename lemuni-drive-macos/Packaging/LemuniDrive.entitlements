@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 主程序的 entitlements：只在安装包里带了 File Provider 扩展时使用（与扩展共用 App Group，docs/desktop.md §5）。
+     App Group 需要苹果签发的证书与描述文件；临时签名 / 自签时 build-macos.sh 不带这个文件。 -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.cn.lemonit.lemunidrive</string>
+	</array>
+</dict>
+</plist>

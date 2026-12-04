@@ -399,6 +399,9 @@ export interface TokenScope {
 
 export interface McpToken {
   id: number
+  /** pat = 个人访问令牌；oauth = AI 客户端经 OAuth 授权得到的授权（名称为客户端名称）。 */
+  kind?: 'pat' | 'oauth' | string
+  client_id?: string
   name: string
   note?: string
   prefix?: string
@@ -407,6 +410,32 @@ export interface McpToken {
   created: string
   last_used?: string | null
   last_ip?: string
+}
+
+/** /oauth/authorize 的查询参数，授权页原样转交给后端。 */
+export interface OAuthRequest {
+  response_type: string
+  client_id: string
+  redirect_uri: string
+  state?: string
+  scope?: string
+  code_challenge: string
+  code_challenge_method: string
+  resource?: string
+}
+
+export interface OAuthInfo {
+  ok: boolean
+  error?: string
+  error_description?: string
+  client_id?: string
+  client_name?: string
+  username?: string
+  can_host?: boolean
+  redirect_host?: string
+  /** 请求有误但回调地址可信时，带错误跳回客户端的地址。 */
+  redirect?: string
+  default_expires_days?: number
 }
 
 export interface TokenCreated {

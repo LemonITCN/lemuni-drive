@@ -1,0 +1,4 @@
+# SwiftPM 构建目录
+.build/
+.swiftpm/
+Package.resolved

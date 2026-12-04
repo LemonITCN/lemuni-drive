@@ -5,11 +5,17 @@
 #   go           内核：gofmt、go vet、go test（Linux / macOS / Windows），Linux 与 macOS 再跑一次 -race
 #                （macOS 上 internal/mount 会真实挂载一次本机 NFS，不允许时测试自己跳过）
 #   fuse         Linux 真实 FUSE 挂载端到端测试（-tags fuse_e2e，跳过即失败）
+#   protocols    FTP / SMB 驱动对真实服务端（vsftpd、Samba 服务容器）跑一致性测试，跳过即失败
 #   cross        6 个发布平台 + FreeBSD 交叉编译（CGO 关闭、嵌入前端）、Linux / macOS 无头版冒烟测试（scripts/smoke.sh）
+#   macos-client macOS 客户端：swift test（界面侧接口冒烟连真实守护进程、File Provider 扩展含真实内核集成测试）、
+#                scripts/build-macos.sh 出通用 .app + DMG（临时签名）、codesign --verify --deep --strict、离屏 --selftest
 #   gitleaks     扫描全部 git 历史中的密钥泄露，发现即失败
 #   govulncheck  Go 依赖漏洞检查
 #   docker       构建镜像并自测（非 root、只读根文件系统、健康检查、初始化令牌），不推送
 #   client-linux Linux 图形客户端（x86_64、aarch64）：编译、单元测试、Xvfb 离屏自测、deb / rpm / AppImage 与安装测试
+#   mobile       手机绑定层（lemuni-drive-core/mobile）：go vet、go test -race、Android AAR（scripts/build-mobile-android.sh）
+#   mobile-ios   iOS XCFramework（scripts/build-mobile-ios.sh）
+#                HarmonyOS 产物需要 DevEco / OpenHarmony SDK，GitHub runner 上没有，只在本机用 scripts/build-mobile-harmony.sh 构建
 #
 # 本工作流不读取任何 Secrets。
 #
@@ -139,6 +145,71 @@ jobs:
             exit 1
           fi
           grep -q -- '--- PASS: TestFUSEMountLinux' "$RUNNER_TEMP/fuse.log"
+
+  protocols:
+    name: FTP / SMB 驱动对真实服务端（服务容器）
+    runs-on: ubuntu-24.04
+    # Samba 与 vsftpd 用服务容器起；口令每次运行现生成（只在这次运行里有效，不是任何真实环境的口令）
+    services:
+      samba:
+        image: dperson/samba:latest
+        ports:
+          - 1445:445
+        env:
+          USER: lemuni;ci-${{ github.run_id }}
+          SHARE: lemuni;/tmp;no;no;no;lemuni
+      ftp:
+        image: delfer/alpine-ftp-server:latest
+        ports:
+          - 2121:21
+          - 21000-21010:21000-21010
+        env:
+          USERS: lemuni|ci-${{ github.run_id }}
+          ADDRESS: 127.0.0.1
+          MIN_PORT: '21000'
+          MAX_PORT: '21010'
+    defaults:
+      run:
+        working-directory: lemuni-drive-core
+    env:
+      LEMUNI_TEST_SMB_ADDR: 127.0.0.1:1445
+      LEMUNI_TEST_SMB_SHARE: lemuni
+      LEMUNI_TEST_SMB_USER: lemuni
+      LEMUNI_TEST_SMB_PASSWORD: ci-${{ github.run_id }}
+      LEMUNI_TEST_FTP_ADDR: 127.0.0.1:2121
+      LEMUNI_TEST_FTP_USER: lemuni
+      LEMUNI_TEST_FTP_PASSWORD: ci-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - name: 等待服务就绪
+        run: |
+          for port in 1445 2121; do
+            ok=""
+            for _ in $(seq 1 60); do
+              if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then ok=1; break; fi
+              sleep 2
+            done
+            [ -n "$ok" ] || { echo "::error::端口 ${port} 没有就绪"; docker ps -a; exit 1; }
+          done
+          sleep 3
+      - name: 真实服务端测试（跳过即失败）
+        run: |
+          go test -count=1 -v -timeout 20m -run '^TestReal$' ./internal/drivers/ftp/ ./internal/drivers/smb/ 2>&1 | tee "$RUNNER_TEMP/proto.log"
+          test "${PIPESTATUS[0]}" = 0
+          if grep -q -- '--- SKIP: TestReal' "$RUNNER_TEMP/proto.log"; then
+            echo "::error::真实服务端测试被跳过"
+            exit 1
+          fi
+          test "$(grep -c -- '--- PASS: TestReal ' "$RUNNER_TEMP/proto.log")" = 2
+      - name: 服务容器日志
+        if: failure()
+        run: |
+          for c in $(docker ps -aq); do docker logs --tail 200 "$c" 2>&1 || true; done
 
   cross:
     name: 交叉编译与冒烟测试
@@ -300,6 +371,80 @@ jobs:
             dist-linux/SHA256SUMS-linux-gui-*
           if-no-files-found: error
 
+  macos-client:
+    name: macOS 客户端（构建、测试、离屏自测）
+    needs: web
+    runs-on: macos-26
+    env:
+      # DMG 窗口布局工具（直接写 .DS_Store，不经 Finder），固定版本
+      DMGBUILD_VERSION: 1.6.5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: lemuni-drive-core/internal/web/dist
+      - name: 工具版本
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: 安装 dmgbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgvenv"
+          "$RUNNER_TEMP/dmgvenv/bin/pip" install --quiet "dmgbuild==${DMGBUILD_VERSION}"
+          echo "DMGBUILD=$RUNNER_TEMP/dmgvenv/bin/dmgbuild" >> "$GITHUB_ENV"
+      - name: 构建 LemuniDrive.app 与 DMG（临时签名）并离屏自测
+        run: scripts/build-macos.sh --selftest
+      - name: 核对产物
+        run: |
+          APP=dist/macos/LemuniDrive.app
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          for f in "$APP/Contents/MacOS/LemuniDrive" "$APP/Contents/Helpers/lemuni-drive-core" \
+                   "$APP/Contents/PlugIns/LemuniDriveFileProvider.appex/Contents/MacOS/LemuniDriveFileProvider"; do
+            lipo "$f" -verify_arch arm64 x86_64
+          done
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LemuniDriveAppGroup' "$APP/Contents/Info.plist")" = \
+               "$(/usr/libexec/PlistBuddy -c 'Print :LemuniDriveAppGroup' "$APP/Contents/PlugIns/LemuniDriveFileProvider.appex/Contents/Info.plist")"
+          ls dist/LemuniDrive-*-macos-universal.dmg
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open("dist/macos/selftest/report.json"))
+          bad = [p for p in r.get("pages", []) if not p.get("ok", False)]
+          missing = sum(len(v) for v in (r.get("missing_keys") or {}).values())
+          unknown = len(r.get("unknown_keys") or [])
+          print(f"selftest ok={r['ok']} pages={len(r.get('pages', []))} failed={len(bad)} missing_keys={missing} unknown_keys={unknown}")
+          if not r["ok"] or bad or missing or unknown:
+              print(json.dumps(bad, ensure_ascii=False, indent=1))
+              sys.exit(1)
+          PY
+      - name: 界面侧单元测试与接口冒烟（真实守护进程）
+        working-directory: lemuni-drive-macos
+        run: |
+          # Unix socket 路径有长度上限，测试自己在 /tmp 下建短路径数据目录
+          LEMUNI_CORE="$GITHUB_WORKSPACE/dist/macos/LemuniDrive.app/Contents/Helpers/lemuni-drive-core" swift test
+      - name: File Provider 扩展测试（含真实内核集成测试）
+        working-directory: lemuni-drive-macos/FileProvider
+        run: LEMUNI_FP_CORE="$GITHUB_WORKSPACE/dist/macos/LemuniDrive.app/Contents/Helpers/lemuni-drive-core" swift test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-client-selftest
+          path: dist/macos/selftest
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-client-dmg-unsigned
+          path: dist/LemuniDrive-*-macos-universal.dmg
+          if-no-files-found: error
+          retention-days: 3
+
   gitleaks:
     name: 密钥泄露扫描（全部历史）
     runs-on: ubuntu-24.04
@@ -393,3 +538,47 @@ jobs:
           fi
           docker stop -t 30 lmd lmd-closed
           docker rm lmd lmd-closed
+
+  mobile:
+    name: 手机绑定层（测试、Android AAR）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/mobile/go.sum
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: go.mod 是否整洁、go vet、go test -race
+        working-directory: lemuni-drive-core/mobile
+        run: |
+          go mod tidy -diff || { echo "::error::mobile/go.mod / go.sum 需要 go mod tidy"; exit 1; }
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Android AAR（arm64-v8a / armeabi-v7a / x86_64，minSdk 26，核对导出符号）
+        run: |
+          # runner 自带 Android SDK 与 NDK（ANDROID_HOME、ANDROID_NDK_LATEST_HOME）
+          scripts/build-mobile-android.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-android
+          path: dist/mobile/android
+          if-no-files-found: error
+          retention-days: 3
+
+  mobile-ios:
+    name: 手机绑定层（iOS XCFramework）
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache-dependency-path: lemuni-drive-core/mobile/go.sum
+      - name: iOS XCFramework（ios + iossimulator，iOS 16，核对导出符号）
+        run: scripts/build-mobile-ios.sh

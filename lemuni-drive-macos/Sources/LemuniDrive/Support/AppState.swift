@@ -1,0 +1,211 @@
+import AppKit
+import LemuniDriveKit
+
+/// 应用级常量。
+enum App {
+    nonisolated(unsafe) static var selftest = false
+    static weak var mainWindow: NSWindow?
+    static weak var main: MainWindowController?
+
+    /// 界面版本：打包时写进 Info.plist 的 LemuniDriveVersion（与内核同一个版本号，含 -dev 等后缀），开发时为 0.0.0-dev。
+    static let version: String = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        return (info["LemuniDriveVersion"] as? String) ?? (info["CFBundleShortVersionString"] as? String) ?? "0.0.0-dev"
+    }()
+    static let build: String = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
+    static let bundleID = "cn.lemonit.lemunidrive"
+}
+
+/// 界面自己的偏好（UserDefaults，desktop.md §4.2）。
+enum Prefs {
+    static let d = UserDefaults.standard
+    static var lang: String { get { d.string(forKey: "lang") ?? "system" } set { d.set(newValue, forKey: "lang") } }
+    /// 关窗行为：menubar / dock / quit（desktop.md §8）。
+    static var closeAction: String { get { d.string(forKey: "close_action") ?? "menubar" } set { d.set(newValue, forKey: "close_action") } }
+    static var quitNoticeShown: Bool { get { d.bool(forKey: "quit_notice_shown") } set { d.set(newValue, forKey: "quit_notice_shown") } }
+    static var fileView: String { get { d.string(forKey: "file_view") ?? "list" } set { d.set(newValue, forKey: "file_view") } }
+    static var showStatusItem: Bool { get { d.object(forKey: "status_item") as? Bool ?? true } set { d.set(newValue, forKey: "status_item") } }
+}
+
+/// 一个观察者登记表：owner 释放后自动失效。
+final class Signal<T> {
+    private var subs: [(weak: Weak, fn: (T) -> Void)] = []
+    struct Weak { weak var o: AnyObject? }
+
+    // CI 的 Xcode 26.6（Swift 6.3.x）在 -Osize 下优化这个泛型类的析构时内联器（EarlyPerfInliner）崩溃（signal 11）；
+    // 只对这一个析构关掉优化（它只是释放订阅数组，不影响性能），其余代码照常优化（同 Lemi 的 Signal）
+    @_optimize(none)
+    deinit {}
+    func on(_ owner: AnyObject, _ fn: @escaping (T) -> Void) {
+        subs.removeAll { $0.weak.o == nil }
+        subs.append((Weak(o: owner), fn))
+    }
+    func emit(_ v: T) {
+        subs.removeAll { $0.weak.o == nil }
+        for s in subs { s.fn(v) }
+    }
+}
+
+/// 全局状态：本机控制通道、握手结果、事件流、「管理服务器」模式、侧栏与菜单栏要用的汇总数据。
+final class AppState {
+    static let shared = AppState()
+
+    var dataDir = DaemonPaths.dataDir()
+    var corePath = DaemonPaths.corePath()
+    private(set) var local: LemuniClient
+    /// 「管理服务器」模式下当前管理的远程服务器（spec §11）。
+    private(set) var managing: JSON?
+    var hello: Hello?
+    var info: JSON = .null
+    var connected = false
+    /// 握手结果要求重启守护进程（版本不同但兼容）：横条提示。
+    var needsRestart = false
+    var rootEntries: [JSON] = []
+    var running: [String: JSON] = [:]
+    var server: JSON = .null
+    var mounts: [JSON] = []
+    var fpRoots: [JSON] = []
+    var drivers: [JSON] = []
+    let uploads = UploadManager()
+
+    /// 事件（类型, 数据），主线程。
+    let events = Signal<(String, JSON)>()
+    /// 连接状态、管理模式、存储列表等汇总数据变化。
+    let changed = Signal<Void>()
+
+    private var stream: EventStream?
+
+    private init() {
+        local = LemuniClient(socketPath: DaemonPaths.socketPath(dataDir: dataDir), userAgent: "LemuniDrive-macOS/\(App.version)")
+    }
+
+    func use(dataDir: String) {
+        self.dataDir = dataDir
+        local = LemuniClient(socketPath: DaemonPaths.socketPath(dataDir: dataDir), userAgent: "LemuniDrive-macOS/\(App.version)")
+    }
+
+    var socketPath: String { local.socketPath }
+
+    /// 守护进程另外监听的 socket：File Provider 扩展在沙盒里只能连 App Group 容器里的 daemon.sock（docs/desktop.md §9.2）。
+    /// 安装包里没有扩展（Info.plist 没有 LemuniDriveAppGroup）或自测（临时数据目录，不碰真实的组容器）时为空。
+    var extraSockets: [String] {
+        if App.selftest { return [] }
+        return DaemonPaths.extensionSocketPath().map { [$0] } ?? []
+    }
+
+    /// 当前页面数据的来源：本机，或经 /remotes/{id}/proxy 转发的服务器。
+    var api: LemuniClient {
+        if let m = managing { return local.proxied(remote: m["id"].int64) }
+        return local
+    }
+
+    var isManaging: Bool { managing != nil }
+
+    func manage(_ remote: JSON?) {
+        managing = remote
+        changed.emit(())
+    }
+
+    func has(_ feature: String) -> Bool {
+        guard let h = hello else { return true }
+        return h.features.isEmpty || h.features.contains(feature)
+    }
+
+    /// 当前身份是否管理员（本机所有者一律是）。
+    var isAdmin: Bool { info["user"]["is_admin"].bool || info["local_owner"].bool }
+    var isLocalOwner: Bool { !isManaging && info["local_owner"].bool }
+
+    // MARK: 事件流
+
+    func startEvents() {
+        stream?.stop()
+        let s = EventStream(client: local, onEvent: { type, data in
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppState.shared.dispatch(type, data) } }
+        }, onState: { up in
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppState.shared.setConnected(up) } }
+        })
+        stream = s
+        s.start()
+    }
+
+    func stopEvents() {
+        stream?.stop()
+        stream = nil
+    }
+
+    private func setConnected(_ up: Bool) {
+        let was = connected
+        connected = up
+        if up && !was {
+            // 重连成功后全量刷新（desktop.md §3「断线」）
+            Task { await refreshSummary() }
+            App.main?.reloadCurrent()
+        }
+        if up != was { changed.emit(()) }
+    }
+
+    private func dispatch(_ type: String, _ data: JSON) {
+        switch type {
+        case "task.progress":
+            let id = data["id"].str
+            var t = running[id] ?? ["id": JSON(id)]
+            for (k, v) in data.object { t[k] = v }
+            running[id] = t
+        case "task.done":
+            running[data["id"].str] = nil
+        case "storage.status", "fs.changed":
+            if type == "storage.status" || data["path"].str.split(separator: "/").count <= 1 {
+                Task { await refreshRoot() }
+            }
+        case "mount.status":
+            Task { await refreshMounts() }
+        case "server.status":
+            Task { await refreshServer() }
+        case "fp.changed":
+            FileProviderDomains.signal(domainID: data["domain_id"].str)
+        default: break
+        }
+        events.emit((type, data))
+        if type.hasPrefix("task.") || type == "storage.status" || type == "mount.status" || type == "server.status" { changed.emit(()) }
+    }
+
+    // MARK: 汇总数据（侧栏、菜单栏）
+
+    func refreshSummary() async {
+        async let a: Void = refreshRoot()
+        async let b: Void = refreshRunning()
+        async let c: Void = refreshServer()
+        async let d: Void = refreshMounts()
+        _ = await (a, b, c, d)
+        if let i = try? await api.get("/info") { info = i }
+        if drivers.isEmpty { await loadDrivers() }
+        changed.emit(())
+    }
+
+    func refreshRoot() async {
+        if let r = try? await api.get("/fs/list", ["path": "/"]) {
+            rootEntries = r.items
+            changed.emit(())
+        }
+    }
+
+    func refreshRunning() async {
+        guard let r = try? await local.get("/tasks", ["limit": "200"]) else { return }
+        var m: [String: JSON] = [:]
+        for t in r.items where t["state"].str == "running" || t["state"].str == "queued" { m[t["id"].str] = t }
+        running = m
+    }
+
+    func refreshServer() async {
+        if let s = try? await local.get("/server") { server = s; changed.emit(()) }
+    }
+
+    func refreshMounts() async {
+        if let m = try? await local.get("/mounts") { mounts = m.items; changed.emit(()) }
+    }
+
+    /// 需要重新登录的存储数量（菜单栏状态行）。
+    var authExpiredCount: Int {
+        rootEntries.filter { ["auth_expired", "needs_login"].contains($0["status"].str) }.count
+    }
+}

@@ -146,5 +146,6 @@ func auditErr(err error) string {
 func (e *Engine) publishChanged(l *loc, inner string) {
 	rec := l.inst.record()
 	dir := vfs.Dir(inner)
+	e.runChangeHooks(l.uni(dir))
 	e.bus.Publish(Event{Type: "fs.changed", UserID: rec.OwnerID, Data: map[string]any{"path": l.uni(dir)}})
 }

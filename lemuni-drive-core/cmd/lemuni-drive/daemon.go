@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/config"
@@ -14,11 +16,27 @@ import (
 )
 
 func init() {
-	register(command{Name: "daemon", Usage: "daemon [--detach] [--data 目录] [选项]       运行守护进程（--detach 转后台并立即返回）", Run: cmdDaemon})
+	register(command{Name: "daemon", Usage: "daemon [--detach] [--data 目录] [--extra-socket 路径] [选项]   运行守护进程（--detach 转后台并立即返回）", Run: cmdDaemon})
 }
 
 // detachTimeout 是 --detach 等待后台守护进程就绪的时间。
 const detachTimeout = 30 * time.Second
+
+// absPaths 把 --extra-socket 的路径转成绝对路径（去掉空值）。
+func absPaths(ps []string) ([]string, error) {
+	var out []string
+	for _, p := range ps {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		a, err := filepath.Abs(p)
+		if err != nil {
+			return nil, fmt.Errorf("--extra-socket %s：%w", p, err)
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
 
 // cmdDaemon 运行守护进程（spec §3、§5）。
 func cmdDaemon(name string, args []string) int {
@@ -36,6 +54,8 @@ func cmdDaemon(name string, args []string) int {
 	logLevel := fs.String("log-level", "", "日志级别：debug、info、warn、error")
 	tz := fs.String("timezone", "", "定时任务时区，如 Asia/Shanghai")
 	updateCheck := fs.Bool("update-check", true, "每天检查新版本")
+	var extra kvList
+	fs.Var(&extra, "extra-socket", "另外监听的本机控制通道（Unix socket 绝对路径，可重复；macOS File Provider 扩展用 App Group 容器里的 daemon.sock）")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "用法：lemuni-drive daemon [--detach] [--data 目录] [选项]")
 		fs.PrintDefaults()
@@ -99,7 +119,12 @@ func cmdDaemon(name string, args []string) int {
 		return 0
 	}
 	ignoreSIGPIPE()
-	opt := daemon.Options{Flags: flags, Foreground: os.Getenv("LEMUNI_DETACHED") != "1", Hooks: daemonHooks()}
+	extraSockets, err := absPaths(extra)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "错误：", err)
+		return 2
+	}
+	opt := daemon.Options{Flags: flags, Foreground: os.Getenv("LEMUNI_DETACHED") != "1", Hooks: daemonHooks(), ExtraSockets: extraSockets}
 	if err := daemon.Run(context.Background(), cfg, opt); err != nil {
 		fmt.Fprintln(os.Stderr, "错误：", err)
 		if errors.Is(err, datadir.ErrLocked) {

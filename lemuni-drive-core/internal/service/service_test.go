@@ -18,6 +18,16 @@ func TestRunArgs(t *testing.T) {
 	if got := strings.Join(o.RunArgs(), " "); got != "service run" {
 		t.Fatal(got)
 	}
+	// 额外的本机控制通道（macOS File Provider 扩展用）每个一次 --extra-socket，空值忽略
+	o = Options{DataDir: "/d", ExtraSockets: []string{"/g/daemon.sock", "", "/h/x.sock"}}
+	if got := strings.Join(o.RunArgs(), " "); got != "service run --data /d --extra-socket /g/daemon.sock --extra-socket /h/x.sock" {
+		t.Fatal(got)
+	}
+	o.Exe = "/opt/lemuni-drive"
+	c, err := o.config()
+	if err != nil || strings.Join(c.Arguments, " ") != strings.Join(o.RunArgs(), " ") {
+		t.Fatalf("服务启动参数应带上 --extra-socket：%v %v", c, err)
+	}
 }
 
 func TestConfig(t *testing.T) {
