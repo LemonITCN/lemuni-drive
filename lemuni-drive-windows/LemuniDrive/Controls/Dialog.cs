@@ -43,7 +43,12 @@ internal class Dialog : Window
         SetResourceReference(FontFamilyProperty, TK.UiFont);
         FontSize = 12;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        if (DefaultOwner is { IsLoaded: true } o && o != this) Owner = o;
+        // 属于当前激活的窗口（设置窗口里弹出的对话框盖在设置窗口上），否则属于主窗口
+        Window? active = null;
+        try { active = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible && w != this); }
+        catch { }
+        if (active != null) Owner = active;
+        else if (DefaultOwner is { IsLoaded: true } o && o != this) Owner = o;
         if (AppIcon.Image is { } icon) Icon = icon;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {

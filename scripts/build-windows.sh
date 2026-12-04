@@ -211,11 +211,16 @@ if [ $SELFTEST = 1 ]; then
   dest="$OUT/selftest-$native"
   rm -rf "$dest"
   echo "自测（${native}）…"
-  # LemuniDrive.exe 是窗口程序：用 start /wait 等它退出并拿到退出码；自测不显示任何窗口
+  # LemuniDrive.exe 是窗口程序：用 PowerShell 的 Start-Process 等它退出并拿到退出码（最多 30 分钟，超时就结束它）；自测不显示任何窗口。
+  # 不用 cmd 的 start /wait：Git Bash 传给 cmd 的引号会被转义成 \"，cmd 不认，曾在 CI 上卡满 1 小时。
+  exe="$(winpath "$OUT/$name/LemuniDrive.exe")"
+  out="$(winpath "$dest")"
   set +e
-  cmd.exe //c "start \"\" /wait \"$(winpath "$OUT/$name/LemuniDrive.exe")\" --selftest \"$(winpath "$dest")\""
+  powershell.exe -NoProfile -NonInteractive -Command "\$p = Start-Process -FilePath '$exe' -ArgumentList @('--selftest', '\"$out\"') -PassThru; \$null = \$p.Handle; if (-not \$p.WaitForExit(1800000)) { Stop-Process -Id \$p.Id -Force; Write-Output '自测超时（30 分钟）'; exit 124 }; exit \$p.ExitCode"
   code=$?
   set -e
+  if [ -f "$dest/crash.txt" ]; then echo "自测崩溃：" >&2; cat "$dest/crash.txt" >&2; fi
+  if [ -f "$dest/ui.log" ]; then echo "---- ui.log 最后 40 行 ----"; tail -n 40 "$dest/ui.log"; fi
   [ -f "$dest/report.json" ] || { echo "自测没有写出 report.json（退出码 ${code}）" >&2; exit 1; }
   echo "自测退出码 ${code}，报告：$dest/report.json"
   exit $code

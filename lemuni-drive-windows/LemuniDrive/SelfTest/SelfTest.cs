@@ -23,6 +23,8 @@ namespace LemuniDrive;
 internal static class SelfTest
 {
     private static readonly Size MainSize = new(1280, 800);
+    private static readonly Size SettingsSize = new(1040, 700);
+    private static readonly JArr DriverNotes = new();
     private static string dir = "";
     private static string? only;
     private static int shots;
@@ -31,7 +33,7 @@ internal static class SelfTest
     private static readonly JArr Pages = new();
     private static readonly JArr Integration = new();
     private static readonly List<string> Problems = new();
-    private static OffscreenHost? mainHost, dialogHost;
+    private static OffscreenHost? mainHost, dialogHost, settingsHost;
     private static string? expectDialog;
     private static bool dialogShot;
 
@@ -49,6 +51,15 @@ internal static class SelfTest
         Paths.Use(data);
         Prefs.Load(IOPath.Combine(data, "ui.json"));
         Log.Info($"自测开始：LemuniDrive {AppInfo.Version}（{AppInfo.OsVersion}），输出 {dir}，临时数据目录 {data}");
+        // 看门狗：任何一步卡住（例如意外弹出的模态框）都不让 CI 一直等下去；超时照样写出 report.json
+        new Thread(() =>
+        {
+            Thread.Sleep(TimeSpan.FromMinutes(25));
+            Problems.Add("自测超时（25 分钟），最后的日志见 ui.log");
+            try { WriteReport(false, total.Elapsed, L.MissingKeys()); }
+            catch { }
+            Environment.Exit(3);
+        }) { IsBackground = true, Name = "selftest-watchdog" }.Start();
         var fatal = "";
         try { fatal = RunAll(data); }
         catch (Exception e) { fatal = "自测出错：" + e; }
@@ -66,6 +77,7 @@ internal static class SelfTest
             catch { }
             mainHost?.Dispose();
             dialogHost?.Dispose();
+            settingsHost?.Dispose();
             for (var i = 0; i < 10; i++)
             {
                 try
@@ -119,6 +131,7 @@ internal static class SelfTest
 
         mainHost = new OffscreenHost();
         dialogHost = new OffscreenHost();
+        settingsHost = new OffscreenHost();
         foreach (var l in new[] { "zh-CN", "en" })
         {
             lang = l;
@@ -132,6 +145,7 @@ internal static class SelfTest
                 RunPages();
             }
         }
+        CheckDrivers();
         return "";
     }
 
@@ -167,7 +181,7 @@ internal static class SelfTest
         Page("dialog-file-info", () => ExpectDialog("dialog-file-info", () => InfoDialog.Open(Json.O("name", "Q4 Report.md", "path", "/Workspace/Documents/Q4 Report.md", "size", 64, "is_dir", false))));
         Page("dialog-share", () => ExpectDialog("dialog-share", () => ShareDialog.Open(new List<string> { "/Workspace/Documents/Q4 Report.md" })));
         Page("dialog-picker", () => ExpectDialog("dialog-picker", () => RemotePicker.Pick(L.T("files.copy_to"), "/Workspace", L.T("files.copy"))));
-        foreach (var id in new[] { "transfers", "trash", "jobs", "storages", "mounts", "remotes", "users", "tokens", "audit", "about" })
+        foreach (var id in new[] { "transfers", "trash", "jobs" })
         {
             var pid = id;
             Page(pid, () =>
@@ -176,17 +190,25 @@ internal static class SelfTest
                 ShotMain(pid);
             });
         }
-        foreach (var tab in new[] { "general", "core", "server" })
+        // 设置窗口（docs/desktop.md §6.1）：每个分类一张
+        SettingsWindow.Instance = null;
+        var sw = new SettingsWindow();
+        var sroot = sw.Root;
+        sw.Content = null;
+        settingsHost!.Set(sroot, SettingsSize);
+        foreach (var (cat, _, _) in SettingsWindow.Categories().ToList())
         {
-            var t = tab;
-            Page("settings-" + t, () =>
+            var c = cat;
+            Page("settings-" + c, () =>
             {
-                w.Navigate("settings");
-                ((SettingsPage)w.Current!).ShowTab(t);
-                ShotMain("settings-" + t);
+                sw.Select(c);
+                WaitIdle(settingsHost.Frame, SettingsSize);
+                Shot(FileName("settings-" + c), settingsHost, SettingsSize);
             });
         }
-        Page("dialog-storage-add", () => ExpectDialog("dialog-storage-add", () => ((StoragesPage)w.PageFor("storages")).Add()));
+        settingsHost.Clear();
+        SettingsWindow.Instance = null;
+        Page("dialog-storage-add", () => ExpectDialog("dialog-storage-add", () => StoragesPage.AddStorage(() => { })));
         Page("dialog-storage-form", () =>
         {
             var d = AppState.Drivers.FirstOrDefault(x => x.Str("id") == "s3") ?? AppState.Drivers.FirstOrDefault(x => x.Str("id") == "webdav") ?? AppState.Drivers.First();
@@ -197,16 +219,54 @@ internal static class SelfTest
             var d = AppState.Drivers.FirstOrDefault(x => x.Str("id") == "baidu") ?? AppState.Drivers.First();
             ExpectDialog("dialog-storage-netdisk", () => StorageEditor.Open(d, null, () => { }));
         });
+        Page("dialog-storage-netdisk-edit", () =>
+        {
+            // 已登录的网盘存储：登录方式右边显示「已登录」（驱动声明了 account_field 时带账号名）
+            var d = AppState.Drivers.FirstOrDefault(x => x.Str("id") == "baidu") ?? AppState.Drivers.First();
+            var acc = d.Str("account_field");
+            var cfg = Json.O("login_mode", "web_qrcode", "root_path", "/", "cookie", Json.O("set", true));
+            if (acc.Length > 0) cfg[acc] = "selftest_user";
+            var st = Json.O("id", 0, "name", "BaiduNetdisk", "driver", d.Str("id"), "status", "ok", "config", cfg);
+            ExpectDialog("dialog-storage-netdisk-edit", () => StorageEditor.Open(d, st, () => { }));
+        });
+        foreach (var drvId in new[] { "aliyundrive", "onedrive", "dropbox", "pan123", "cloud115", "quark", "tianyi" })
+        {
+            var id = drvId;
+            if (AppState.Drivers.All(x => x.Str("id") != id)) continue;
+            Page("dialog-storage-" + id, () => ExpectDialog("dialog-storage-" + id, () => StorageEditor.Open(AppState.Drivers.First(x => x.Str("id") == id), null, () => { })));
+        }
+        Page("dialog-login-cookie", () =>
+        {
+            LoginDialog.FixedStep = Json.O("kind", "input", "message", L.IsZh ? "在已登录百度网盘的浏览器里复制整段 Cookie 粘贴到下面。" : "Paste the whole Cookie header from a browser signed in to Baidu Netdisk.",
+                "fields", Json.A(Json.O("key", "cookie", "label", "Cookie", "label_en", "Cookie", "type", "textarea", "secret", true, "placeholder", "BDUSS=...; STOKEN=...",
+                    "help", "至少包含 BDUSS；分享功能还需要 STOKEN。", "help_en", "At least BDUSS; STOKEN is needed for sharing.")));
+            try { ExpectDialog("dialog-login-cookie", () => LoginDialog.Open(null, "baidu", new JObj(), (_, _) => { })); }
+            finally { LoginDialog.FixedStep = null; }
+        });
+        Page("dialog-login-code", () =>
+        {
+            LoginDialog.FixedStep = Json.O("kind", "input", "url", "https://www.dropbox.com/oauth2/authorize?client_id=selftest&response_type=code",
+                "message", L.IsZh ? "在授权页同意后，把页面显示的授权码粘贴到下面。" : "Approve on the authorization page, then paste the code shown there.",
+                "fields", Json.A(Json.O("key", "code", "label", "授权码", "label_en", "Authorization code", "type", "text", "required", true)));
+            try { ExpectDialog("dialog-login-code", () => LoginDialog.Open(null, "dropbox", new JObj(), (_, _) => { })); }
+            finally { LoginDialog.FixedStep = null; }
+        });
+        Page("dialog-login-done", () =>
+        {
+            LoginDialog.FixedStep = Json.O("kind", "done", "account", "selftest_user");
+            try { ExpectDialog("dialog-login-done", () => LoginDialog.Open(null, "baidu", new JObj(), (_, _) => { })); }
+            finally { LoginDialog.FixedStep = null; }
+        });
         Page("dialog-login-qr", () =>
         {
             LoginDialog.FixedStep = Json.O("kind", "qrcode", "qr_content", "https://openapi.baidu.com/device?code=SELFTEST-QR-0123456789&display=mobile", "expires_at", Fmt.Rfc3339(DateTime.Now.AddMinutes(2)));
-            try { ExpectDialog("dialog-login-qr", () => LoginDialog.Open(null, "baidu", new JObj(), _ => { })); }
+            try { ExpectDialog("dialog-login-qr", () => LoginDialog.Open(null, "baidu", new JObj(), (_, _) => { })); }
             finally { LoginDialog.FixedStep = null; }
         });
         Page("dialog-login-webview", () =>
         {
             LoginDialog.FixedStep = Json.O("kind", "webview", "webview", Json.O("url", "https://pan.baidu.com/", "success_cookies", Json.A(Json.O("domain", "baidu.com", "name", "BDUSS"))));
-            try { ExpectDialog("dialog-login-webview", () => LoginDialog.Open(null, "baidu", new JObj(), _ => { })); }
+            try { ExpectDialog("dialog-login-webview", () => LoginDialog.Open(null, "baidu", new JObj(), (_, _) => { })); }
             finally { LoginDialog.FixedStep = null; }
         });
         Page("dialog-job", () => ExpectDialog("dialog-job", () => JobEditor.Open(null, () => { })));
@@ -217,6 +277,26 @@ internal static class SelfTest
         Page("tray-menu", () => ShotRaw("tray-menu", TrayPreview(), 320, 0));
         Page("boot-blocked", () => ShotRaw("boot-blocked", BootWindow.Blocked(BootResult.Blocked("upgrade_daemon", L.T("boot.upgrade_daemon", "version", "0.1.0"), "protocol 0 < 1")), 560, 0));
         mainHost.Clear();
+    }
+
+    /// <summary>
+    /// 逐个驱动核对表单规则（docs/drivers.md §3.3）：表单里显示的字段没有说明（不画「i」）的、声明了 account_field 却不是 from_auth 字段的，
+    /// 记进 report.json 的 drivers（只提示，不算失败；说明文字由内核驱动负责补齐）。
+    /// </summary>
+    private static void CheckDrivers()
+    {
+        foreach (var d in AppState.Drivers)
+        {
+            var fields = d.ArrOrEmpty("fields").Objs().ToList();
+            var noHelp = fields.Where(f => DriverForm.Editable(f) && DriverFormView.Help(f) == null).Select(f => f.Str("key")).ToList();
+            var acc = d.Str("account_field");
+            var badAcc = acc.Length > 0 && !fields.Any(f => f.Str("key") == acc && f.Bool("from_auth") && !f.Bool("secret"));
+            var hasAuth = d.ObjOrEmpty("auth").Strs("modes").Count > 0;
+            DriverNotes.Add(Json.O("id", d.Str("id"), "auth_modes", Json.A(d.ObjOrEmpty("auth").Strs("modes")), "account_field", acc,
+                "fields_without_help", Json.A(noHelp), "bad_account_field", badAcc,
+                "hidden_from_auth", Json.A(fields.Where(f => !DriverForm.Editable(f)).Select(f => f.Str("key"))),
+                "login_kinds", Json.A(hasAuth ? d.ObjOrEmpty("auth").Strs("modes").Select(m => m + "=" + DriverForm.LoginKind(d, m)) : Enumerable.Empty<string>())));
+        }
     }
 
     /// <summary>托盘菜单的离屏预览（与托盘里的 WinForms 菜单同一份内容）</summary>
@@ -524,6 +604,7 @@ internal static class SelfTest
             "missing_icons", icons,
             "problems", Json.A(Problems),
             "integration", Integration,
+            "drivers", DriverNotes,
             "ui_errors", Log.ErrorCount,
             "pages", Pages);
         try { File.WriteAllText(IOPath.Combine(dir, "report.json"), Json.Pretty(report), new UTF8Encoding(false)); }

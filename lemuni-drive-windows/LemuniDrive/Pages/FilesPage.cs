@@ -233,7 +233,7 @@ internal sealed class FilesPage : Page
     {
         if (path == "/" && entries.Count == 0 && query.Length == 0)
             table.SetEmpty(EmptyState.Make("cloud", L.T("files.no_storages"), L.T("files.no_storages_detail"),
-                K.Primary(L.T("storages.add"), () => MainWindow.Instance?.Navigate("storages"), "add")));
+                K.Primary(L.T("storages.add"), () => StoragesPage.AddStorage(StoragesPage.Changed), "add")));
         else if (query.Length > 0) table.SetEmpty(EmptyState.Make("search", L.T("files.no_results")));
         else table.SetEmpty(EmptyState.Make("folder-open", L.T("files.empty_folder"), L.T("win.files.drop_hint")));
         table.SetRows(entries);
@@ -389,7 +389,9 @@ internal sealed class FilesPage : Page
         {
             if (e.Str("status") is "auth_expired" or "needs_login")
             {
-                MainWindow.Instance?.Navigate("storages");
+                // 需要重新登录的存储：直接弹出登录（远程服务器的存储在设置里处理）
+                if (e.Str("kind") == "storage") StoragesPage.OpenByName(e.Str("name"), true);
+                else SettingsWindow.Open("remotes");
                 return;
             }
             Navigate(e.Str("path"));
@@ -414,8 +416,9 @@ internal sealed class FilesPage : Page
             return new MenuSpec?[]
             {
                 new(L.T("files.open"), () => Open(r), "open"),
-                r.Str("kind") == "storage" ? new MenuSpec(L.T("files.manage_storage"), () => MainWindow.Instance?.Navigate("storages"), "storages") : null,
-                r.Str("status") is "auth_expired" or "needs_login" ? new MenuSpec(L.T("storages.relogin"), () => MainWindow.Instance?.Navigate("storages"), "key") : null,
+                r.Str("kind") == "storage" && r.Str("status") is "auth_expired" or "needs_login" ? new MenuSpec(L.T("storages.relogin"), () => StoragesPage.OpenByName(r.Str("name"), true), "key") : null,
+                r.Str("kind") == "storage" ? new MenuSpec(L.T("common.edit"), () => StoragesPage.OpenByName(r.Str("name"), false), "edit") : null,
+                r.Str("kind") == "storage" ? new MenuSpec(L.T("win.side.manage_in_settings"), () => SettingsWindow.Open("storages"), "settings") : null,
                 new(L.T("files.copy_path"), () => CopyPath(roots), "copy"),
             };
         }

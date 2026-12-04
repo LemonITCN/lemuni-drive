@@ -274,6 +274,44 @@ internal static class DriverForm
         return auth.Strs("webview_modes").Contains(S(v));
     }
 
+    /// <summary>当前选中的登录方式（没有 mode_field 时为唯一的方式）</summary>
+    public static string CurrentMode(JObj driver, IDictionary<string, object?> values)
+    {
+        var auth = driver.ObjOrEmpty("auth");
+        var mf = auth.Str("mode_field");
+        if (mf.Length == 0) return auth.Strs("modes").FirstOrDefault() ?? "";
+        var f = driver.ArrOrEmpty("fields").Objs().FirstOrDefault(x => x.Str("key") == mf);
+        var v = values.TryGetValue(mf, out var have) ? have : f != null ? DefaultOf(f) : null;
+        return S(v);
+    }
+
+    /// <summary>
+    /// 登录按钮的种类（docs/desktop.md §6.1.1，按钮文字随方式变化）：web 内嵌官方登录页、cookie 粘贴 Cookie、token 粘贴令牌、
+    /// qr 扫码、device 设备码、其余为 auth（授权）。只按方式的值与 webview_modes 判断，不为某个驱动写死。
+    /// </summary>
+    public static string LoginKind(JObj driver, string mode)
+    {
+        var m = mode.ToLowerInvariant();
+        if (driver.ObjOrEmpty("auth").Strs("webview_modes").Contains(mode)) return "web";
+        if (m.Contains("cookie")) return "cookie";
+        if (m.Contains("token")) return "token";
+        if (m.Contains("qr")) return "qr";
+        if (m.Contains("device")) return "device";
+        return "auth";
+    }
+
+    /// <summary>已保存配置里的账号显示名（DriverInfo.account_field 对应的值）；没有时为空串</summary>
+    public static string SavedAccount(JObj driver, JObj? config)
+    {
+        var k = driver.Str("account_field");
+        if (k.Length == 0 || config == null || !config.Has(k)) return "";
+        var v = config[k];
+        return v is string s ? s.Trim() : "";
+    }
+
+    /// <summary>表单里要画成输入框的字段：from_auth 字段一律不画（由登录流程写入，docs/drivers.md §3.3）</summary>
+    public static bool Editable(JObj f) => !f.Bool("from_auth");
+
     /// <summary>存储名（spec §7）：字母数字、汉字、_ . -，1～64 个字符</summary>
     public static bool ValidStorageName(string name)
     {

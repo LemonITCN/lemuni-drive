@@ -11,10 +11,24 @@ namespace LemuniDrive;
 /// </summary>
 internal sealed class SettingsPage : Page
 {
-    public override string Id => "settings";
-    public override string Title => L.T("nav.settings");
+    public override string Id => fixedTab == null ? "settings" : "settings-" + fixedTab;
+    public override string Title => fixedTab switch
+    {
+        "general" => L.T("win.settings.cat.general"),
+        "server" => L.T("win.settings.cat.server"),
+        "core" => L.T("win.settings.cat.advanced"),
+        _ => L.T("nav.settings"),
+    };
 
     public string Tab = "general";
+    /// <summary>设置窗口里每个分类只显示一个标签（不画分段控件）</summary>
+    private readonly string? fixedTab;
+
+    public SettingsPage(string? fixedTab = null)
+    {
+        this.fixedTab = fixedTab;
+        if (fixedTab != null) Tab = fixedTab;
+    }
     private JObj settings = new();
     private JObj server = new();
     private Segmented tabs = null!;
@@ -31,7 +45,7 @@ internal sealed class SettingsPage : Page
         var g = new Grid();
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        g.Children.Add(K.Margin(K.Left(tabs), 16, 12, 16, 4));
+        if (fixedTab == null) g.Children.Add(K.Margin(K.Left(tabs), 16, 12, 16, 4));
         var sv = K.Scroll(body);
         Grid.SetRow(sv, 1);
         g.Children.Add(sv);
@@ -179,7 +193,7 @@ internal sealed class SettingsPage : Page
                 K.FormRow(L.T("settings.cache_max"), K.Row(6, cache, K.Muted("GiB")), labelWidth: 180),
                 K.FormRow(L.T("settings.timezone"), K.Row(6, tz, K.Info(L.T("settings.timezone_info"))), labelWidth: 180)),
             Section(L.T("settings.sec_security"),
-                K.FormRow(L.T("settings.local_roots"), K.Row(6, K.Grow(roots), K.Top(K.Info(L.T("settings.local_roots_info")))), labelWidth: 180, top: true),
+                K.FormRow(L.T("settings.local_roots"), K.Row(6, K.Grow(roots), K.Info(L.T("settings.local_roots_info")) is { } lri ? K.Top(lri) : null), labelWidth: 180, top: true),
                 K.FormRow("", userStorages, labelWidth: 180),
                 K.FormRow(L.T("settings.ai_scope"), K.Row(8, K.Grow(ai), aiEdit, K.Info(L.T("settings.ai_scope_info"))), labelWidth: 180)),
             Section(L.T("settings.sec_update"),

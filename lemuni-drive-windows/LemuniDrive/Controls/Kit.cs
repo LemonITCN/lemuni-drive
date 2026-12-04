@@ -722,14 +722,46 @@ internal static class K
     };
 
     /// <summary>「i」说明气泡：悬停显示说明（界面不铺解释性小字）</summary>
-    public static FrameworkElement Info(string text)
+    /// <summary>
+    /// 字段说明「i」（docs/desktop.md §6.1.1）：悬停显示提示，点击弹出说明气泡（再点或点别处关闭）。
+    /// 说明为空时不画「i」（返回 null）；调用方传 null 时同样什么都不显示。
+    /// </summary>
+    public static FrameworkElement? Info(string? text)
     {
+        text = text?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
         var i = Icon("info", 13, TK.Text3);
-        var host = new Border { Child = i, Background = Brushes.Transparent, Padding = new Thickness(2), Cursor = Cursors.Help, VerticalAlignment = VerticalAlignment.Center };
+        var host = new Border { Child = i, Background = Brushes.Transparent, Padding = new Thickness(2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Focusable = true };
         host.ToolTip = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 };
-        ToolTipService.SetInitialShowDelay(host, 120);
+        ToolTipService.SetInitialShowDelay(host, 300);
         ToolTipService.SetShowDuration(host, 60000);
-        AutomationProperties2.SetName(host, text);
+        AutomationProperties2.SetName(host, text!);
+        var body = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 360, FontSize = 12, LineHeight = 18 };
+        body.SetResourceReference(TextBlock.ForegroundProperty, TK.Text);
+        body.SetResourceReference(TextBlock.FontFamilyProperty, TK.UiFont);
+        var card = Box(body, TK.Elevated, 6, TK.Border, new Thickness(12, 8, 12, 9), new Thickness(1));
+        card.Margin = new Thickness(0, 0, 10, 10);
+        card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Direction = 270, Opacity = 0.18, Color = Colors.Black };
+        var pop = new Popup { Child = card, PlacementTarget = host, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 2 };
+        void Toggle()
+        {
+            host.ToolTip = null;
+            pop.IsOpen = !pop.IsOpen;
+        }
+        pop.Closed += (_, _) => host.ToolTip = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 };
+        host.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            Toggle();
+        };
+        host.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space)
+            {
+                e.Handled = true;
+                Toggle();
+            }
+        };
         return host;
     }
 
@@ -776,7 +808,7 @@ internal static class K
         var g = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(labelWidth) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var l = Row(4, Text(label, 12, TK.Text2), info == null ? null : Info(info));
+        var l = Row(4, Text(label, 12, TK.Text2), Info(info));
         l.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Center;
         if (top) l.Margin = new Thickness(0, 5, 0, 0);
         g.Children.Add(l);

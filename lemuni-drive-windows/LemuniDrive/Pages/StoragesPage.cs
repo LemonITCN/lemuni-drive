@@ -103,8 +103,32 @@ internal sealed class StoragesPage : Page
         Ui.Run(AppState.RefreshRoot);
     }
 
+    /// <summary>存储有变化：刷新侧栏与设置窗口里的存储列表</summary>
+    public static void Changed()
+    {
+        Ui.Run(AppState.RefreshRoot);
+        SettingsWindow.ReloadPage("storages");
+    }
+
+    public void Add() => AddStorage(Saved);
+
+    /// <summary>主窗口侧栏的存储右键菜单：按名字找到本机存储后编辑或重新登录</summary>
+    public static void OpenByName(string name, bool relogin) => Ui.Run(async () =>
+    {
+        try
+        {
+            if (AppState.Drivers.Count == 0) await AppState.LoadDrivers();
+            var items = await AppState.Api.Items("/storages");
+            var s = items.FirstOrDefault(x => x.Str("name") == name && x.Long("remote_id") == 0);
+            if (s == null) return;
+            if (relogin) LoginDialog.Open(s.Long("id"), null, null, (_, _) => Changed());
+            else if (Driver(s.Str("driver")) is { } d) StorageEditor.Open(d, s, Changed);
+        }
+        catch (Exception e) { Dialogs.Error(L.T("common.failed"), Errors.Text(e)); }
+    });
+
     /// <summary>添加存储：先选驱动（按网盘 / 对象存储 / 文件协议 / 本机分组），再填表单</summary>
-    public void Add()
+    public static void AddStorage(Action saved)
     {
         var d = new Dialog(L.T("storages.add"), 620);
         var col = K.Col(14);
@@ -126,7 +150,7 @@ internal sealed class StoragesPage : Page
                 b.Click += () =>
                 {
                     d.Accept();
-                    Ui.Post(() => StorageEditor.Open(dv, null, Saved));
+                    Ui.Post(() => StorageEditor.Open(dv, null, saved));
                 };
                 wrap.Children.Add(b);
             }
@@ -156,7 +180,7 @@ internal sealed class StoragesPage : Page
 
     private void Login(JObj s)
     {
-        LoginDialog.Open(s.Long("id"), null, null, _ => Saved());
+        LoginDialog.Open(s.Long("id"), null, null, (_, _) => Saved());
     }
 
     private void Remove(JObj? s)
@@ -171,7 +195,10 @@ internal sealed class StoragesPage : Page
     }
 }
 
-/// <summary>驱动表单（字段按 /drivers 声明通用渲染）：显示条件、密钥字段只写不读、高级选项折叠、「i」气泡说明</summary>
+/// <summary>
+/// 驱动表单（字段按 /drivers 声明通用渲染）：显示条件、密钥字段只写不读、高级选项折叠、「i」说明（没有说明的字段不画「i」）。
+/// from_auth 字段一律不画成输入框（docs/drivers.md §3.3）；accessory 放在 accessoryKey 字段（登录方式下拉）同一行的右边。
+/// </summary>
 internal sealed class DriverFormView : Flex
 {
     private readonly List<JObj> fields;
@@ -183,8 +210,13 @@ internal sealed class DriverFormView : Flex
     private readonly Btn? advancedToggle;
     public event Action? Changed;
 
-    public DriverFormView(List<JObj> fields, JObj? config, bool edit, bool hideFromAuth = true)
+    private readonly string? accessoryKey;
+    private readonly UIElement? accessory;
+
+    public DriverFormView(List<JObj> fields, JObj? config, bool edit, bool hideFromAuth = true, string? accessoryKey = null, UIElement? accessory = null)
     {
+        this.accessoryKey = accessoryKey;
+        this.accessory = accessory;
         Horizontal = false;
         Spacing = 0;
         this.fields = fields;
@@ -193,11 +225,11 @@ internal sealed class DriverFormView : Flex
         Values = DriverForm.InitialValues(fields, config);
         foreach (var f in fields)
         {
-            if (hideFromAuth && f.Bool("from_auth") && !f.Bool("secret")) continue;
+            if (hideFromAuth && !DriverForm.Editable(f)) continue;
             var row = K.FormRow(L.Bi(f) + (f.Bool("required") ? " *" : ""), Control(f), Help(f), 140, f.Str("type") == "textarea");
             rows[f.Str("key")] = row;
         }
-        if (fields.Any(f => f.Bool("advanced")))
+        if (fields.Any(f => f.Bool("advanced") && rows.ContainsKey(f.Str("key"))))
         {
             advancedToggle = K.Link(L.T("storages.advanced"), () =>
             {
@@ -208,9 +240,11 @@ internal sealed class DriverFormView : Flex
         Render();
     }
 
-    private static string? Help(JObj f)
+    /// <summary>字段说明：英文界面用 help_en（没有时退回 help）；都为空时返回 null（不画「i」）</summary>
+    public static string? Help(JObj f)
     {
-        var h = L.IsZh ? f.Str("help") : f.Str("help_en", f.Str("help"));
+        var h = (L.IsZh ? f.Str("help") : f.Str("help_en")).Trim();
+        if (h.Length == 0) h = (L.IsZh ? f.Str("help_en") : f.Str("help")).Trim();
         return h.Length > 0 ? h : null;
     }
 
@@ -232,6 +266,13 @@ internal sealed class DriverFormView : Flex
                 var opts = f.ArrOrEmpty("options").Objs().Select(o => (Json.AsString(o["value"]), L.Bi(o))).ToList();
                 var c = K.Combo(opts, Json.AsString(v), val => Set(k, val), 200);
                 c.HorizontalAlignment = HorizontalAlignment.Left;
+                if (k == accessoryKey && accessory != null)
+                {
+                    // 登录方式下拉右边同一行：登录按钮与状态（docs/desktop.md §6.1.1）
+                    var row = K.Row(10, c, accessory);
+                    row.HorizontalAlignment = HorizontalAlignment.Left;
+                    return row;
+                }
                 return c;
             }
             default:
@@ -275,45 +316,108 @@ internal sealed class DriverFormView : Flex
     }
 }
 
-/// <summary>新建 / 编辑存储</summary>
+/// <summary>
+/// 新建 / 编辑存储（docs/desktop.md §6.1.1）：登录方式下拉右边同一行是登录按钮（文字随方式变化）与登录状态
+/// （未登录 / 已登录：账号 / 需要重新登录）；没有登录方式下拉的驱动单独一行「登录」。from_auth 字段不画输入框。
+/// </summary>
 internal static class StorageEditor
 {
     public static void Open(JObj driver, JObj? storage, Action saved)
     {
         var title = storage == null ? L.T("storages.add_title", "driver", L.Bi(driver, "name", "name_en")) : L.T("storages.edit_title", "name", storage.Str("name"));
-        var d = new Dialog(title, 620);
+        var d = new Dialog(title, 640);
         var fields = driver.ArrOrEmpty("fields").Objs().ToList();
+        var auth = driver.ObjOrEmpty("auth");
+        var hasAuth = auth.Strs("modes").Count > 0;
+        var modeField = auth.Str("mode_field");
+        if (modeField.Length > 0 && !fields.Any(f => f.Str("key") == modeField && f.Str("type") == "select")) modeField = "";
+        var savedConfig = storage?.ObjOrEmpty("config");
         var name = new Field(storage?.Str("name") ?? "", L.T("storages.name_ph"));
-        var form = new DriverFormView(fields, storage?.ObjOrEmpty("config"), storage != null);
         var readOnly = K.Check(L.T("storages.read_only"), storage?.Bool("read_only") ?? false);
         var hiddenAI = K.Check(L.T("storages.hidden_ai"), storage?.Bool("hidden_from_ai") ?? false);
         var disabled = K.Check(L.T("storages.disabled"), storage?.Bool("disabled") ?? false);
+
+        // 登录按钮与状态
         var authSession = "";
-        var authState = K.Text("", 12, TK.Success);
-        var loginBtn = K.Button(L.T("storages.scan_login"), () => { }, "qr");
-        var loginRow = K.FormRow("", K.Row(10, loginBtn, authState));
+        var account = "";
+        var loggedInHere = false;
+        var loginBtn = K.Button(L.T("win.login.auth"), () => { }, "key");
+        var stateDot = K.Dot(Theme.Text3);
+        var stateText = K.Text("", 12, TK.Text2);
+        var loginLine = K.Row(10, loginBtn, K.Row(6, stateDot, stateText));
+        loginLine.HorizontalAlignment = HorizontalAlignment.Left;
+        var form = new DriverFormView(fields, savedConfig, storage != null, true, modeField.Length > 0 ? modeField : null, modeField.Length > 0 ? loginLine : null);
+        var savedMode = storage != null ? DriverForm.CurrentMode(driver, DriverForm.InitialValues(fields, savedConfig)) : "";
+        var lastMode = DriverForm.CurrentMode(driver, form.Values);
+        FrameworkElement? loginRow = hasAuth && modeField.Length == 0 ? K.FormRow(L.T("win.login.row"), loginLine, null, 140) : null;
+
         void UpdateLogin()
         {
+            var mode = DriverForm.CurrentMode(driver, form.Values);
+            if (mode != lastMode)
+            {
+                // 换了登录方式：之前那次登录作废
+                lastMode = mode;
+                authSession = "";
+                account = "";
+                loggedInHere = false;
+            }
             var needs = DriverForm.NeedsInteractiveAuth(driver, form.Values);
-            var web = DriverForm.IsWebViewMode(driver, form.Values);
-            loginRow.Visibility = needs ? Visibility.Visible : Visibility.Collapsed;
-            K.SetText(loginBtn, storage != null ? L.T("storages.relogin") : web ? L.T("win.weblogin.login") : L.T("storages.scan_login"));
-            authState.Text = authSession.Length > 0 ? L.T("storages.authorized") : "";
+            loginLine.Visibility = needs ? Visibility.Visible : Visibility.Collapsed;
+            if (loginRow != null) loginRow.Visibility = needs ? Visibility.Visible : Visibility.Collapsed;
+            if (!needs) return;
+            var kind = DriverForm.LoginKind(driver, mode);
+            K.SetText(loginBtn, L.T("win.login." + kind));
+            loginBtn.IsEnabled = true;
+            string text;
+            Color color;
+            if (loggedInHere)
+            {
+                text = account.Length > 0 ? L.T("win.login.state_ok_account", "account", account) : L.T("win.login.state_ok");
+                color = Theme.Success;
+            }
+            else if (storage != null && mode != savedMode)
+            {
+                text = L.T("win.login.state_after_save");
+                color = Theme.Text3;
+                loginBtn.IsEnabled = false;
+            }
+            else if (storage != null && storage.Str("status") is "auth_expired" or "needs_login")
+            {
+                text = L.T("win.login.state_expired");
+                color = Theme.Warning;
+            }
+            else if (storage != null)
+            {
+                var acc = DriverForm.SavedAccount(driver, savedConfig);
+                text = acc.Length > 0 ? L.T("win.login.state_ok_account", "account", acc) : L.T("win.login.state_ok");
+                color = Theme.Success;
+            }
+            else
+            {
+                text = L.T("win.login.state_none");
+                color = Theme.Text3;
+            }
+            stateText.Text = text;
+            stateDot.Fill = new SolidColorBrush(color);
+            K.Tip(stateText, text);
         }
         loginBtn.Click += () =>
         {
             var cfg = DriverForm.AuthPrefill(fields, form.Values);
-            LoginDialog.Open(storage?.Long("id"), storage == null ? driver.Str("id") : null, storage == null ? cfg : null, session =>
+            LoginDialog.Open(storage?.Long("id"), storage == null ? driver.Str("id") : null, storage == null ? cfg : null, (session, acc) =>
             {
                 if (storage == null) authSession = session;
+                account = acc;
+                loggedInHere = true;
                 UpdateLogin();
-                authState.Text = L.T("storages.authorized");
+                if (storage != null) saved();
             });
         };
         form.Changed += UpdateLogin;
         d.SetBody(K.Col(0,
             K.FormRow(L.T("storages.col_name") + " *", name, L.T("storages.name_info"), 140),
-            form, loginRow,
+            loginRow, form,
             K.FormRow("", K.Col(6, K.Row(4, readOnly, K.Info(L.T("storages.read_only_info"))), K.Row(4, hiddenAI, K.Info(L.T("storages.hidden_ai_info"))), storage != null ? disabled : null), null, 140)), scroll: true);
         UpdateLogin();
         d.AddButton(L.T("common.cancel"), d.Cancel);
@@ -326,7 +430,10 @@ internal static class StorageEditor
                 d.ShowError(L.T("storages.bad_name"));
                 return;
             }
-            var (config, errors) = DriverForm.Build(fields, form.Values, storage != null, storage?.ObjOrEmpty("config"), authSession.Length > 0 || storage != null);
+            var (config, errors) = DriverForm.Build(fields, form.Values, storage != null, savedConfig, authSession.Length > 0 || storage != null);
+            // from_auth 字段不在表单里，由登录流程写入：不因它们为空报错
+            foreach (var k in errors.Keys.ToList())
+                if (fields.FirstOrDefault(x => x.Str("key") == k) is { } ff && !DriverForm.Editable(ff)) errors.Remove(k);
             if (errors.Count > 0)
             {
                 var f = fields.First(x => errors.ContainsKey(x.Str("key")));
@@ -335,7 +442,7 @@ internal static class StorageEditor
             }
             if (storage == null && DriverForm.NeedsInteractiveAuth(driver, form.Values) && authSession.Length == 0)
             {
-                d.ShowError(L.T("storages.need_scan"));
+                d.ShowError(L.T("win.login.need_login", "action", L.T("win.login." + DriverForm.LoginKind(driver, DriverForm.CurrentMode(driver, form.Values)))));
                 return;
             }
             var b = Json.O("name", n, "config", config, "read_only", readOnly.IsChecked == true, "hidden_from_ai", hiddenAI.IsChecked == true, "disabled", disabled.IsChecked == true);
@@ -367,7 +474,7 @@ internal sealed class LoginDialog
     private readonly long? storageId;
     private readonly string? driverId;
     private readonly JObj? config;
-    private readonly Action<string> onDone;
+    private readonly Action<string, string> onDone;
     private readonly Dialog d;
     private readonly Border content = new() { MinHeight = 260 };
     private readonly TextBlock countdown = K.Text("", 11.5, TK.Text3);
@@ -385,9 +492,9 @@ internal sealed class LoginDialog
     /// <summary>自测：直接给定步骤，不调用接口</summary>
     public static JObj? FixedStep;
 
-    public static void Open(long? storageId, string? driverId, JObj? config, Action<string> onDone) => new LoginDialog(storageId, driverId, config, onDone).Show();
+    public static void Open(long? storageId, string? driverId, JObj? config, Action<string, string> onDone) => new LoginDialog(storageId, driverId, config, onDone).Show();
 
-    private LoginDialog(long? storageId, string? driverId, JObj? config, Action<string> onDone)
+    private LoginDialog(long? storageId, string? driverId, JObj? config, Action<string, string> onDone)
     {
         this.storageId = storageId;
         this.driverId = driverId;
@@ -481,7 +588,7 @@ internal sealed class LoginDialog
         if (kind == "done")
         {
             Stop();
-            onDone(session);
+            onDone(session, s.Str("account").Trim());
             Ui.After(800, () =>
             {
                 try { d.Accept(); }
@@ -692,7 +799,12 @@ internal sealed class LoginDialog
             case "input":
             {
                 inputForm = new DriverFormView(step.ArrOrEmpty("fields").Objs().ToList(), null, false, false);
-                content.Child = K.Col(10, msg.Length > 0 ? K.Text(msg, 12.5, TK.Warning, wrap: true) : null, inputForm);
+                // 授权码类登录：输入框上方是「打开授权页」（用系统浏览器打开）
+                var authUrl = step.Str("url");
+                var open = authUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || authUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    ? K.Left(K.Button(L.T("win.login.open_auth_page"), () => MainWindow.OpenUrl(authUrl), "open-external"))
+                    : null;
+                content.Child = K.Col(10, msg.Length > 0 ? K.Text(msg, 12.5, TK.Text2, wrap: true) : null, open, inputForm);
                 SetPrimary(L.T("common.continue"));
                 break;
             }
@@ -716,7 +828,8 @@ internal sealed class LoginDialog
                 break;
             }
             case "done":
-                content.Child = EmptyState.Make("success", L.T("storages.login_ok"));
+                content.Child = EmptyState.Make("success", L.T("storages.login_ok"),
+                    step.Str("account").Trim().Length > 0 ? L.T("win.login.state_ok_account", "account", step.Str("account").Trim()) : null);
                 SetPrimary(L.T("common.done"));
                 break;
             case "expired":

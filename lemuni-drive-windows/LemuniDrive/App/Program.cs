@@ -13,6 +13,9 @@ namespace LemuniDrive;
 /// </summary>
 internal static class Program
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint SetErrorMode(uint mode);
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -20,6 +23,19 @@ internal static class Program
         if (selftest >= 0)
         {
             var dir = selftest + 1 < args.Length && !args[selftest + 1].StartsWith("--", StringComparison.Ordinal) ? args[selftest + 1] : "selftest";
+            // 自测在无人值守的 CI 上跑：崩溃时不弹 Windows 错误报告对话框（否则进程一直挂着），把异常写进输出目录后退出
+            try { SetErrorMode(0x0001 | 0x0002 | 0x8000); }
+            catch { }
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                try
+                {
+                    System.IO.Directory.CreateDirectory(dir);
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "crash.txt"), e.ExceptionObject?.ToString() ?? "");
+                }
+                catch { }
+                Environment.Exit(2);
+            };
             return SelfTest.Run(dir, args);
         }
         return AppHost.Run(args);

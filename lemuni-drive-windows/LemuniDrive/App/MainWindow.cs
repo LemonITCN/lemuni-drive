@@ -9,7 +9,9 @@ using TK = LemuniDrive.Theme.K;
 namespace LemuniDrive;
 
 /// <summary>
-/// 主窗口（docs/desktop.md §6.1）：左侧边栏（位置、文件、存储、管理四组，底部是当前身份），右侧工具栏 + 内容，
+/// 主窗口（docs/desktop.md §6.1，2026-12-04 新布局）：左侧边栏只有「位置」（全部文件、每个存储、每个远程服务器、添加存储）与
+/// 「文件」（传输、回收站、定时任务），底部是当前身份与齿轮（打开设置窗口）；存储管理、挂载、远程服务器、账号等都在设置窗口里。
+/// 右侧工具栏 + 内容，
 /// 顶部横条（后台服务停止、需要重启、管理服务器模式）。窗口最小 900 × 560，记住大小与位置。
 /// </summary>
 internal sealed class MainWindow : Window
@@ -109,7 +111,7 @@ internal sealed class MainWindow : Window
         InputBindings.Add(new KeyBinding(new Cmd(() => Current?.Reload()), Key.F5, ModifierKeys.None));
         InputBindings.Add(new KeyBinding(new Cmd(() => Current?.Reload()), Key.R, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new Cmd(() => { if (search.IsVisible) search.FocusInput(); }), Key.F, ModifierKeys.Control));
-        InputBindings.Add(new KeyBinding(new Cmd(() => Navigate("settings")), Key.OemComma, ModifierKeys.Control));
+        InputBindings.Add(new KeyBinding(new Cmd(() => SettingsWindow.Open()), Key.OemComma, ModifierKeys.Control));
         Closing += (_, e) => HandleClosing(e);
         RefreshChrome();
         Navigate("files", "/");
@@ -186,6 +188,12 @@ internal sealed class MainWindow : Window
 
     public void Navigate(string id, string? path = null)
     {
+        // 管理类页面都在设置窗口里（托盘菜单、文件页等处仍用旧编号调用）
+        if (SettingsWindow.IsSettingsId(id))
+        {
+            SettingsWindow.Open(id);
+            return;
+        }
         if (id == "files" && path == null) path = "/";
         var page = PageFor(id);
         currentKey = id == "files" ? "files:" + TopOf(path!) : id;
@@ -226,14 +234,6 @@ internal sealed class MainWindow : Window
             "transfers" => new TransfersPage(),
             "trash" => new TrashPage(),
             "jobs" => new JobsPage(),
-            "storages" => new StoragesPage(),
-            "mounts" => new MountsPage(),
-            "remotes" => new RemotesPage(),
-            "users" => new UsersPage(),
-            "tokens" => new TokensPage(),
-            "audit" => new AuditPage(),
-            "settings" => new SettingsPage(),
-            "about" => new AboutPage(),
             _ => new FilesPage(),
         };
         pages[id] = p;
@@ -248,6 +248,7 @@ internal sealed class MainWindow : Window
         pages.Clear();
         Current = null;
         Navigate("files", "/");
+        SettingsWindow.Reset();
     }
 
     public void RefreshToolbar()
@@ -275,10 +276,16 @@ internal sealed class MainWindow : Window
 
     // ---------- 侧栏 ----------
 
+    /// <summary>展开了的远程服务器（侧栏里显示它的存储）与取到的子项</summary>
+    private readonly HashSet<string> expanded = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<JObj>> remoteChildren = new(StringComparer.Ordinal);
+
+    private static string? TintOf(string status) => status switch { "auth_expired" or "needs_login" => TK.Warning, "error" => TK.Danger, "disabled" => TK.Text3, _ => null };
+    private static bool NeedsAttention(string status) => status is "auth_expired" or "needs_login" or "error";
+
     private void RenderSide()
     {
         side.Children.Clear();
-        var admin = AppState.IsAdmin;
         if (AppState.Managing is { } m)
         {
             var back = K.Link(L.T("banner.back_local"), () => BackToLocal());
@@ -290,35 +297,61 @@ internal sealed class MainWindow : Window
         {
             var remote = e.Str("kind") == "remote";
             var status = e.Str("status");
-            var key = "files:" + e.Str("path");
-            var tint = status switch { "auth_expired" or "needs_login" => TK.Warning, "error" => TK.Danger, "disabled" => TK.Text3, _ => (string?)null };
             var path = e.Str("path");
-            Item(key, e.Str("name"), remote ? "server" : "cloud", () => Navigate("files", path), tint: tint, attention: status is "auth_expired" or "needs_login" or "error");
+            var name = e.Str("name");
+            var key = "files:" + path;
+            if (remote)
+            {
+                var open = expanded.Contains(path);
+                Item(key, name, "server", () => Navigate("files", path), tint: TintOf(status), attention: NeedsAttention(status),
+                    chevron: open ? "chevron-down" : "chevron-right", toggle: () => ToggleRemote(path));
+                if (open && remoteChildren.TryGetValue(path, out var kids))
+                    foreach (var c in kids)
+                    {
+                        var cp = c.Str("path");
+                        Item("files:" + cp, c.Str("name"), "cloud", () => Navigate("files", cp), tint: TintOf(c.Str("status")), attention: NeedsAttention(c.Str("status")), indent: 22);
+                    }
+                continue;
+            }
+            Item(key, name, "cloud", () => Navigate("files", path), tint: TintOf(status), attention: NeedsAttention(status), menu: () => StorageMenu(name));
         }
+        Item("add-storage", L.T("win.side.add_storage"), "add", () => StoragesPage.AddStorage(StoragesPage.Changed), muted: true);
         Group(L.T("side.files"));
         var n = AppState.ActiveCount;
         Item("transfers", L.T("nav.transfers"), "transfers", () => Navigate("transfers"), badge: n > 0 ? n.ToString() : "");
         Item("trash", L.T("nav.trash"), "trash", () => Navigate("trash"));
         if (AppState.Has("jobs")) Item("jobs", L.T("nav.jobs"), "jobs", () => Navigate("jobs"));
-        Group(L.T("side.storage"));
-        Item("storages", L.T("nav.storages"), "storages", () => Navigate("storages"));
-        if (admin && AppState.Has("mounts")) Item("mounts", L.T("nav.mounts"), "mounts", () => Navigate("mounts"));
-        if (AppState.IsLocalOwner || (!AppState.IsManaging && admin)) Item("remotes", L.T("nav.remotes"), "remotes", () => Navigate("remotes"));
-        Group(L.T("side.admin"));
-        if (admin) Item("users", L.T("nav.users"), "users", () => Navigate("users"));
-        Item("tokens", L.T("nav.tokens"), "tokens", () => Navigate("tokens"));
-        if (admin)
-        {
-            Item("audit", L.T("nav.audit"), "audit", () => Navigate("audit"));
-            Item("settings", L.T("nav.settings"), "settings", () => Navigate("settings"));
-        }
-        Item("about", L.T("nav.about"), "about", () => Navigate("about"));
 
         var who = AppState.IsManaging
             ? AppState.Info.ObjOrEmpty("user").Str("display_name", AppState.Info.ObjOrEmpty("user").Str("username"))
             : L.T("side.local_owner");
         var dot = K.Dot(AppState.Connected ? Theme.Success : Theme.Text3, 7);
-        sideFooter.Child = K.Row(8, K.Icon("user", 14, TK.Text2), K.Grow(K.Text(who, 12, TK.Text2)), dot);
+        var gear = K.IconButton("settings", L.T("nav.settings") + " (Ctrl+,)", () => SettingsWindow.Open(), 15, 28);
+        sideFooter.Child = K.Row(8, K.Icon("user", 14, TK.Text2), K.Grow(K.Text(who, 12, TK.Text2)), dot, gear);
+    }
+
+    /// <summary>侧栏存储的右键菜单：重新登录 / 编辑 / 在设置中管理</summary>
+    private static IEnumerable<MenuSpec?> StorageMenu(string name) => new MenuSpec?[]
+    {
+        new(L.T("storages.relogin"), () => StoragesPage.OpenByName(name, true), "key"),
+        new(L.T("common.edit"), () => StoragesPage.OpenByName(name, false), "edit"),
+        MenuSpec.Sep,
+        new(L.T("win.side.manage_in_settings"), () => SettingsWindow.Open("storages"), "settings"),
+    };
+
+    private void ToggleRemote(string path)
+    {
+        if (!expanded.Remove(path))
+        {
+            expanded.Add(path);
+            Ui.Run(async () =>
+            {
+                try { remoteChildren[path] = await AppState.Api.Items("/fs/list", Api.Q("path", path, "limit", "200")); }
+                catch (Exception e) { Log.Error($"展开远程服务器 {path} 失败：{e.Message}"); remoteChildren[path] = new List<JObj>(); }
+                RenderSide();
+            });
+        }
+        RenderSide();
     }
 
     private void Group(string text)
@@ -328,17 +361,34 @@ internal sealed class MainWindow : Window
         side.Children.Add(t);
     }
 
-    private void Item(string key, string text, string icon, Action go, string badge = "", string? tint = null, bool attention = false)
+    private void Item(string key, string text, string icon, Action go, string badge = "", string? tint = null, bool attention = false,
+        Func<IEnumerable<MenuSpec?>>? menu = null, string? chevron = null, Action? toggle = null, double indent = 0, bool muted = false)
     {
         var selected = key == currentKey;
-        var label = K.Text(text, 12.5, selected ? TK.Text : TK.Text, selected ? FontWeights.SemiBold : FontWeights.Normal);
-        var row = K.Row(10, K.Icon(icon, 15, tint ?? (selected ? TK.Accent : TK.Text2)), K.Grow(label),
+        var label = K.Text(text, 12.5, muted ? TK.Text2 : TK.Text, selected ? FontWeights.SemiBold : FontWeights.Normal);
+        FrameworkElement? chev = null;
+        if (chevron != null && toggle != null)
+        {
+            var c = K.IconButton(chevron, text, toggle, 10, 18);
+            c.Margin = new Thickness(-6, 0, -4, 0);
+            chev = c;
+        }
+        var row = K.Row(10, chev, K.Icon(icon, 15, tint ?? (selected ? TK.Accent : muted ? TK.Text3 : TK.Text2)), K.Grow(label),
             badge.Length > 0 ? K.Badge(badge, TK.AccentText, TK.Accent) : null,
             attention ? K.Icon("warning", 12, tint ?? TK.Warning) : null);
-        var b = new Btn { Child = row, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(8, 0, 8, 1), CornerRadius = new CornerRadius(5), NormalKey = null };
+        var b = new Btn { Child = row, Padding = new Thickness(10 + indent, 6, 10, 6), Margin = new Thickness(8, 0, 8, 1), CornerRadius = new CornerRadius(5), NormalKey = null };
         b.Active = selected;
         b.UpdateLook();
         b.Click += go;
+        if (menu != null)
+        {
+            b.ContextMenu = new ContextMenu();
+            b.ContextMenuOpening += (_, _) =>
+            {
+                b.ContextMenu.Items.Clear();
+                K.Fill(b.ContextMenu.Items, menu());
+            };
+        }
         AutomationProperties2.SetName(b, text);
         side.Children.Add(b);
     }

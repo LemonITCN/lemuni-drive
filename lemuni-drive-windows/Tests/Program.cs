@@ -203,6 +203,35 @@ internal static class Program
         Eq(DriverForm.PollDelayMs(2000000000.0), 2000, "纳秒");
         Eq(DriverForm.PollDelayMs(1500.0), 1500, "毫秒");
         Eq(DriverForm.PollDelayMs(30.0), 10000, "秒且上限 10");
+        // 登录按钮的种类随登录方式变化（docs/desktop.md §6.1.1），只按方式的值与 webview_modes 判断
+        var drv = (Json.Parse("""
+        {"id":"x","account_field":"username",
+         "auth":{"modes":["web_qrcode","web_login","paste_cookie","openapi_device","paste_token","auth_code","oauth_web"],"mode_field":"login_mode","webview_modes":["web_login","oauth_web"]},
+         "fields":[{"key":"login_mode","type":"select","default":"web_qrcode","options":[{"value":"web_qrcode"},{"value":"paste_cookie"}]},
+                   {"key":"cookie","type":"textarea","secret":true,"from_auth":true},
+                   {"key":"username","type":"text","from_auth":true},
+                   {"key":"root_path","type":"path"}]}
+        """) as JObj)!;
+        Eq(DriverForm.LoginKind(drv, "web_qrcode"), "qr", "扫码");
+        Eq(DriverForm.LoginKind(drv, "open_qrcode"), "qr", "开放平台扫码");
+        Eq(DriverForm.LoginKind(drv, "web_login"), "web", "内嵌官方登录页");
+        Eq(DriverForm.LoginKind(drv, "oauth_web"), "web", "webview_modes 优先");
+        Eq(DriverForm.LoginKind(drv, "paste_cookie"), "cookie", "粘贴 Cookie");
+        Eq(DriverForm.LoginKind(drv, "paste_token"), "token", "粘贴令牌");
+        Eq(DriverForm.LoginKind(drv, "openapi_device"), "device", "设备码");
+        Eq(DriverForm.LoginKind(drv, "device_code"), "device", "设备码 2");
+        Eq(DriverForm.LoginKind(drv, "auth_code"), "auth", "授权码");
+        var dv = DriverForm.InitialValues(drv.ArrOrEmpty("fields").Objs().ToList());
+        Eq(DriverForm.CurrentMode(drv, dv), "web_qrcode", "默认登录方式");
+        dv["login_mode"] = "paste_cookie";
+        Eq(DriverForm.CurrentMode(drv, dv), "paste_cookie", "选中的登录方式");
+        Eq(DriverForm.SavedAccount(drv, Json.O("username", " alice ", "cookie", Json.O("set", true))), "alice", "已保存的账号名");
+        Eq(DriverForm.SavedAccount(drv, Json.O("cookie", Json.O("set", true))), "", "没有账号名");
+        Eq(DriverForm.SavedAccount(Json.O("id", "y"), Json.O("username", "a")), "", "驱动没有声明 account_field");
+        var df = drv.ArrOrEmpty("fields").Objs().ToList();
+        Check(!DriverForm.Editable(df[1]) && !DriverForm.Editable(df[2]) && DriverForm.Editable(df[3]) && DriverForm.Editable(df[0]), "from_auth 字段（含密钥）不画输入框");
+        var single = (Json.Parse("""{"auth":{"modes":["auth_code"]},"fields":[]}""") as JObj)!;
+        Eq(DriverForm.CurrentMode(single, new Dictionary<string, object?>()), "auth_code", "只有一种方式");
     }
 
     private static void SnippetTests()
