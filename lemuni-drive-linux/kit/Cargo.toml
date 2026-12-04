@@ -1,0 +1,15 @@
+[package]
+name = "lemuni-kit"
+description = "LemuniDrive Linux 客户端的纯逻辑部分：本机控制通道（Unix socket 上的 HTTP/1.1）、事件流、驱动表单、文案、格式化、内嵌登录页判定（不依赖 GTK，可在任何系统上单元测试）"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# preserve_order：配置、设置等对象保持服务端给的字段顺序
+serde_json = { version = "1", features = ["preserve_order"] }
+libc = "0.2"
+# 二维码（扫码登录、两步验证绑定）：纯 Rust，没有其他依赖
+qrcodegen = "1.8"

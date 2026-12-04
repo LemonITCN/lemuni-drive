@@ -1,0 +1,43 @@
+[package]
+name = "lemuni-drive-linux"
+description = "LemuniDrive 的 Linux 图形客户端（Rust + GTK 4）：经本机控制通道（Unix socket 上的 HTTP）调用守护进程 lemuni-drive-core（docs/desktop.md）"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "LemuniDrive"
+path = "src/main.rs"
+
+[workspace]
+# kit：纯逻辑（任何系统上都能单元测试）；webview：内嵌官方登录页辅助程序（WebKitGTK 6.0，GTK 4）；
+# webview41：同一个辅助程序的 WebKitGTK 4.1（GTK 3）版本，6.0 不可用的系统上用它。
+# 两个辅助程序需要 WebKitGTK 开发包，默认不编（scripts/build-linux-gui.sh 单独编）。
+members = [".", "kit", "webview", "webview41"]
+default-members = [".", "kit"]
+resolver = "2"
+
+[dependencies]
+lemuni-kit = { path = "kit" }
+# 最低支持 GTK 4.6（Ubuntu 22.04、Debian 12、Fedora 36）：只开这一档特性，更高版本的接口一律不用
+gtk = { package = "gtk4", version = "0.11", features = ["v4_6"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# 后台线程 → GTK 主循环的消息通道
+async-channel = "2"
+# 托盘：StatusNotifierItem + com.canonical.dbusmenu，纯 Rust 的 D-Bus（不依赖 libappindicator）
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+serde = { version = "1", features = ["derive"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1
+# 调试信息只留行号表：完整调试信息时最终 crate 编译峰值内存很高
+debug = "line-tables-only"
