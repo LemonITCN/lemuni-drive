@@ -186,10 +186,14 @@ lemuni-drive version
 | aliyundrive | 阿里云盘 | ✓ | 登录：网页扫码 / 阿里云盘官方登录页（客户端内嵌）/ 粘贴 refresh_token / 开放平台 |
 | webdav | WebDAV | ✓ | 含坚果云、NextCloud、Alist/OpenList 等 |
 | sftp | SFTP | ✓ | 主机指纹首次确认后固定 |
-| ftp | FTP / FTPS | 二期 | |
-| smb | SMB | 二期 | |
+| ftp | FTP / FTPS | 二期（已实现） | 显式 / 隐式 TLS，被动模式，连接池 |
+| smb | SMB | 二期（已实现） | SMB 2/3，NTLM，服务端复制 |
+| onedrive | OneDrive | 二期（已实现） | 个人版、工作学校账户、世纪互联版；设备码 / 授权码 + PKCE（填自己的应用 client_id） |
+| googledrive | Google 云端硬盘 | 二期（已实现） | 授权码 + PKCE（填自己的桌面应用客户端），支持共享云端硬盘 |
+| dropbox | Dropbox | 二期（已实现） | 授权码 + PKCE（填自己应用的 App key） |
+| azureblob | Azure Blob 存储 | 二期（已实现） | 访问密钥或 SAS，全球 / 中国区 / 美国政府云 |
 | lemuni | LemuniDrive 服务器 | ✓ | 远程服务器的存储（§11），由「添加服务器」自动产生 |
-| 115、123pan、quark、uc、tianyi、xunlei、onedrive、googledrive、dropbox、box、pikpak、mega、azure、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
+| 115、123pan、quark、uc、tianyi、xunlei、box、pikpak、mega、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
 
 网盘驱动只用账号本身的权益，**不实现绕过会员限速、绕过风控的功能**。
 
