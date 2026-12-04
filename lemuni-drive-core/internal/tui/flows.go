@@ -43,11 +43,36 @@ func (u *UI) fieldHelp(f vfs.Field) string {
 // FieldShown 判断字段在当前配置下是否显示（ShowIf）。
 func FieldShown(f vfs.Field, cfg map[string]any) bool {
 	for k, want := range f.ShowIf {
-		if fmt.Sprint(cfg[k]) != fmt.Sprint(want) {
+		hit := false
+		for _, w := range vfs.ShowIfValues(want) {
+			if fmt.Sprint(cfg[k]) == fmt.Sprint(w) {
+				hit = true
+				break
+			}
+		}
+		if !hit {
 			return false
 		}
 	}
 	return true
+}
+
+// TerminalOptions 返回终端里可选的选项：登录方式字段去掉需要内嵌浏览器的方式（AuthInfo.WebViewModes），
+// 命令行与交互菜单没有办法显示别人的登录页，只保留扫码、粘贴 Cookie / 令牌、开放平台等方式。
+func TerminalOptions(d *vfs.DriverInfo, f vfs.Field) []vfs.Option {
+	if d == nil || d.Auth == nil || len(d.Auth.WebViewModes) == 0 || f.Key != d.Auth.ModeField {
+		return f.Options
+	}
+	out := make([]vfs.Option, 0, len(f.Options))
+	for _, op := range f.Options {
+		if !d.Auth.IsWebViewMode(op.Value) {
+			out = append(out, op)
+		}
+	}
+	if len(out) == 0 {
+		return f.Options
+	}
+	return out
 }
 
 func isSecretSet(v any) bool {
@@ -124,9 +149,10 @@ func (u *UI) DriverForm(d *vfs.DriverInfo, o FormOptions) (map[string]any, error
 			}
 			val = b
 		case f.Type == "select" && len(f.Options) > 0:
-			items := make([]Item, len(f.Options))
+			opts := TerminalOptions(d, f)
+			items := make([]Item, len(opts))
 			def := 0
-			for i, op := range f.Options {
+			for i, op := range opts {
 				l := op.Label
 				if u.lang == LangEN && op.LabelEN != "" {
 					l = op.LabelEN
@@ -140,7 +166,7 @@ func (u *UI) DriverForm(d *vfs.DriverInfo, o FormOptions) (map[string]any, error
 			if err != nil {
 				return err
 			}
-			val = f.Options[i].Value
+			val = opts[i].Value
 		case f.Type == "number":
 			def := ""
 			if old != nil && fmt.Sprint(old) != "" {

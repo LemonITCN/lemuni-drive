@@ -105,6 +105,7 @@ export default {
     scanHint: 'Scan the QR code with the matching app', scanned: 'Scanned. Confirm on your phone.', expiresIn: 'Expires in {s} s', openURL: 'Open authorization page',
     openURLHint: 'Complete authorization on the page that opens. Enter the code below if asked.', waiting: 'Waiting for authorization…', loginOk: 'Signed in', loginFailed: 'Sign-in failed',
     qrExpired: 'The QR code has expired', refreshQR: 'Refresh',
+    webviewOnly: 'This sign-in method opens the official sign-in page inside the LemuniDrive desktop or mobile app. Sign in there, or use QR code or paste a cookie / token instead.',
     test: 'Test connection', testOk: '"{name}" is reachable', added: 'Added "{name}"', unknownDriver: 'Unknown storage type: {id}',
     removeTitle: 'Remove storage', removeMsg: 'Remove "{name}"? Only the connection settings in LemuniDrive are removed; files in the storage are not deleted. Related mounts and scheduled jobs will stop working.',
   },

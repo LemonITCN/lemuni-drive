@@ -20,7 +20,7 @@ import { useSession } from '@/stores/session'
 import { useToast } from '@/stores/toast'
 import { useEvents } from '@/stores/events'
 import { filesRoute } from '@/router'
-import { authPrefill, buildConfig, endpointChanged, initialValues, needsInteractiveAuth, validStorageName, type FieldError, type FormValues } from '@/lib/driverForm'
+import { authPrefill, buildConfig, endpointChanged, initialValues, isWebViewMode, needsInteractiveAuth, validStorageName, webFields, type FieldError, type FormValues } from '@/lib/driverForm'
 import { confirmDialog } from '@/lib/confirm'
 import { withReauth } from '@/lib/reauth'
 import { formatTime } from '@/lib/format'
@@ -82,7 +82,7 @@ function openAdd() {
 }
 function chooseDriver(d: DriverInfo) {
   ed.driver = d
-  ed.values = initialValues(d.fields)
+  ed.values = initialValues(webFields(d))
   ed.step = 'form'
   if (!ed.name) {
     const base = d.id
@@ -97,16 +97,23 @@ function openEdit(s: StorageInfo) {
   if (!d) return toast.error(t('storages.unknownDriver', { id: s.driver }))
   Object.assign(ed, {
     open: true, step: 'form', editing: s, driver: d, name: s.name, readOnly: s.read_only, hiddenAI: s.hidden_from_ai, disabled: s.disabled,
-    values: initialValues(d.fields, s.config), errors: {}, nameErr: '', err: '', authSession: '',
+    values: initialValues(webFields(d, modeOf(d, s.config)), s.config), errors: {}, nameErr: '', err: '', authSession: '',
   })
 }
 
-const needAuth = computed(() => !!ed.driver && needsInteractiveAuth(ed.driver.auth, ed.driver.fields, ed.values))
-const reenter = computed(() => !!ed.editing && !!ed.driver && endpointChanged(ed.driver.fields, ed.values, ed.editing.config))
+// Web 界面不能内嵌别人的登录页：登录方式里去掉只有客户端能用的方式（编辑时保留已保存的那一种）。
+function modeOf(d: DriverInfo, config?: Record<string, unknown>): unknown {
+  const mf = d.auth?.mode_field
+  return mf && config ? config[mf] : undefined
+}
+const formFields = computed(() => (ed.driver ? webFields(ed.driver, ed.editing ? modeOf(ed.driver, ed.editing.config) : undefined) : []))
+const needAuth = computed(() => !!ed.driver && needsInteractiveAuth(ed.driver.auth, formFields.value, ed.values))
+const webviewOnly = computed(() => !!ed.driver?.auth?.mode_field && isWebViewMode(ed.driver.auth, ed.values[ed.driver.auth.mode_field]))
+const reenter = computed(() => !!ed.editing && !!ed.driver && endpointChanged(formFields.value, ed.values, ed.editing.config))
 
 function startLogin() {
   if (!ed.driver) return
-  loginFor.value = ed.editing ? { id: ed.editing.id } : { id: null, driver: ed.driver.id, config: authPrefill(ed.driver.fields, ed.values) }
+  loginFor.value = ed.editing ? { id: ed.editing.id } : { id: null, driver: ed.driver.id, config: authPrefill(formFields.value, ed.values) }
   loginOpen.value = true
 }
 function onLoginDone(sessionId: string) {
@@ -120,7 +127,7 @@ async function save() {
   if (!ed.driver) return
   ed.err = ''
   ed.nameErr = validStorageName(ed.name.trim()) ? '' : t('storages.nameRule')
-  const { config, errors } = buildConfig(ed.driver.fields, ed.values, { mode: ed.editing ? 'edit' : 'create', original: ed.editing?.config, authorized: !!ed.authSession })
+  const { config, errors } = buildConfig(formFields.value, ed.values, { mode: ed.editing ? 'edit' : 'create', original: ed.editing?.config, authorized: !!ed.authSession })
   ed.errors = errors
   if (ed.nameErr || Object.keys(errors).length) return
   if (!ed.editing && needAuth.value && !ed.authSession) return (ed.err = t('storages.needLogin'))
@@ -288,8 +295,9 @@ watch(() => route.query, () => st.items.length && handleQuery())
           <template #label><InfoTip :text="$t('storages.nameInfo')" /></template>
         </TextField>
         <div v-if="reenter" class="notice warning"><Icon name="warning" :size="15" />{{ $t('storages.reenterSecrets') }}</div>
-        <DriverForm v-model="ed.values" :fields="ed.driver.fields" :original="ed.editing?.config" :errors="ed.errors" />
-        <div v-if="needAuth" class="authbox">
+        <DriverForm v-model="ed.values" :fields="formFields" :original="ed.editing?.config" :errors="ed.errors" />
+        <div v-if="webviewOnly" class="notice warning"><Icon name="warning" :size="15" />{{ $t('storages.webviewOnly') }}</div>
+        <div v-else-if="needAuth" class="authbox">
           <Icon name="qrcode" :size="18" />
           <div class="authtxt">
             <div class="b">{{ $t('storages.interactiveLogin') }}</div>

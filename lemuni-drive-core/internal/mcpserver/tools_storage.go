@@ -25,8 +25,8 @@ func storageTools() []*tool {
 	return []*tool{
 		{
 			name: "list_drivers", title: "列出驱动", readOnly: true,
-			zh:     "列出可以添加的存储类型（驱动）及每种驱动的配置字段（key、类型、是否必填、是否密钥、可选值、显示条件 show_if、说明）。添加存储前先用它确定 driver 与 config 怎么填；auth 不为空的驱动需要扫码等交互登录（start_storage_login）。",
-			en:     "List the storage types (drivers) that can be added and each driver's config fields (key, type, required, secret, options, show_if, help). Use it before add_storage; drivers with a non-empty auth need an interactive login (start_storage_login).",
+			zh:     "列出可以添加的存储类型（驱动）及每种驱动的配置字段（key、类型、是否必填、是否密钥、可选值、显示条件 show_if、说明）。添加存储前先用它确定 driver 与 config 怎么填；auth 不为空的驱动需要扫码等交互登录（start_storage_login）；auth.webview_modes 里的登录方式需要图形客户端内嵌官方登录页，这里不能用，请选别的方式（扫码、粘贴 Cookie / 令牌）。",
+			en:     "List the storage types (drivers) that can be added and each driver's config fields (key, type, required, secret, options, show_if, help). Use it before add_storage; drivers with a non-empty auth need an interactive login (start_storage_login); login modes listed in auth.webview_modes need a desktop or mobile client with an embedded browser and cannot be used here.",
 			schema: obj(nil),
 			run:    listDrivers,
 		},

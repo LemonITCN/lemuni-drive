@@ -1,11 +1,14 @@
 // Package baidu 是百度网盘驱动（docs/drivers/baidu.md）。
 //
-// 两种登录方式：
+// 登录方式：
 //   - web_qrcode（默认）：百度账号网页扫码登录，保存 Cookie（BDUSS、STOKEN 等），调用网页端接口；
 //     支持回收站（Trasher）与分享（Sharer）。
+//   - web_login：客户端内嵌百度官方登录页（账号密码、短信、扫码、第三方），登录后取 Cookie，之后同网页模式；
+//     只有图形客户端能用（AuthInfo.WebViewModes），Web 界面与命令行看不到。
+//   - paste_cookie：粘贴浏览器里的 Cookie，校验后同网页模式。
 //   - openapi_device：用户自己在百度网盘开放平台创建应用，设备码授权，调用开放平台接口（xpan）。
 //
-// 两种方式共用同一套文件逻辑（storage），差别只在 client 的地址与认证方式。
+// 前三种都是网页模式（Cookie），和开放平台共用同一套文件逻辑（storage），差别只在 client 的地址与认证方式。
 // 只使用账号本身的权益，不实现任何绕过限速、风控、会员限制的功能。
 package baidu
 
@@ -18,10 +21,15 @@ import (
 )
 
 const (
-	driverID    = "baidu"
-	modeWeb     = "web_qrcode"
-	modeOpenAPI = "openapi_device"
+	driverID     = "baidu"
+	modeWeb      = "web_qrcode"
+	modeWebLogin = "web_login"
+	modeCookie   = "paste_cookie"
+	modeOpenAPI  = "openapi_device"
 )
+
+// webModes 是使用网页端接口与 Cookie 的登录方式。
+var webModes = []string{modeWeb, modeWebLogin, modeCookie}
 
 type driver struct{}
 
@@ -33,24 +41,32 @@ var (
 )
 
 func (driver) Info() vfs.DriverInfo {
-	web := map[string]any{"login_mode": modeWeb}
+	web := map[string]any{"login_mode": webModes}
 	open := map[string]any{"login_mode": modeOpenAPI}
 	return vfs.DriverInfo{
 		ID: driverID, Name: "百度网盘", NameEN: "Baidu Netdisk", Group: "netdisk", Network: true, Icon: "baidu",
-		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeOpenAPI}, ModeField: "login_mode"},
+		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeWebLogin, modeCookie, modeOpenAPI}, ModeField: "login_mode",
+			WebViewModes: []string{modeWebLogin}},
 		Fields: []vfs.Field{
 			{Key: "login_mode", Label: "登录方式", LabelEN: "Sign-in method", Type: "select", Default: modeWeb, Required: true,
 				Options: []vfs.Option{
 					{Value: modeWeb, Label: "网页扫码登录", LabelEN: "Scan QR code (web)"},
+					{Value: modeWebLogin, Label: "百度官方登录页（账号密码 / 短信 / 第三方）", LabelEN: "Baidu sign-in page (password / SMS / third party)"},
+					{Value: modeCookie, Label: "粘贴 Cookie", LabelEN: "Paste cookie"},
 					{Value: modeOpenAPI, Label: "开放平台设备码（自己的应用）", LabelEN: "Open platform device code (own app)"},
 				},
-				Help:   "网页扫码登录：用百度网盘 App 扫码，功能最全（含回收站、分享）。开放平台：需要先在百度网盘开放平台创建自己的应用，接口稳定但未审核应用有严格的调用次数限制。",
-				HelpEN: "QR login uses the web endpoints and supports recycle bin and sharing. Open platform requires your own app registered on the Baidu Netdisk open platform."},
+				Help: "网页扫码登录：用百度网盘 App 扫码，功能最全（含回收站、分享）。百度官方登录页：在客户端里打开百度自己的登录页面，" +
+					"可用账号密码、短信验证码、扫码、QQ / 微信 / 微博等方式登录，安全验证由你在页面里完成（只有电脑与手机客户端能用）。" +
+					"粘贴 Cookie：从已登录百度网盘的浏览器里复制 Cookie。开放平台：需要先在百度网盘开放平台创建自己的应用，未审核应用有严格的调用次数限制。",
+				HelpEN: "QR login uses the web endpoints and supports recycle bin and sharing. The Baidu sign-in page (desktop and mobile clients only) supports password, SMS, QR and third-party accounts. " +
+					"Paste cookie copies the cookie from a signed-in browser. Open platform requires your own app registered on the Baidu Netdisk open platform."},
 			{Key: "cookie", Label: "登录 Cookie", LabelEN: "Cookie", Type: "textarea", Secret: true, FromAuth: true, ShowIf: web,
-				Help:   "扫码登录后自动填写。也可以从已登录百度网盘的浏览器里复制 Cookie 粘贴进来（至少包含 BDUSS，分享功能还需要 STOKEN）。Cookie 等同于账号密码，只加密保存在本机。",
-				HelpEN: "Filled in by QR login. You may also paste a browser cookie containing at least BDUSS (STOKEN is needed for sharing)."},
+				Placeholder: "BDUSS=...; STOKEN=...",
+				Help: "登录后自动填写。选「粘贴 Cookie」时在登录步骤里粘贴：在已登录 pan.baidu.com 的浏览器里打开开发者工具，" +
+					"复制请求头里的整段 Cookie（至少包含 BDUSS，分享功能还需要 pan.baidu.com 域下的 STOKEN）。Cookie 等同于账号密码，只加密保存在本机。",
+				HelpEN: "Filled in after sign-in. With \"Paste cookie\", paste the whole Cookie header from a browser signed in to pan.baidu.com (at least BDUSS; STOKEN is needed for sharing)."},
 			{Key: "username", Label: "百度账号", LabelEN: "Account", Type: "text", FromAuth: true, ShowIf: web,
-				Help: "扫码登录后自动填写，仅用于显示。", HelpEN: "Filled in by QR login, for display only."},
+				Help: "登录后自动填写，仅用于显示。", HelpEN: "Filled in after sign-in, for display only."},
 			{Key: "app_key", Label: "AppKey", LabelEN: "AppKey", Type: "text", ShowIf: open, Endpoint: true,
 				Help:   "百度网盘开放平台（pan.baidu.com/union）里你自己创建的应用的 AppKey。注意：未通过审核的应用每小时只能调用 10 次接口、最多 10 个用户，只适合试用；日常使用请提交应用审核或改用网页扫码登录。",
 				HelpEN: "AppKey of your own app on the Baidu Netdisk open platform. Unreviewed apps are limited to 10 API calls per hour."},
@@ -100,6 +116,10 @@ func (driver) StartAuth(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs
 		return startDeviceAuth(ctx, cfg, deps, defaultEndpoints)
 	case modeWeb:
 		return startQRAuth(ctx, deps, defaultEndpoints)
+	case modeWebLogin:
+		return startWebViewAuth(deps, defaultEndpoints), nil
+	case modeCookie:
+		return startCookieAuth(deps, defaultEndpoints), nil
 	}
 	return nil, vfs.Errorf("auth", "", vfs.ErrInvalidConfig, "不支持的登录方式")
 }
@@ -130,13 +150,13 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "User-Agent 不能包含换行")
 	}
 	switch mode(cfg) {
-	case modeWeb:
+	case modeWeb, modeWebLogin, modeCookie:
 		cookie := normalizeCookie(cfg.Raw("cookie"))
 		if cookie == "" {
-			return nil, vfs.Errorf("config", "", vfs.ErrAuthExpired, "百度网盘尚未登录，请先扫码登录")
+			return nil, vfs.Errorf("config", "", vfs.ErrAuthExpired, "百度网盘尚未登录，请先登录")
 		}
 		if !cookieHas(cookie, "BDUSS") {
-			return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "Cookie 里没有 BDUSS，请重新扫码登录或粘贴完整的 Cookie")
+			return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "Cookie 里没有 BDUSS，请重新登录或粘贴完整的 Cookie")
 		}
 		c.web, c.cookie = true, cookie
 		if ua == "" {

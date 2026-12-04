@@ -265,7 +265,8 @@ type Features struct {
 // AuthStep 是交互授权的一步，界面按它展示。
 type AuthStep struct {
 	// Kind：qrcode（展示 QRContent 为二维码，或 QRImage 为 data: 图片）、url（让用户打开 URL）、
-	// input（让用户填写 Fields）、done、failed、expired。
+	// input（让用户填写 Fields）、webview（在客户端内嵌浏览器里打开官方登录页，见 WebView 与 webview.go）、
+	// done、failed、expired。
 	Kind      string  `json:"kind"`
 	QRContent string  `json:"qr_content,omitempty"`
 	QRImage   string  `json:"qr_image,omitempty"`
@@ -278,6 +279,9 @@ type AuthStep struct {
 	ExpiresAt time.Time `json:"expires_at,omitempty"`
 	// PollAfter 建议的下次轮询间隔。
 	PollAfter time.Duration `json:"poll_after,omitempty"`
+	// WebView 是 Kind=webview 时的内嵌登录页描述（docs/drivers.md §3.2）。客户端判定成功后把 Cookie 与
+	// 脚本结果放进 Poll 的 inputs（InputWebViewCookies / InputWebViewResult / InputWebViewURL）。
+	WebView *WebViewSpec `json:"webview,omitempty"`
 }
 
 // AuthSession 是一次进行中的交互授权（扫码、设备码、验证码）。
@@ -311,7 +315,8 @@ type Field struct {
 	Help        string   `json:"help,omitempty"` // 「i」气泡里的说明（中文）
 	HelpEN      string   `json:"help_en,omitempty"`
 	Options     []Option `json:"options,omitempty"`
-	// ShowIf 只有当另一个字段等于给定值时才显示，如 {"login_mode": "openapi"}。
+	// ShowIf 只有当另一个字段等于给定值时才显示，如 {"login_mode": "openapi"}；
+	// 值也可以是数组，等于其中任一个即显示，如 {"login_mode": ["web_qrcode", "web_login"]}。
 	ShowIf map[string]any `json:"show_if,omitempty"`
 	// Advanced 归入「高级」折叠区。
 	Advanced bool `json:"advanced,omitempty"`
@@ -334,6 +339,23 @@ type AuthInfo struct {
 	Modes []string `json:"modes"`
 	// ModeField 是选择登录方式的字段 Key（只有一种方式时为空）。
 	ModeField string `json:"mode_field,omitempty"`
+	// WebViewModes 是 Modes 里需要客户端内嵌浏览器（Kind=webview 步骤）的登录方式。
+	// 没有内嵌浏览器的界面（Web 界面、交互菜单、命令行、MCP）必须隐藏这些方式；
+	// 服务器只在请求声明了客户端能力 webview（请求头 X-Lemuni-Client-Caps）时才允许开始这些方式的登录。
+	WebViewModes []string `json:"webview_modes,omitempty"`
+}
+
+// IsWebViewMode 判断登录方式 mode 是否需要内嵌浏览器。
+func (a *AuthInfo) IsWebViewMode(mode string) bool {
+	if a == nil {
+		return false
+	}
+	for _, m := range a.WebViewModes {
+		if m == mode {
+			return true
+		}
+	}
+	return false
 }
 
 // DriverInfo 描述一种驱动。

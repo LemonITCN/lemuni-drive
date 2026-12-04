@@ -105,6 +105,7 @@ export default {
     scanHint: '用对应 App 扫描二维码', scanned: '已扫码，请在手机上确认', expiresIn: '{s} 秒后过期', openURL: '打开授权页面',
     openURLHint: '在打开的页面中完成授权，必要时输入下面的代码。', waiting: '等待授权…', loginOk: '登录成功', loginFailed: '登录失败',
     qrExpired: '二维码已过期', refreshQR: '刷新',
+    webviewOnly: '这种登录方式要在 LemuniDrive 电脑或手机客户端里打开官方登录页完成。请在客户端里登录，或改用扫码、粘贴 Cookie / 令牌。',
     test: '测试连接', testOk: '「{name}」连接正常', added: '已添加「{name}」', unknownDriver: '不认识的存储类型：{id}',
     removeTitle: '删除存储', removeMsg: '确定删除「{name}」？只会删除 LemuniDrive 里的连接配置，不会删除存储里的文件。相关挂载与定时任务将失效。',
   },

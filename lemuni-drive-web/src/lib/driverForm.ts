@@ -5,7 +5,7 @@
 //   - 接口返回 {"set": true} 表示已设置，界面显示「已设置」，输入框留空；
 //   - 修改时留空表示保持原值，不提交该键；
 //   - 修改了标记 Endpoint 的字段（端点 / 主机）时，全部可见密钥字段必须重新输入。
-import type { Field } from '@/api/types'
+import type { DriverInfo, Field } from '@/api/types'
 
 export type FormValues = Record<string, unknown>
 export type FieldError = 'required' | 'number' | 'reenter'
@@ -142,6 +142,28 @@ export function needsInteractiveAuth(auth: { modes: string[]; mode_field?: strin
   const f = fields.find((x) => x.key === auth.mode_field)
   const v = values[auth.mode_field] ?? (f ? defaultOf(f) : undefined)
   return auth.modes.includes(String(v))
+}
+
+/**
+ * Web 界面使用的字段：登录方式字段去掉需要内嵌浏览器的方式（auth.webview_modes，只有图形客户端能用）。
+ * keep 为编辑时已保存的登录方式：即使是这类方式也保留，免得界面把已有配置显示成别的方式。
+ */
+export function webFields(d: Pick<DriverInfo, 'fields' | 'auth'>, keep?: unknown): Field[] {
+  const hidden = d.auth?.webview_modes || []
+  const mf = d.auth?.mode_field
+  if (!hidden.length || !mf) return d.fields
+  return d.fields.map((f) => {
+    if (f.key !== mf || !f.options) return f
+    const options = f.options.filter((o) => !hidden.includes(o.value) || (keep !== undefined && keep !== null && String(keep) === o.value))
+    if (!options.length) return f
+    const def = f.default !== undefined && options.some((o) => o.value === String(f.default)) ? f.default : options[0].value
+    return { ...f, options, default: def }
+  })
+}
+
+/** 登录方式是否需要客户端内嵌浏览器。 */
+export function isWebViewMode(auth: DriverInfo['auth'], mode: unknown): boolean {
+  return !!auth?.webview_modes?.includes(String(mode ?? ''))
 }
 
 /** 存储名规则（§7）：字母数字、汉字、_ . -，1~64 个字符。 */

@@ -21,6 +21,7 @@
 lemuni-drive/
   docs/spec.md                     本文
   docs/drivers.md                  存储驱动契约；docs/drivers/<驱动>.md 为各驱动细节（接口来源、已知限制）
+  docs/desktop.md                  三端原生客户端契约（进程模型、界面清单、系统级占位、自测）
   lemuni-drive-core/               Go 内核（module github.com/LemonITCN/lemuni-drive/lemuni-drive-core）
     cmd/lemuni-drive/              命令行入口（§5）
     internal/...                   见 §21
@@ -76,6 +77,7 @@ lemuni-drive/
   spool/               上传暂存（需要先算哈希的驱动）；spool/uploads/ 为断点续传上传的会话数据
   driver-cache/        驱动私有的持久缓存（每个存储一个子目录）
   trash-meta/          回收站附加信息
+  fileprovider.db      系统级占位的条目标识与变更日志（SQLite，§9.2、docs/desktop.md §9；可删除重建，删除后客户端重新枚举）
   logs/                运行日志 lemuni-drive-YYYY-MM-DD.log（按天轮转，保留 14 天）；daemon-console.log 为后台守护进程的标准输出
   setup-token          首次开启对外服务时的一次性初始化令牌（0600，用完删除）
 ```
@@ -165,7 +167,8 @@ lemuni-drive version
 - 路径：驱动收到的是**相对存储根**的规范路径（`/` 开头、`/` 分隔、无 `.`、`..`、空段、反斜杠、控制字符），由引擎统一校验后再传入。目录与文件同名冲突、大小写敏感性由驱动在 `Info().Features` 里声明。
 - 按 ID 寻址的网盘（百度 fs_id、阿里云盘 file_id）由驱动内部维护「路径 → ID」缓存，接口上只有路径。
 - 配置表单由驱动声明（`vfs.DriverInfo.Fields`），Web、桌面、手机、菜单、MCP 都按它渲染，不在界面里写死某个驱动的字段。密钥字段只写不读（§12.3）。
-- 需要用户交互的登录（扫码、设备码、短信验证码）统一走「交互授权流程」`vfs.Authenticator`：`StartAuth` 返回步骤（二维码内容 / 链接 / 需要输入的字段），`PollAuth` 轮询直到成功、失败或过期，成功后把凭据写回配置。界面只负责展示二维码和输入框。
+- 需要用户交互的登录（扫码、设备码、短信验证码、粘贴 Cookie / 令牌、内嵌官方登录页）统一走「交互授权流程」`vfs.Authenticator`：`StartAuth` 返回步骤（二维码内容 / 链接 / 需要输入的字段 / 内嵌登录页描述），`PollAuth` 轮询或提交直到成功、失败或过期，成功后把凭据写回配置。界面只负责展示二维码、输入框与登录页。
+- 网盘的常用登录方式（账号密码、短信验证码、扫码、微信 / QQ / 支付宝等第三方）都保留：能弹出登录页的端（Mac / Windows / Linux 图形客户端、安卓 / iOS / 鸿蒙）优先用「内嵌官方登录页」（步骤 `Kind=webview`）——用户在官方页面里用任意方式登录，人机验证由用户自己完成，程序绝不自动破解验证码；登录成功后客户端按步骤里的判定条件取出 Cookie / 页面里的令牌，经同一个 `/login/poll` 提交给内核，驱动校验后保存。无头版、Web 界面、交互菜单、命令行、MCP 没法内嵌别人的登录页，只提供扫码、粘贴 Cookie / 令牌、开放平台（`DriverInfo.Auth.WebViewModes` 列出要隐藏的方式；服务器只在请求头 `X-Lemuni-Client-Caps: webview` 时才允许开始这类登录）。远程服务器上的存储同样可以这样登录：客户端经 `/api/v1/remotes/{id}/proxy` 在本机显示服务器下发的登录页，取到的凭据原样转发给服务器。契约与各平台读取 Cookie 的要点见 docs/drivers.md §3。
 - 驱动登录凭据过期（Cookie 失效、refresh_token 用尽）时报 `ErrAuthExpired`，存储状态变为「需要重新登录」，界面与菜单显著提示。
 - 错误统一归类（`vfs.ErrNotExist`、`ErrExist`、`ErrPermission`、`ErrAuthExpired`、`ErrRateLimited`、`ErrQuotaExceeded`、`ErrNotSupported`、`ErrInvalidPath`、`ErrTooLarge`、`ErrConflict`），接口与 MCP 返回稳定的错误码。
 
@@ -177,8 +180,8 @@ lemuni-drive version
 | s3 | S3 兼容 | ✓ | AWS、MinIO、Cloudflare R2、Backblaze B2、七牛、又拍、华为 OBS、京东云、火山 TOS 等，预设端点列表 |
 | oss | 阿里云 OSS | ✓ | 原生 V4 签名（复用 Lemi） |
 | cos | 腾讯云 COS | ✓ | |
-| baidu | 百度网盘 | ✓ | 两种登录：网页扫码（Cookie，默认）/ 开放平台设备码（填自己的 AppKey） |
-| aliyundrive | 阿里云盘 | ✓ | 网页扫码登录 / 开放平台 |
+| baidu | 百度网盘 | ✓ | 登录：网页扫码（Cookie，默认）/ 百度官方登录页（客户端内嵌，账号密码、短信、扫码、第三方）/ 粘贴 Cookie / 开放平台设备码（填自己的 AppKey） |
+| aliyundrive | 阿里云盘 | ✓ | 登录：网页扫码 / 阿里云盘官方登录页（客户端内嵌）/ 粘贴 refresh_token / 开放平台 |
 | webdav | WebDAV | ✓ | 含坚果云、NextCloud、Alist/OpenList 等 |
 | sftp | SFTP | ✓ | 主机指纹首次确认后固定 |
 | ftp | FTP / FTPS | 二期 | |
@@ -234,7 +237,7 @@ lemuni-drive version
 ### 9.2 系统级占位（释放空间）
 
 - **Windows**：Cloud Files API（cfapi）同步根，目录 `%USERPROFILE%\LemuniDrive\<名字>`，资源管理器显示云状态图标；右键「始终保留在此设备上」「释放空间」；打开文件时按需下载（hydration），本地修改自动上传。实现放在 Go 内核（`internal/placeholder/cfapi_windows.go`），这样无头 Windows 也能用；资源管理器右键菜单与状态图标由 Windows 客户端注册。
-- **macOS**：File Provider 扩展（`NSFileProviderReplicatedExtension`），在 Finder 侧栏「位置」里显示；扩展经本机控制通道调用守护进程。扩展需要苹果签发的证书与描述文件（20 年自签证书加载不了扩展——需在 Mac 端阶段实测确认），因此 File Provider 扩展用 Apple Development / Distribution 证书签，其他部分照常用自签证书；如果实测自签能用则统一用自签。
+- **macOS**：File Provider 扩展（`NSFileProviderReplicatedExtension`），在 Finder 侧栏「位置」里显示；扩展经本机控制通道调用守护进程的 `/api/v1/fp/*`（条目标识、版本、增量变更、条件写入，公共逻辑在 `internal/fileprovider`，设计见 docs/desktop.md §9）。扩展在 App Sandbox 里连不上数据目录里的 socket（实测），守护进程要在 App Group 容器里另外监听一个 socket（docs/desktop.md §9.2「内核待办」）。签名（2026-12-04 实测，详见 docs/desktop.md §9.2「签名与权限」）：自签证书能签、带沙盒与 App Group 的自签进程能运行，但系统能否加载自签的 File Provider 扩展未实测（需要注册扩展，改变系统状态）；苹果证书 + 团队 ID 前缀的 App Group 不需要描述文件（已发布的第三方扩展即如此）。正式发布建议整包用 Developer ID 签名并公证；只有自签证书时虚拟盘照常可用，系统级占位以真机结论为准。
 - **Linux**：没有系统级占位；虚拟盘 + 缓存上限 + 「释放缓存」等效。
 - 占位目录与虚拟盘可以同时存在，互不影响。
 
@@ -391,7 +394,7 @@ lemuni-drive version
 
 ### 14.2 桌面客户端
 
-三端界面只经本机控制通道调用守护进程；客户端安装包里带 `lemuni-drive-core`，界面启动时确保守护进程在运行（版本不一致时提示升级 / 重启守护进程）。
+三端界面只经本机控制通道调用守护进程；客户端安装包里带 `lemuni-drive-core`，界面启动时确保守护进程在运行（版本不一致时提示升级 / 重启守护进程）。界面连上后先调 `POST /api/v1/client/hello` 协商协议版本。细节见 docs/desktop.md。
 
 ### 14.3 手机端
 
@@ -464,6 +467,12 @@ lemuni-drive version
 | POST | /api/v1/storages/login/poll | 未保存的新存储的交互授权轮询（`{session, inputs}`） |
 | GET | /api/v1/mounts/backends、/mounts/{id}；POST /mounts/{id}/retry | 可用挂载方式、单个挂载、重试失败的上传 |
 | POST | /api/v1/daemon/stop | 正常停止守护进程（只限本机控制通道） |
+| POST | /api/v1/client/hello | 桌面客户端握手：`{name, platform, version, protocol, core_path}` → 守护进程版本、协议版本（`protocol`、`min_client_protocol`）、可执行文件、`compatible`、`action`（`none` / `restart_daemon` / `upgrade_daemon` / `upgrade_client`）（只限本机控制通道，docs/desktop.md §4.3） |
+| GET/POST/DELETE | /api/v1/fp/roots（DELETE 用 `?root=`） | 系统级占位的根（File Provider 域 / Cloud Files 同步根）：列表、登记 `{path}`、删除（只限本机控制通道，下同；docs/desktop.md §9、§12） |
+| GET | /api/v1/fp/list?root=&path=\|id=&cursor=&limit= | 列目录并开始跟踪：`{items, next_cursor, anchor}`（anchor 只在第一页，取自扫描之前） |
+| GET | /api/v1/fp/item?root=&path=\|id= | 单个条目：稳定标识 `id`、`parent_id`、`content_version`、`metadata_version` 等 |
+| GET | /api/v1/fp/changes?root=&anchor=&limit= | 自锚点以来的变更 `{changes: [{type: "update", item} \| {type: "delete", id, path}], anchor, more}`；不带 anchor 只回当前锚点；锚点失效 410 `sync_anchor_expired` |
+| PUT | /api/v1/fp/content?root=&path=&if_version=\|if_absent=1 | 条件写入；版本不符 409 `conflict`（`detail.current` 为云端条目，云端已删除时 `detail.deleted`） |
 
 接口层身份规则（`internal/api`）：本机控制通道上的请求一律是本机所有者；对外服务上 Cookie 会话的非 GET 请求必须带 `X-Lemuni-CSRF` 且来源（Origin / Referer）是本站，响应头 `X-Lemuni-CSRF` 总是带当前令牌；`Authorization: Bearer lmdv_…` 为设备令牌；`lmd_…`（MCP 令牌）只能用于 `/mcp`。权限在 JSON 里一律用名字（`"read"` 等，解析时也接受 0–4 的整数）。
 
@@ -477,7 +486,7 @@ lemuni-drive version
 
 ### 15.3 事件
 
-SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`fs.changed`（目录变更）。
+SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）。
 
 ## 16. 后台服务与升级
 
@@ -545,6 +554,7 @@ lemuni-drive-core/
     mount/                虚拟盘（mount_linux/fuse_linux、mount_darwin/nfsserver、mount_windows/cgofs、webdav）
     vfscache/             挂载用的块缓存（4 MiB 块、LRU、延迟上传、崩溃恢复）
     placeholder/          系统级占位（cfapi_windows）
+    fileprovider/         系统级占位的公共部分：条目标识、版本、跟踪目录、持久化变更日志（File Provider / Cloud Files 共用）
     remote/               远程服务器客户端（lemuni 驱动的传输层）
     auth/                 账号、密码、两步验证、会话、设备令牌、限速（复用 Lemi）
     tokens/               MCP 令牌与授权范围

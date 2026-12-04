@@ -22,24 +22,31 @@
 6. **网页端永久删除**：用 `/v3/batch` 子请求 `/file/delete`；单独的 `/v3/file/delete` 未查证，没有使用。
 7. **文件名限制**：没有查到官方禁止字符清单，`Features.ForbiddenChars` 暂为空，名称上限按 1024 字节声明。
 8. **开放平台扫码内容**：二维码内容用 `https://www.alipan.com/o/oauth/authorize?sid=<sid>`（官方扫码授权页）；服务端同时返回的 `qrCodeUrl` 是图片地址，没有使用。
+9. **内嵌登录页（web_login，2026-12-04 查证）**：`www.alipan.com/sign/in` 由 `g.alicdn.com/aliyun-drive-fe/h5-sign/1.1.4` 渲染，读其公开的前端脚本确认：登录成功后令牌 JSON 用键 `token` 存进 `localStorage`（勾选「记住登录」）或 `sessionStorage`，含 `refresh_token`；登录框在 iframe 里，令牌写在 www.alipan.com 主框架的存储。社区脚本（如 scriptcat 的签到脚本）也用 `JSON.parse(localStorage.getItem('token')).refresh_token` 取令牌。**尚未用真实账号在内嵌浏览器里走通**；不确定点：登录后若弹出「设备数量超限」管理页，令牌已保存但用户可能需要先处理；有社区工具提到网页端令牌有防盗链检测（我们换令牌只调 auth.alipan.com，与扫码登录得到的令牌同一类，预计不受影响）；前端改版可能改键名，届时更新 `webLoginJS`。
 
 ## 配置
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `login_mode` | select，Endpoint | `web_qrcode`（默认，网页扫码）/ `openapi`（开放平台） |
+| `login_mode` | select，Endpoint | `web_qrcode`（默认，网页扫码）/ `web_login`（内嵌阿里云盘官方登录页，只有图形客户端能用）/ `paste_token`（粘贴网页版 refresh_token）/ `openapi`（开放平台）。前三种都是网页模式 |
 | `client_id` | text，Endpoint | 开放平台应用 ID（仅 openapi） |
 | `client_secret` | password，Secret | 开放平台应用密钥（仅 openapi） |
 | `drive` | select | `backup`（备份盘，默认）/ `resource`（资源库） |
 | `root_folder_id` | text，高级 | 作为存储根的文件夹 file_id，默认 `root` |
 | `drive_id` | text，高级 | 直接指定 drive_id，覆盖 `drive` |
-| `refresh_token` | password，Secret，FromAuth | 扫码后自动填写 |
+| `refresh_token` | password，Secret，FromAuth | 登录后自动填写（`paste_token` 在登录步骤里粘贴） |
 | `user_id` / `nickname` | text，FromAuth | 扫码后自动填写 |
 | `device_id` / `device_key` | FromAuth（`device_key` 为 Secret） | 网页端设备会话，首次连接自动生成并保存 |
 
 ## 登录（vfs.Authenticator）
 
 - **web_qrcode**：`GET passport/newlogin/qrcode/generate.do` 拿 `t`、`ck`、`codeContent`（二维码内容）；每 2 秒 `POST query.do`（表单 `t`、`ck`）。状态 `NEW` → `waiting_scan`，`SCANED` → `scanned`，`CONFIRMED` → 解 `bizExt` 得到 `pds_login_result.refreshToken`，`Kind=done`；`EXPIRED` → `expired`；`CANCELED` → `failed`。本地另有 5 分钟兜底过期。
+- **web_login**（`web_login.go`，契约见 docs/drivers.md §3.2）：下发 `webview` 步骤
+  - `url`：`https://www.alipan.com/sign/in`（网页版登录页；页面里嵌 passport.alipan.com 的登录框，支持账号密码、短信、扫码与第三方账号）；
+  - `success_js`（在主框架执行，只读）：读 `sessionStorage.getItem('token') || localStorage.getItem('token')`，JSON 解析后返回 `{"refresh_token", "user_id", "nick_name"}` 的 JSON 文本（不返回 access_token），读不到返回空串；
+  - 不需要 Cookie（`success_cookies`、`cookie_domains` 为空），`timeout_sec` 900，`user_agent` 空。
+  - 驱动收到 `webview_result`（也接受单独的令牌字符串）后检查令牌形状（字母数字与 `._-`，16～4096 字符），用网页模式的 `POST auth.alipan.com/v2/account/token`（grant_type=refresh_token）换一次确认有效，保存**换回来的新 refresh_token**（旧的可能随之失效，客户端登录完应清掉内嵌浏览器数据），并补上 user_id / 昵称。之后的设备会话（首次连接自动生成 device_id / device_key）与文件操作和扫码登录完全相同。令牌接口 4xx → `failed`；网络错误 → 可重新提交。
+- **paste_token**：登录步骤是 `Kind=input`，字段 `refresh_token`（Secret）。用户在已登录 www.alipan.com 的浏览器开发者工具控制台执行 `JSON.parse(localStorage.token || sessionStorage.token).refresh_token`，复制结果（不含引号）。校验与保存同 web_login；无效时停在输入步骤并提示。开放平台工具得到的令牌不能用在这里。
 - **openapi**：`POST /oauth/authorize/qrcode`（client_id、client_secret、scopes `user:base file:all:read file:all:write`）得到 `sid`；轮询 `GET /oauth/qrcode/{sid}/status`：`WaitLogin` / `ScanSuccess` / `LoginSuccess`（带 `authCode`）/ `QRCodeExpired`；成功后用 `authorization_code` 换 refresh_token，并尽量补上 user_id 与昵称。client_id / secret 错误报 `ErrInvalidConfig`。
 
 ## 令牌与会话

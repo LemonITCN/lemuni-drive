@@ -1,7 +1,10 @@
 // Package aliyundrive 是阿里云盘驱动（docs/drivers/aliyundrive.md）。
 //
-// 两种登录方式：
+// 登录方式：
 //   - web_qrcode：阿里云盘网页 / App 扫码拿 refresh_token，走网页端接口（api.alipan.com），带设备会话签名；
+//   - web_login：客户端内嵌阿里云盘官方登录页（账号密码、短信、扫码、第三方），登录后从页面存储里取 refresh_token，之后同 web_qrcode；
+//     只有图形客户端能用（AuthInfo.WebViewModes），Web 界面与命令行看不到；
+//   - paste_token：粘贴网页版的 refresh_token，校验后同 web_qrcode；
 //   - openapi：阿里云盘开放平台（openapi.alipan.com），用户自己的 client_id / client_secret 扫码授权。
 //
 // 阿里云盘按 file_id 寻址，驱动内部维护「路径 → file_id」缓存（pathcache.go）。
@@ -18,8 +21,10 @@ import (
 )
 
 const (
-	modeWeb  = "web_qrcode"
-	modeOpen = "openapi"
+	modeWeb      = "web_qrcode"
+	modeWebLogin = "web_login"
+	modeToken    = "paste_token"
+	modeOpen     = "openapi"
 
 	driveBackup   = "backup"
 	driveResource = "resource"
@@ -71,7 +76,7 @@ var (
 )
 
 func (driver) Info() vfs.DriverInfo {
-	webOnly := map[string]any{"login_mode": modeWeb}
+	webOnly := map[string]any{"login_mode": []string{modeWeb, modeWebLogin, modeToken}}
 	openOnly := map[string]any{"login_mode": modeOpen}
 	return vfs.DriverInfo{
 		ID:      "aliyundrive",
@@ -80,15 +85,21 @@ func (driver) Info() vfs.DriverInfo {
 		Group:   "netdisk",
 		Network: true,
 		Icon:    "aliyundrive",
-		Auth:    &vfs.AuthInfo{Modes: []string{modeWeb, modeOpen}, ModeField: "login_mode"},
+		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeWebLogin, modeToken, modeOpen}, ModeField: "login_mode",
+			WebViewModes: []string{modeWebLogin}},
 		Fields: []vfs.Field{
 			{Key: "login_mode", Label: "登录方式", LabelEN: "Login method", Type: "select", Required: true, Default: modeWeb, Endpoint: true,
 				Options: []vfs.Option{
 					{Value: modeWeb, Label: "网页扫码登录", LabelEN: "Scan QR code (web)"},
+					{Value: modeWebLogin, Label: "阿里云盘官方登录页（账号密码 / 短信 / 第三方）", LabelEN: "Aliyun Drive sign-in page (password / SMS / third party)"},
+					{Value: modeToken, Label: "粘贴 refresh_token", LabelEN: "Paste refresh_token"},
 					{Value: modeOpen, Label: "开放平台授权", LabelEN: "Open platform"},
 				},
-				Help:   "网页扫码登录：用阿里云盘 App 扫码，无需申请开发者。开放平台授权：需要在阿里云盘开放平台创建应用，填入自己的 client_id 与 client_secret 后扫码授权。",
-				HelpEN: "Web: scan with the Aliyun Drive app. Open platform: requires your own client_id and client_secret from the Aliyun Drive open platform."},
+				Help: "网页扫码登录：用阿里云盘 App 扫码，无需申请开发者。阿里云盘官方登录页：在客户端里打开阿里云盘自己的登录页面，" +
+					"可用账号密码、短信验证码、扫码或第三方账号登录，安全验证由你在页面里完成（只有电脑与手机客户端能用）。" +
+					"粘贴 refresh_token：从已登录阿里云盘网页版的浏览器里复制。开放平台授权：需要在阿里云盘开放平台创建应用，填入自己的 client_id 与 client_secret 后扫码授权。",
+				HelpEN: "Web: scan with the Aliyun Drive app. Sign-in page (desktop and mobile clients only): password, SMS, QR or third-party accounts. " +
+					"Paste refresh_token: copy it from a browser signed in to the Aliyun Drive web app. Open platform: requires your own client_id and client_secret."},
 			{Key: "client_id", Label: "Client ID", LabelEN: "Client ID", Type: "text", ShowIf: openOnly, Endpoint: true,
 				Help: "阿里云盘开放平台应用的 client_id（App ID）。", HelpEN: "client_id of your open platform app."},
 			{Key: "client_secret", Label: "Client Secret", LabelEN: "Client Secret", Type: "password", Secret: true, ShowIf: openOnly,
@@ -104,7 +115,8 @@ func (driver) Info() vfs.DriverInfo {
 			{Key: "drive_id", Label: "Drive ID", LabelEN: "Drive ID", Type: "text", Advanced: true,
 				Help: "直接指定 drive_id，填写后忽略「空间」选项。", HelpEN: "Explicit drive_id; overrides the Drive option."},
 			{Key: "refresh_token", Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
-				Help: "扫码登录后自动填写，加密保存。令牌失效时重新扫码即可。", HelpEN: "Filled in by QR login."},
+				Help:   "登录后自动填写，加密保存。选「粘贴 refresh_token」时在登录步骤里粘贴网页版的 refresh_token。令牌失效时重新登录即可。",
+				HelpEN: "Filled in after sign-in. With \"Paste refresh_token\", paste the web app refresh_token in the sign-in step."},
 			{Key: "user_id", Label: "用户 ID", LabelEN: "User ID", Type: "text", FromAuth: true, Advanced: true},
 			{Key: "nickname", Label: "昵称", LabelEN: "Nickname", Type: "text", FromAuth: true, Advanced: true},
 			{Key: "device_id", Label: "设备 ID", LabelEN: "Device ID", Type: "text", FromAuth: true, Advanced: true, ShowIf: webOnly},
@@ -140,7 +152,7 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "缺少 HTTP 客户端")
 	}
 	if cfg.String("refresh_token") == "" {
-		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "尚未登录，请先扫码登录")
+		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "尚未登录，请先登录")
 	}
 	if mode == modeOpen {
 		if err := cfg.Require("client_id", "client_secret"); err != nil {

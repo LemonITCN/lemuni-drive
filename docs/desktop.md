@@ -1,0 +1,331 @@
+# LemuniDrive 原生客户端契约
+
+本文是 LemuniDrive 三端原生图形客户端（macOS / Windows / Linux 图形版）的共同契约。三端界面、守护进程里为客户端加的接口都照这里实现；改握手、占位同步协议、界面清单之前先改这里。数据格式、接口总表、权限规则仍以 `docs/spec.md` 为准（本文引用为「spec §n」）。
+
+## 1. 定位与原则
+
+- 原生桌面客户端：拥有 Web 界面（`lemuni-drive-web`）的全部「使用 + 管理」功能（spec §10.4），另外承担 Web 做不到的系统集成：菜单栏 / 托盘、系统级占位（Finder 侧栏 / 资源管理器导航窗格）、开机自启、守护进程生命周期。**不是**把网页包一层，也不嵌 WebView。
+- 三端各写一套原生界面：macOS Swift 6 + AppKit（SwiftPM，纯代码界面），Windows C# WPF（.NET Framework 4.8，纯代码界面），Linux Rust + GTK4。
+- **界面只经本机控制通道调用守护进程的 HTTP 接口**（spec §3、§14、§15），与 Web、菜单、命令行、MCP 用的是同一套接口；不读写数据库、不直接调用驱动、不自己算权限。权限、审计、驱动、传输、挂载都只有守护进程里的一处实现。
+- **公共逻辑尽量放在 Go 内核**：驱动表单（`/drivers` 的字段声明）、扫码登录步骤、错误文案（接口错误的 `message` 已是给人看的话）、占位同步的标识 / 版本 / 增量（§9）、版本协商（§4.3）。界面只做原生控件、原生绘制与系统集成。界面里需要而接口还没有的能力，先在内核加接口（并写进 spec §15.1 与本文 §12），不在某一端单独实现。
+- 界面专业克制，像系统自带的应用（参照 Finder、Transmit、Google Drive for desktop）：图标用 SF Symbols（macOS）/ Segoe Fluent Icons（Windows）/ 符号图标主题（GTK），与 Web 同名图标语义一致，不用 emoji；不铺解释性小字，说明进「i」气泡；中英双语；浅色 / 深色跟随系统。
+- 体积：界面层目标 macOS ≤ 8 MB（通用二进制）、Windows ≤ 4 MB、Linux ≤ 8 MB；内核是同一个 `lemuni-drive` 程序（约 30 MB）。
+
+## 2. 端与最低系统
+
+| | macOS | Windows | Linux 图形版 |
+|---|---|---|---|
+| 工程 | `lemuni-drive-macos/`（SwiftPM） | `lemuni-drive-windows/`（`LemuniDrive.csproj`） | `lemuni-drive-linux/`（Cargo） |
+| 语言 / 框架 | Swift 6 + AppKit；File Provider 扩展同为 Swift | C# + WPF，.NET Framework 4.8，界面全部用代码构建 | Rust + gtk4-rs |
+| 最低系统 | macOS 13 | Windows 10 1709（x64、ARM64） | GTK 4.6 起（Ubuntu 22.04、Debian 12、Fedora 36 起） |
+| 架构 | arm64 + x86_64 通用二进制（界面、扩展、内核都是） | x64、ARM64 | x86_64、aarch64 |
+| 菜单栏 / 托盘 | `NSStatusItem` | WinForms `NotifyIcon` | StatusNotifierItem（D-Bus）；桌面不支持时隐藏 |
+| 系统级占位 | File Provider 扩展（§9.2） | Cloud Files 同步根（§9.3，内核 `internal/placeholder` 实现） | 无（虚拟盘 + 缓存，spec §9.2） |
+| 第三方库 | 无 | 无 | gtk4、zbus、serde_json |
+
+## 3. 进程模型
+
+```
+┌──────────────────────────┐ 本机控制通道（HTTP over Unix socket / 命名管道）┌───────────────────────────────┐
+│ 界面 LemuniDrive          │ ─────────────────────────────────────────────▶ │ 守护进程 lemuni-drive-core     │
+│  ├ 主窗口                 │ ◀──── SSE 事件流 /api/v1/events ────────────── │ daemon（每个系统用户一个）     │
+│  └ 菜单栏 / 托盘          │                                                │  见 spec §3                    │
+└──────────────────────────┘                                                └───────────────────────────────┘
+┌──────────────────────────┐                                                        ▲
+│ File Provider 扩展（Mac） │ ── 本机控制通道（独立进程，由系统按需拉起）──────────┘
+└──────────────────────────┘
+```
+
+- **守护进程不是界面的子进程**：挂载、定时任务、对外服务、占位同步在界面关闭后都要继续运行。界面退出时**不**停止守护进程；「退出 LemuniDrive 并停止后台服务」是菜单里单独的一项（调 `POST /api/v1/daemon/stop`）。
+- **界面启动时确保守护进程在运行**：
+  1. 按 §5 的规则找到数据目录与 socket / 管道；连得上就进入握手（§4.3）。
+  2. 连不上时找安装包里的内核（§6），以 `lemuni-drive-core daemon --detach` 拉起（`--detach` 就绪后才返回，最多 30 秒；返回非零时把它的标准错误显示给用户，并提供「查看日志」= `<数据目录>/logs/daemon-console.log`）。
+  3. 拉起后重新连接并握手。界面自己不重试超过一次，避免与开机自启服务抢锁；`daemon.lock` 被占用而通道连不上（守护进程卡死）时显示「后台服务没有响应」，给出「强制重新启动」（结束占锁进程后重新拉起）。
+- **版本不一致**：按握手结果的 `action`（§4.3）提示：本安装包的旧内核仍在运行时提示「重新启动后台服务」（调 `/daemon/stop`，等 socket 消失，再按上面拉起）；另外安装的守护进程（例如 `lemuni-drive service install` 装的无头版）协议兼容时不打扰，只在「关于」里显示两者版本；协议不兼容时整窗显示原因与处理办法，不进入主界面。
+- **单实例**：每个系统用户只运行一个界面进程（macOS 用 `NSRunningApplication` 判断后激活已有实例；Windows 用命名互斥量 `Local\LemuniDrive-UI` + 窗口消息；Linux 用 `GApplication` 的唯一实例）。
+- **断线**：通道断开（守护进程被停止或崩溃）时主窗口顶部出现横条「后台服务已停止」与「启动」按钮，不自动无限重启；SSE 断开后每 2 秒重连，重连成功后全量刷新当前页。
+- 开发时可以用环境变量 `LEMUNI_CORE` 指定内核路径、`LEMUNI_DATA_DIR` 指定数据目录（与内核同一个变量，spec §4.2）。
+
+## 4. 本机控制通道
+
+### 4.1 连接方式
+
+| 平台 | 地址 | 客户端实现 |
+|---|---|---|
+| macOS | `<数据目录>/daemon.sock`（Unix socket，0600，目录 0700） | `Network.framework` 的 `NWConnection(to: .unix(path:))` 上自写 HTTP/1.1（请求 `Host: lemuni-drive`）；或 `URLSession` 不支持 Unix socket，因此不用它 |
+| Windows | 命名管道 `\\.\pipe\lemuni-drive-<用户 SID>` | `NamedPipeClientStream` 上自写 HTTP/1.1 |
+| Linux | 同 macOS | `std::os::unix::net::UnixStream` 上的 HTTP/1.1（`hyper` 的 client 连接器或自写最小实现） |
+
+- 每个请求一条连接（或 keep-alive 复用），HTTP/1.1，JSON 正文；事件流 `GET /api/v1/events` 用一条长连接读 SSE（`text/event-stream`，按空行分帧）。
+- 身份：守护进程用 `LOCAL_PEERCRED` / `SO_PEERCRED` / 管道客户端令牌核对对端用户（spec §12.1），通过即本机所有者；**不需要登录，不带 Cookie，不需要 CSRF**。
+- 大文件上传下载直接用 `PUT/GET /api/v1/fs/content`（支持 Range）与断点续传接口（spec §15），流式读写，不整块进内存。
+- 所有调用异步，不阻塞主线程；超时：普通请求 30 秒、列目录 60 秒、等待任务按接口参数。
+
+### 4.2 数据目录
+
+界面与守护进程用同一个数据目录（spec §4.1 的默认位置：macOS `~/Library/Application Support/LemuniDrive`、Windows `%LOCALAPPDATA%\LemuniDrive`、Linux `~/.local/share/lemuni-drive`）。这样命令行、菜单、Web 与桌面客户端看到的是同一套存储与设置。界面自己的偏好（窗口位置、侧栏宽度、列表视图）存在平台惯常的位置（macOS `UserDefaults`、Windows `%LOCALAPPDATA%\LemuniDrive\ui.json`、Linux `GSettings` 或 `$XDG_CONFIG_HOME/lemuni-drive/ui.json`），不进守护进程。
+
+### 4.3 握手与版本协商
+
+界面连上通道后第一个请求：
+
+`POST /api/v1/client/hello`（只限本机控制通道）
+
+```json
+{"name": "LemuniDrive", "platform": "macos", "version": "0.2.0", "protocol": 1,
+ "core_path": "/Applications/LemuniDrive.app/Contents/Helpers/lemuni-drive-core"}
+```
+
+返回：
+
+```json
+{"product": "LemuniDrive", "version": "0.2.0", "commit": "…", "protocol": 1, "min_client_protocol": 1,
+ "os": "darwin", "arch": "arm64", "pid": 1234, "executable": "/Applications/…/lemuni-drive-core",
+ "data_dir": "/Users/…/LemuniDrive", "started_at": "2026-12-04T10:00:00Z",
+ "features": ["fileprovider", "mounts", "update", "server", "jobs"],
+ "compatible": true, "same_version": true, "bundled_core": true, "action": "none", "message": ""}
+```
+
+- `protocol` 是本机控制通道协议版本（内核常量 `api.ClientProtocol`，当前 1）。接口只增不改时不升；删改了界面依赖的接口或语义时升，并把 `min_client_protocol` 提到仍兼容的最低值。
+- `bundled_core`：守护进程的可执行文件（解析符号链接后）就是界面传来的 `core_path`（macOS / Windows 不区分大小写比较）。
+- `action`：
+
+| 值 | 条件 | 界面行为 |
+|---|---|---|
+| `none` | 协议兼容；版本相同，或守护进程是另外安装的 | 进入主界面 |
+| `restart_daemon` | 守护进程是本安装包的内核，但版本与界面不同（升级了 .app 而旧守护进程还在运行）；或界面协议更新而守护进程是本包的旧内核 | 横条提示「后台服务需要重新启动以完成更新」+「立即重启」；`compatible` 为 false 时直接重启，不进主界面 |
+| `upgrade_daemon` | 界面协议比守护进程新，守护进程是另外安装的 | 整窗说明：先升级那份 `lemuni-drive`（`lemuni-drive update`）或停掉它改用本包的内核 |
+| `upgrade_client` | 界面协议低于 `min_client_protocol` | 整窗说明：升级 LemuniDrive |
+
+- 其余信息（版本、平台、能力）照旧用 `GET /api/v1/info`；`features` 决定界面是否显示对应入口（例如没有 `mounts` 时不显示挂载页）。
+
+## 5. 程序位置与安装包布局
+
+| 平台 | 界面程序 | 内核（守护进程） | 系统集成 |
+|---|---|---|---|
+| macOS | `LemuniDrive.app/Contents/MacOS/LemuniDrive` | `LemuniDrive.app/Contents/Helpers/lemuni-drive-core` | `LemuniDrive.app/Contents/PlugIns/LemuniDriveFileProvider.appex`（File Provider 扩展） |
+| Windows | `<安装目录>\LemuniDrive.exe` | `<安装目录>\lemuni-drive-core.exe` | 同步根注册与右键菜单由 `LemuniDrive.exe` 完成；WinFsp 运行库由安装程序安装 |
+| Linux | `/opt/lemuni-drive/LemuniDrive`（deb / rpm）或 AppImage 内 | 同目录 `lemuni-drive-core` | `.desktop` 文件、图标 |
+
+- 内核在安装包里叫 `lemuni-drive-core`（spec §3），避免与界面程序在不区分大小写的文件系统上重名；它就是无头版的同一个程序，可以单独运行任何子命令。可执行文件名为 `lemuni-drive-core` 时内核拒绝单独自升级（spec §16），升级跟随客户端整包。
+- **命令行软链**：客户端在「设置 → 通用」提供「安装命令行工具」：
+  - macOS：建软链 `/usr/local/bin/lemuni-drive → LemuniDrive.app/Contents/Helpers/lemuni-drive-core`（`/usr/local/bin` 不可写时改用 `~/.local/bin` 并提示加入 PATH；不提权）；
+  - Windows：把安装目录里的 `bin\lemuni-drive.cmd`（转调 `lemuni-drive-core.exe`）加入用户 PATH；
+  - Linux：deb / rpm 安装时建 `/usr/bin/lemuni-drive` 软链；AppImage 提示手动建。
+  软链名是 `lemuni-drive`，但它指向 `lemuni-drive-core`，因此 `lemuni-drive update` 会提示「随客户端升级」。
+- macOS 包内其余：`Contents/Info.plist`（Bundle ID `cn.lemonit.lemunidrive`，`LSUIElement` 为 false，`LSMinimumSystemVersion` 13.0）、`Contents/Resources/AppIcon.icns`、`Contents/Resources/{zh-Hans,en}.lproj`。扩展 Bundle ID `cn.lemonit.lemunidrive.fileprovider`，与主程序同一个 App Group（扩展连守护进程的 socket、扩展日志、域记录与「始终保留」记录都放在组容器里，§9.2）。App Group 的取值：用带团队 ID 的苹果证书签名时为 `<团队 ID>.cn.lemonit.lemunidrive`（不需要描述文件），自签 / 临时签名时为 `group.cn.lemonit.lemunidrive`；实际值写进主程序与扩展 Info.plist 的 `LemuniDriveAppGroup`，两边必须一致（`FileProvider/build.sh` 自动推断并输出两份 entitlements）。
+- 签名（spec §9.2、§18）：主程序与内核用 20 年自签名证书「LemuniDrive Code Signing」；File Provider 扩展的签名实测结论与建议见 §9.2「签名与权限」。
+
+## 6. 主窗口
+
+### 6.1 布局
+
+- 左侧边栏（与 Web 的 `AppShell` 导航一一对应，分三组）：
+  - 文件：文件、传输（徽标为进行中的任务数）、回收站、定时任务；
+  - 存储：存储、挂载（管理员）、远程服务器（本机所有者）；
+  - 管理：账号（管理员）、审计（管理员）、设置（管理员）。
+  底部是当前身份（本机所有者 / 管理的服务器名）与「关于」。
+- 右侧内容区：工具栏（macOS 统一标题栏工具栏 `NSToolbar`；Windows 窗口内工具栏；GTK 标题栏 `HeaderBar`），内容按页切换。
+- 「管理服务器」模式（spec §11）：在远程服务器页选「管理」后，侧栏顶部显示服务器名与「返回本机」，各页数据改经 `/api/v1/remotes/{id}/proxy/...` 取得，页面与本机完全相同（Web 的 `ui.managing` 同一逻辑）。
+- 窗口最小 900 × 560；记住大小、位置、侧栏宽度。
+
+### 6.2 功能清单（必须与 Web 逐项一致）
+
+以 `lemuni-drive-web/src/views` 为准，三端都要实现（实现时打开对应 Vue 文件对照，接口与行为照搬，界面用原生控件重新设计）：
+
+| 页 | Web 位置 | 接口（spec §15.1） | 要点 |
+|---|---|---|---|
+| 文件浏览 | `views/files/*` | `/fs/*`、`/uploads`、`/shares`、`/quota` | 面包屑、列表 / 图标视图、排序、多选、拖拽上传（文件与文件夹，大文件走断点续传）、下载到本机（存储 → 本机，用 `download` 传输任务或流式下载）、新建文件夹、改名、复制 / 移动（跨存储自动转任务）、删除进回收站、搜索（`/fs/find`）、属性（哈希、直链）、分享、预览（图片 / 视频 / 音频 / PDF / 文本 / Markdown / 代码；macOS 用 Quick Look，Windows 用预览处理程序或内置查看器，GTK 用内置查看器）、根目录显示存储与远程服务器及其状态（需要重新登录的醒目标记） |
+| 传输 | `views/TransfersView.vue` | `/tasks*`、事件 `task.progress`、`task.done` | 进行中 / 已完成 / 失败分组，速度、剩余时间，取消、重试、打开所在位置 |
+| 回收站 | `views/TrashView.vue` | `/trash*` | 按存储筛选，还原（冲突策略）、永久删除、到期时间 |
+| 定时任务 | `views/JobsView.vue` | `/jobs*` | copy / sync / backup / upload 四类，cron 或间隔，过滤条件，运行记录 |
+| 存储管理与扫码登录 | `views/StoragesView.vue` | `/drivers`、`/storages*`、`/storages/*/login/*` | 驱动表单按 `/drivers` 的字段声明通用渲染（不为某个驱动写死字段），密钥字段只写不读，测试连接，扫码登录（二维码由界面用原生库生成：macOS `CIQRCodeGenerator`，Windows 内置 QR 编码，GTK 用 `qrcode` crate），状态与重新登录 |
+| 挂载 | `views/MountsView.vue` | `/mounts*` | 方式（`/mounts/backends`）、挂载点选择（Mac 默认 `~/LemuniDrive/<名字>`、Windows 盘符）、缓存模式、只读、释放缓存 / 固定、失败重试；另有「系统级占位」一栏（§9：Mac 的 File Provider 域、Windows 同步根）在这里新建与移除 |
+| 远程服务器与管理代理 | `views/RemotesView.vue` | `/remotes*` | 添加（地址、账号、密码、两步验证码；明文 http 二次确认）、重新登录、删除、进入「管理服务器」模式 |
+| 账号与授权 | `views/admin/UsersView.vue` | `/admin/users*`、`/grants` | 新建、停用、重置密码 / 两步验证、解锁、按存储授权（read / write / delete / manage + 子目录） |
+| 个人与 MCP 令牌 | `views/me/*` | `/me*`、`/me/tokens*` | 改密码、两步验证与恢复码、登录设备；MCP 令牌新建（只显示一次）、授权范围编辑、吊销；AI 客户端接入配置（Claude Code、Cursor、Codex 等）一键复制（同 `lemuni-drive token` 与交互式菜单生成的片段） |
+| 审计 | `views/admin/AuditView.vue` | `/admin/audit*` | 检索、筛选、导出 CSV |
+| 设置 | `views/SettingsView.vue` | `/settings`、`/server` | 全部内核设置（回收站天数、时区、本机目录白名单、本机默认 AI 权限、自动升级等）、对外服务开关与监听 / 反向代理（初始化流程含两步验证绑定二维码）；另有客户端自己的页：通用（开机启动、关窗行为、命令行工具）、外观 |
+| 关于与更新 | `views/AboutView.vue` | `/info`、`/update*`、`/client/hello` | 界面版本与守护进程版本、数据目录（在 Finder / 资源管理器中显示）、日志、检查更新（客户端整包升级，§10） |
+
+### 6.3 交互规范
+
+- 快捷键遵循平台习惯：macOS ⌘，Windows / Linux Ctrl。新建文件夹 ⌘⇧N、改名 回车（Mac）/ F2、删除 ⌘⌫ / Delete、刷新 ⌘R / F5、搜索 ⌘F、上一级 ⌘↑ / Alt+↑、复制路径 ⌥⌘C、设置 ⌘, / Ctrl+,。
+- macOS 有完整系统菜单栏（LemuniDrive、文件、编辑、显示、前往、窗口、帮助）。
+- 网络错误就地显示（列表区域内的空状态 + 重试），不连续弹对话框；接口错误直接显示 `error.message`。
+- 无障碍：控件有可访问名称；列表全键盘可操作。
+
+## 7. 菜单栏 / 托盘
+
+- 图标：单色模板图标（macOS 模板图像随菜单栏深浅变色；Windows 按任务栏主题），状态用图标变体表示：空闲、同步 / 传输中（动画或带点）、需要处理（存储需要重新登录、上传失败、守护进程停止）。
+- 菜单内容：
+  1. 状态行：「已是最新」/「正在传输 3 项，12.4 MB/s」/「2 个存储需要重新登录」（点开主窗口对应页）；
+  2. 最近传输（最多 5 项，进度条）；
+  3. 挂载点与占位目录：每项一行，点击在 Finder / 资源管理器中打开；
+  4. 「暂停全部传输」/「继续」（暂停在内核实现前先隐藏，spec §8.2 暂停为二期）；
+  5. 对外服务：开 / 关、复制访问地址；
+  6. 打开 LemuniDrive、设置…、退出 LemuniDrive、退出并停止后台服务。
+- 数据来源：事件流（`task.progress`、`task.done`、`storage.status`、`mount.status`、`fp.changed`、`server.status`、`update.available`）+ 打开菜单时刷新一次 `/tasks?state=running`、`/mounts`。
+
+## 8. 关窗口行为
+
+| 平台 | 选项（客户端设置 `close_action`） | 默认 |
+|---|---|---|
+| macOS | 「保留在菜单栏」`menubar`（关窗后程序坞图标消失，菜单栏图标保留）；「保留在程序坞」`dock`；「退出界面」`quit` | `menubar` |
+| Windows | 「最小化到系统托盘」`tray`；「退出界面」`quit` | `tray` |
+| Linux | 「最小化到系统托盘」`tray`（桌面不支持托盘时不可选）；「退出界面」`quit` | 支持托盘时 `tray`，否则 `quit` |
+
+- 无论哪种，**守护进程都继续运行**（挂载、占位、定时任务、对外服务不受影响）。「退出界面」只结束界面进程；第一次选择退出时用一次性提示说明「后台服务仍在运行，可在菜单栏 / 托盘或设置里停止」。
+- 停止守护进程前，若有进行中的传输、未上传完的缓存文件（`/mounts` 的 pending）、对外服务开着，先列出并确认。
+- 开机启动：设置 → 通用「登录时打开 LemuniDrive」（macOS `SMAppService.mainApp`；Windows 注册表 `HKCU\...\Run`；Linux `~/.config/autostart`）。它只负责界面；守护进程开机自启用 `lemuni-drive service install`（spec §16），设置页里也有开关（调用内核的 `service install|uninstall`，以子进程运行 `lemuni-drive-core service …`）。
+
+## 9. 系统级占位（spec §9.2）
+
+### 9.1 公共模型
+
+两个平台的系统框架模型相近：系统按需向我们要「目录内容」「某个条目」「文件内容」，并需要我们告诉它「哪些东西变了」。公共部分全部在内核 `internal/fileprovider`，经 §12 的 `/api/v1/fp/*` 接口提供：
+
+| 概念 | LemuniDrive | macOS File Provider | Windows Cloud Files |
+|---|---|---|---|
+| 根 / 域 | 一个统一命名空间目录：一个存储（`/百度网盘`）、存储里的子目录、远程服务器上的目录（`/nas/照片`）。也允许 `/`（全部） | `NSFileProviderDomain`，`identifier` = 根的 `domain_id`，`displayName` = 根目录名 | 同步根，ID `LemuniDrive!<用户 SID>!<domain_id>`，目录 `%USERPROFILE%\LemuniDrive\<名字>` |
+| 条目标识 | `id`：驱动给内部 ID（百度 fs_id、阿里云盘 file_id）时由「存储名 + 驱动 ID」派生（`i…`），改名移动后不变；否则由统一路径派生（`p…`），改名移动表现为「删除旧的 + 新增」。根自身为 `root` | `NSFileProviderItemIdentifier`（根为 `.rootContainer`） | 占位的 `FileIdentity`（写入 `id`） |
+| 父标识 | `parent_id`（根下的条目为 `root`） | `parentItemIdentifier` | 由目录层级体现 |
+| 版本 | `content_version`（大小 + 修改时间毫秒；修改时间未知时用后端哈希 / ETag）、`metadata_version`（内容版本 + 名字 + 父目录） | `NSFileProviderItemVersion(contentVersion:metadataVersion:)`（UTF-8 字节） | 存进占位的 `FileIdentity`，比较决定是否需要重新下载 |
+| 同步锚点 | `anchor`：`v1.<纪元>.<序号>` | `NSFileProviderSyncAnchor`（UTF-8 字节） | 内核自用（cfapi 由内核实现，§9.3） |
+
+- **内容版本为什么不直接用哈希**：同一个文件经「列目录」与「单个查询」拿到的哈希集合常常不同（对象存储列表给 ETag、单个查询给更多），把哈希算进去会让版本来回跳、产生假的「已修改」。修改时间未知（零值）的后端才用哈希 / ETag。
+- **工作集**：系统枚举过的目录（调用过 `/fp/list`）记为「跟踪目录」，只对跟踪目录生成变更；30 天没再列过的目录不再跟踪（根目录除外）。这与 File Provider 的工作集语义一致：系统没见过的目录，用户打开时会重新枚举。
+- **变更日志**（`<数据目录>/fileprovider.db`，独立于元数据库，可随时删除重建——删除后旧锚点全部失效，客户端重新枚举）：
+  - 扫描一个跟踪目录 = 列出全部子项（翻完所有页，上限 10 万）与上次记录比对，新增 / 修改写 `update`，消失写 `delete`（目录只写自身，删除目录即删除其子树），记录自增序号；
+  - 触发扫描：引擎的 `fs.changed` 事件（经本机写入时立即知道，防抖 1 秒）；定期全量比对（每分钟取最久没比对的 20 个跟踪目录，单个目录间隔至少 10 分钟，发现在别处——网页版网盘、其他设备——做的修改）；系统列目录；取变更前先扫描该根下已知有变化的目录；
+  - 有新变更时在事件总线发 `fp.changed`（`{root, domain_id, anchor}`），界面据此通知系统；
+  - 保留 30 天、每个根最多 5 万条；清理后早于清理点的锚点失效。
+- **身份**：占位同步以本机所有者身份访问存储，只在本机控制通道上提供；远程服务器上的目录也通过本机守护进程中转（spec §11），所以一样可以做成占位。
+
+### 9.2 macOS File Provider
+
+- 扩展：`LemuniDriveFileProvider.appex`，主类 `LemuniDriveFileProviderExtension` 实现 `NSFileProviderReplicatedExtension`（macOS 13 起）与 `NSFileProviderCustomAction`，经本机控制通道（同 §4.1 的 HTTP/1.1 over Unix socket）调用守护进程。代码在 `lemuni-drive-macos/FileProvider/`（独立 SwiftPM 包：`Sources/Kit` 通道客户端与纯映射逻辑、`Sources/Extension` 扩展、`Sources/Main` 入口、`Shared` 主程序用的域管理；主程序的 Package.swift 也可以把 `FileProvider/Sources` 当成一个单模块可执行目标编译，两种方式都能编出扩展），不依赖主程序的 `LemuniDriveKit`。扩展进程由系统按需拉起，不常驻；守护进程没在运行时扩展回 `NSFileProviderError(.serverUnreachable)`，系统稍后重试（扩展自己不拉起守护进程——它在沙盒里不能执行包外程序；守护进程由界面或开机自启服务保证）。
+- **扩展怎么连守护进程**（2026-12-04 在 macOS 27.2 上实测）：File Provider 扩展必须在 App Sandbox 里。沙盒进程 `connect` 数据目录里的 `daemon.sock`（`~/Library/Application Support/LemuniDrive/`）返回 `EPERM`，加 `temporary-exception.files.home-relative-path` 文件例外也一样（文件例外不管 Unix socket）；连 App Group 容器里的 socket 可以——临时签名、自签证书、Apple Development 证书三种签名下，带 App Group 的沙盒进程都能在组容器里 `bind` / `connect`，并能连上非沙盒进程在组容器里监听的 socket。因此：
+  - 守护进程在 `~/Library/Group Containers/<App Group>/daemon.sock` **另外**监听一个 socket（与数据目录里的 `daemon.sock` 同一套接口、同样核对对端 UID），这是内核侧唯一必需的改动（见下面「内核待办」）；
+  - 扩展按顺序找 socket：环境变量 `LEMUNI_FP_SOCKET`（开发、测试）→ 组容器里的 `daemon.sock` → 数据目录里的 `daemon.sock`（非沙盒时才连得上）。
+  - 不选「主程序经 XPC / NSFileProviderServiceSource 中转」：主程序退出后占位就不能用了，违背「守护进程常驻、界面可退出」（§3）；也不选 TCP 回环（无法核对对端用户）。
+- 域标识与根路径：系统的域标识就是内核的 `domain_id`；接口参数 `root` 要的是根路径，扩展第一次用到时查 `GET /fp/roots` 找到对应路径并缓存。主程序另在组容器的 `FileProvider/domains.json` 记下「域标识 → 根路径」，守护进程的 `fileprovider.db` 被删除重建后据此把系统里仍在的域重新登记（`domain_id` 由路径哈希派生，反推不出路径）。
+- 域管理（主程序做，现成代码在 `FileProvider/Shared/FileProviderDomains.swift`，产品 `LemuniDriveFPShared`）：用户在「挂载 → 系统级占位」里选一个目录新建：`POST /api/v1/fp/roots {path}` → 返回 `domain_id` → `NSFileProviderManager.add(NSFileProviderDomain(identifier: domain_id, displayName: 名字))`；移除时先 `NSFileProviderManager.remove(domain)`，再 `DELETE /api/v1/fp/roots?root=`。域出现在 Finder 侧栏「位置」下。主程序启动时调 `GET /api/v1/fp/roots`（同时让守护进程开始后台比对），与 `NSFileProviderManager.getDomains` 对账（`reconcile()`）：系统里有而守护进程没有、且 `domains.json` 知道路径的重新登记；不知道路径的（`orphanedDomains`）与守护进程有而系统里没有的（`missingDomains`）询问用户。
+- 枚举：
+  - `enumerator(for: .rootContainer / 目录标识)` → `GET /fp/list?root=&id=&cursor=&limit=`；`enumerateItems` 翻页（`next_cursor` 即 `NSFileProviderPage`）；第一页返回的 `anchor` 取自扫描开始之前，作为该枚举器的 `currentSyncAnchor`；
+  - `enumerator(for: .workingSet)` → `enumerateItems` 返回空（工作集由各目录的列表组成），`enumerateChanges(from:)` → `GET /fp/changes?root=&anchor=`，`update` 交给 `didUpdate`，`delete` 交给 `didDeleteItems`，`more` 为 true 时继续；`currentSyncAnchor` → `GET /fp/changes?root=`（不带 anchor 只回当前锚点）；
+  - 410 `sync_anchor_expired` → `NSFileProviderError(.syncAnchorExpired)`，系统会丢掉本地记录重新枚举。
+- 通知系统：主程序订阅事件流，收到 `fp.changed` 后对该域 `NSFileProviderManager(for:)?.signalEnumerator(for: .workingSet)`（防抖 1 秒）。主程序没在运行时由系统在用户浏览时自行枚举。
+- 条目：`item(for:)` → `GET /fp/item?root=&id=`（`root` 为 `.rootContainer`）；`Item` 映射：`filename` ← `name`，`contentType` 由扩展名推断（目录为 `.folder`），`documentSize` ← `size`，`contentModificationDate` ← `mod_time`，`itemVersion` ← 两个版本，`capabilities` 按根所在存储是否只读给出（只读存储只有读取与枚举）。
+- 按需下载：`fetchContents(for:version:)` → `GET /api/v1/fs/content?path=` 流式写进系统给的临时文件（`NSFileProviderManager.temporaryDirectoryURL`），用 `Progress` 报告进度；下载完再 `GET /fp/item` 核对内容版本，与请求的版本不同时以实际版本返回。大文件下载中断后系统会重试（Range 续传由下次请求从头开始，不在扩展里维护半截文件）。
+- 本地修改上传：
+  - `createItem`：文件 → `PUT /fp/content?root=&path=<父目录路径>/<名字>&if_absent=1&size=&mod_time=`；目录 → `POST /fs/mkdir` 后 `GET /fp/item?path=`。已存在（409）时按冲突处理；
+  - `modifyItem`：内容变了（`changedFields` 含 `.contents`）→ `PUT /fp/content?...&if_version=<系统记下的 contentVersion>`；改名 / 移动（`.filename` / `.parentItemIdentifier`）→ `POST /fs/rename` 或 `/fs/move` 后 `GET /fp/item?path=` 取新条目；
+  - `deleteItem` → `POST /fs/delete`（进回收站，spec §8.3）；
+  - 上传进度：直传 `PUT` 不经传输任务，没有 `task.progress` 事件，扩展按已发送的字节数自己报告 `Progress`。
+- 冲突处理：条件写入返回 409 `conflict` 时：
+  - `detail.current` 存在（云端改过）：把本地内容以「名字（与 <设备名> 冲突 2026-12-04 10.00）.扩展名」新建一份（`if_absent=1`），云端版本保持原名，并把云端条目回给系统（本地原文件随之更新为云端内容）——两份都保留，不丢任何一方的修改；
+  - `detail.deleted` 为 true（云端已删除）：本地内容以原名重新创建（`if_absent=1`），用户的修改不丢；
+  - 冲突副本的命名规则写进内核文案，三端一致。
+- 释放空间 / 始终保留：macOS 13 起驱逐不再是能力位（`.allowsEvicting` 已废弃），由条目的 `contentPolicy` 决定：默认继承（根为按需下载、可驱逐），「始终保留」的条目报告 `.downloadEagerlyAndKeepDownloaded`（目录的子项继承）。Finder 右键菜单里有扩展声明的两个操作（Info.plist 的 `NSExtensionFileProviderActions`，中英文）：「始终保留在此 Mac 上」（记为保留并通知系统重新取该条目）、「释放空间」（取消保留，再对每个条目 `evictItem`；正在使用或未上传完的系统会拒绝并说明）。保留记录目前放在组容器的 `FileProvider/pins.json`（扩展与主程序共享），改了保留状态的条目记为「待报告」，在下一次工作集变更枚举里随其他变更一起报告；内核加上占位保留接口后改为以内核为准（见「内核待办」）。主程序菜单栏可对某个域「释放全部空间」（取消根的保留后 `evictItem(.rootContainer)`）。系统在磁盘紧张时自动驱逐未保留的文件。
+- 与守护进程缓存的关系：File Provider 的本地副本由系统管理，**不使用**守护进程的挂载缓存（`cache/`，spec §9.3）。同一个存储可以同时挂载成虚拟盘与做成占位，两者各自缓存，互不影响；通过任一方写入都会经引擎发 `fs.changed`，另一方随之刷新。
+- 扩展日志：写 App Group 容器里的 `Library/Logs/LemuniDriveFileProvider.log`（按天轮转，保留 7 天），「关于 → 日志」可打开。
+- 改名 / 移动的标识：驱动给内部 ID 的条目（`i…`）改名移动后标识不变；路径派生的条目（`p…`）改名移动后 `modifyItem` 返回的是新标识的条目，随后的变更里旧标识为 `delete`、新标识为 `update`。系统是否接受 `modifyItem` 返回不同标识要真机确认；不接受时由随后的增量变更收敛（最坏情况是该文件被系统当作删除后新增，重新下载一次）。
+
+#### 签名与权限（2026-12-04 实测与结论）
+
+| 项目 | 结论 | 依据 |
+|---|---|---|
+| 扩展 entitlements | `com.apple.security.app-sandbox` + `com.apple.security.application-groups`；不需要 `network.client`（连 Unix socket 不需要） | `FileProvider/LemuniDriveFileProvider.entitlements` |
+| 自签证书「LemuniDrive Code Signing」签扩展 | `codesign` 成功、`--verify --strict` 通过，`TeamIdentifier=not set`；带沙盒 + App Group 的自签进程能正常运行并使用组容器与其中的 socket（内核不拒绝这些权限）。`spctl --assess` 拒绝（Gatekeeper 只认 Developer ID / App Store，Apple Development 签的也同样被拒；只影响从网上下载、带隔离属性的包） | 用临时钥匙串导入、签名、运行测试程序，用完删除钥匙串 |
+| 自签扩展能否被 pluginkit 加载、`NSFileProviderManager.add` 能否成功 | **未实测**。注册扩展（`pluginkit -a`、`lsregister`、把 .app 放进 /Applications 或运行主程序添加域）都会改变系统状态，本阶段按要求不做；需要用户在真机按下面「真机验证步骤」确认 | — |
+| Apple Development 证书签扩展 | `codesign` 成功，`TeamIdentifier` 为证书团队；带沙盒 + `<团队 ID>.cn.lemonit.lemunidrive` 的进程不需要描述文件即可使用组容器 | 本机钥匙串里的 Apple Development 证书 |
+| 现有第三方扩展的做法 | 微信的 File Provider 扩展：Developer ID 签名、App Group `<团队 ID>.com.tencent.xinWeChat`、**没有内嵌描述文件**；OneDrive：App Store 签名、App Group `<团队 ID>.OneDriveSyncClientSuite`。说明「苹果证书 + 团队 ID 前缀的 App Group + 无描述文件」是能发布的配置 | `pluginkit -m -p com.apple.fileprovider-nonui`（只读）+ `codesign -d` |
+| `xcodebuild -allowProvisioningUpdates` | 没有执行：本机 Xcode 已登录开发者账号，自动签名会在该账号下注册 App ID 与 App Group（改动用户的开发者账号）。按上一行的结论，用团队 ID 前缀的 App Group 时**不需要描述文件**，因此也不需要这一步 | — |
+
+建议：
+
+1. 正式发布：扩展与主程序用 **Developer ID Application** 证书签名并公证（notarize），App Group 用 `<团队 ID>.cn.lemonit.lemunidrive`。这是唯一确定能被所有 Mac 加载、且下载后不被 Gatekeeper 拦下的方式；公证要求包内所有可执行代码（含内核）都用 Developer ID 签名，所以发布包整体用 Developer ID；客户端在线升级（§10）核对的签名要求也随之改成该团队。
+2. 本机开发：`FileProvider/build.sh --sign "Apple Development: …"`（自动用团队 ID 前缀的 App Group），主程序用同一身份签名。
+3. 只有自签证书时：扩展照样能编出、签好并打进 .app，但系统能否加载它未确认；不能加载时「挂载 → 系统级占位」应提示「此版本的 LemuniDrive 未使用苹果证书签名，系统级占位不可用，请使用虚拟盘」，虚拟盘（spec §9.1）不受影响。
+
+真机验证步骤（需要用户操作或明确授权，会改变系统状态）：用 Apple Development 或自签证书打出完整的 LemuniDrive.app → 放到 `/Applications`（或任意位置后运行一次让 LaunchServices 登记）→ `pluginkit -m -v -i cn.lemonit.lemunidrive.fileprovider` 应能列出扩展 → 在「挂载 → 系统级占位」新建一个域 → Finder 侧栏「位置」出现该域、能浏览与打开文件 → `log stream --predicate 'subsystem == "com.apple.FileProvider"'` 里没有签名 / 权限错误。两种证书各做一遍，结论写回本节与 spec §9.2。
+
+#### 内核待办（扩展需要、本阶段未改内核）
+
+1. **组容器 socket（必需）**：守护进程额外监听 `~/Library/Group Containers/<App Group>/daemon.sock`。建议做法：`daemon` 增加选项 `--extra-socket <路径>`（可重复）与对应配置项；主程序拉起守护进程时传 `FileProviderDomains.extensionSocketPath()`（`FileProvider/Shared`）。监听逻辑复用 `internal/localctl` 的 `ListenUnix` 与对端 UID 核对，目录不存在时创建（0700），退出时删除。开机自启服务（`lemuni-drive service install`）装的守护进程同样需要这个选项（`service install --extra-socket …` 或写进配置），否则主程序没运行时扩展连不上。注意 macOS 15 起访问别的程序的组容器可能弹「想访问其他 App 的数据」：由主程序拉起的守护进程归属主程序（同一个 App Group）不会弹；launchd 拉起的守护进程是否弹窗要真机确认，必要时给内核也签上同一个 App Group。
+2. **占位的保留接口（建议）**：`POST /api/v1/fp/pin {root, id, pinned}`，条目 JSON 增加 `pinned`，变更里带上保留状态的变化；这样 Windows 同步根的「始终保留」与 Mac 共用一处记录。加上后扩展改用它，组容器里的 `pins.json` 只作缓存。
+3. **`root` 参数接受 `domain_id`（可选）**：扩展就不必先查 `/fp/roots`。
+4. **冲突副本命名进内核文案（建议）**：目前扩展按系统语言生成「名字（与 <设备名> 冲突 2026-12-04 10.00）.扩展名」/「name (conflict with <device> 2026-12-04 10.00).ext」（`ConflictNamer`）；Windows 端实现时应改为由内核统一给出，三端一致。
+
+### 9.3 Windows Cloud Files
+
+- 实现在内核 `internal/placeholder/cfapi_windows.go`（无头 Windows 也能用），守护进程直接注册同步根、处理 hydration（`CF_CALLBACK_TYPE_FETCH_DATA`）与本地修改上传；Windows 客户端负责：资源管理器导航窗格入口与图标（`StorageProviderSyncRootManager.Register`，ID 同 §9.1）、右键菜单「始终保留在此设备上」「释放空间」（Shell 扩展调用内核的 `/mounts/{id}/pin`、`/free`）、状态覆盖图标。
+- 标识、版本、增量与 macOS 共用 `internal/fileprovider`：同步根第一次连接时按 `/fp/list` 的结果建占位，`FileIdentity` 写条目 `id` 与 `content_version`；之后定期（以及收到 `fp.changed` 时）按 `/fp/changes` 更新占位（`CfUpdatePlaceholder`，内容版本变化时把已下载的文件标记为需要重新下载、`CfDehydratePlaceholder`），删除对应 `delete`。
+- 本地修改上传走条件写入（同 §9.2），冲突同样保留两份。
+- 「释放空间」= `CfDehydratePlaceholder`（只保留占位）；「始终保留」= 设置 pin 状态并立即 hydrate；与守护进程的挂载缓存无关。
+- 当前状态：cfapi 只做了交叉编译，尚未真机运行（spec §19）；接入 `internal/fileprovider` 在 Windows 客户端阶段完成。
+
+### 9.4 Linux
+
+没有系统级占位；虚拟盘（FUSE）+ 缓存上限 +「释放缓存」等效（spec §9.2）。
+
+## 10. 客户端在线升级（二期内只出设计）
+
+- 来源与校验同内核升级（spec §16）：GitHub Releases 中 `v*` 标签里版本号最大的正式版，`SHA256SUMS` 用 Ed25519 签名（公钥编进内核），不接受降级。下载与验签由内核做（新接口在实现时加到 spec §15.1，建议 `GET /api/v1/client/update?platform=&kind=`、`POST /api/v1/client/update/download`、`POST /api/v1/client/update/apply`），界面只显示进度与按钮。
+- 安装包：macOS `LemuniDrive-<版本>-macos-universal.dmg`；Windows `LemuniDrive-<版本>-windows-<x64|arm64>-setup.exe`；Linux `.deb`、`.rpm`、`.AppImage`（spec §18）。
+- 流程：内核下载到 `<数据目录>/update/`、验签与 SHA-256 → 界面确认（列出进行中的传输与未上传的缓存）→ 内核把自己拷成替换程序独立运行 → 停止守护进程、等界面退出 → 替换（macOS：挂载 DMG、`codesign --verify --deep --strict` 且签名要求与当前 .app 一致后 `renamex_np(RENAME_SWAP)` 原子交换；Windows：静默运行安装程序；Linux deb / rpm：给出包管理器命令，AppImage 原地替换）→ 用新内核 `daemon --detach` 拉起守护进程 → 重新打开界面 → 握手（§4.3）带回结果。
+- File Provider 扩展随 .app 一起替换；替换后系统会重新加载扩展，域保持不变（`domain_id` 由根路径派生，与版本无关）。
+- 任何一步失败保留原程序，结果写 `<数据目录>/update/last.json`，界面下次启动提示。
+- 参照 Lemi `docs/desktop.md` §11.4 的已实现方案（同作者 MIT 仓库），差别只在守护进程常驻：替换前必须先停守护进程、替换后由替换程序拉起。
+
+## 11. 自测（`--selftest`）
+
+- 每个界面程序带 `--selftest <输出目录>` 模式：用**临时数据目录**拉起真实的内核守护进程（`daemon --detach --data <临时目录>`），经本机控制通道建好示例数据（`memtest` 之类的测试驱动不在发布内核里，用 `local` 驱动指向临时目录里生成的示例文件树；示例文件由界面的自测代码写出，内容固定），依次打开每个页面（文件列表 / 图标视图、属性、传输、回收站、定时任务、存储与新建存储表单、扫码对话框（假二维码内容）、挂载与占位、远程服务器、账号、令牌、审计、设置各页、关于、菜单栏菜单、握手失败的整窗提示），**离屏**渲染成 PNG 写到输出目录，并写 `report.json`（每页是否成功、报错）。结束时停止临时守护进程并删除临时数据目录。
+- 中英文对照：每页各出 `zh-CN` 与 `en` 两张（文件名 `<页>.<语言>.png`），另出深色外观一套（`<页>.<语言>.dark.png`）；`report.json` 列出每页缺失的翻译键（界面文案键在两种语言里都必须有）。
+- macOS：激活策略 `.prohibited`，窗口不 `orderFront`，用 `bitmapImageRepForCachingDisplay` 取图；Windows：`RenderTargetBitmap`；Linux：Xvfb 或 `GDK_BACKEND=broadway`，`gtk::WidgetPaintable` 取图。
+- 自测绝不弹窗、不截取真实屏幕、不操控用户桌面、不碰真实数据目录与真实挂载；File Provider 扩展不在自测里加载（`NSFileProviderManager` 需要已安装的 .app），扩展的映射逻辑另有单元测试（`swift test`），用假的 HTTP 响应驱动。
+- 开发时不要把程序装进 /Applications、不要 `open` 启动给用户看；CI 上传自测截图与 `report.json`，有失败项即失败。
+
+## 12. 内核为客户端提供的接口
+
+全部只在本机控制通道上提供（对外服务上返回 403），已写进 spec §15.1：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | /api/v1/client/hello | 版本协商（§4.3） |
+| GET | /api/v1/fp/roots | 占位根列表：`{items: [{domain_id, path, anchor, tracked_dirs, items, last_scan_at, created_at}]}`；同时启动守护进程里的占位同步服务（第一次调用任何 `/fp/*` 时启动） |
+| POST | /api/v1/fp/roots | `{path}` 登记根（必须是已存在的目录），已登记时直接返回 |
+| DELETE | /api/v1/fp/roots?root= | 删除根及其全部状态（标识、变更日志） |
+| GET | /api/v1/fp/list?root=&path=\|id=&cursor=&limit= | 列目录（`path`、`id` 都不给为根）：`{items, next_cursor, anchor}`，第一页先扫描并开始跟踪该目录，`anchor` 只在第一页给出、取自扫描之前；按名字排序，单页上限 1000 |
+| GET | /api/v1/fp/item?root=&path=\|id= | 单个条目，总是向存储重新查询，与记录不同时更新记录并写变更；`id` 未枚举过时 404 |
+| GET | /api/v1/fp/changes?root=&anchor=&limit= | 自锚点以来的变更：`{changes: [{type: "update", item} \| {type: "delete", id, path}], anchor, more}`，同一条目只给最后状态；不带 `anchor` 只返回当前锚点；锚点失效 410 `sync_anchor_expired`，格式错误 400 |
+| PUT | /api/v1/fp/content?root=&path=&if_version=\|if_absent=1&size=&mod_time= | 条件写入（本地修改上传 / 新建），成功返回新条目；云端版本已变 409 `conflict` 且 `detail.current` 为云端条目，云端已删除 409 且 `detail.deleted: true`。版本检查与写入之间不加锁（两个写入者几乎同时修改时以后写者为准，与网盘本身一致） |
+
+条目（Item）：
+
+```json
+{"id": "p3f0c…", "parent_id": "root", "path": "/百度网盘/文档/a.txt", "name": "a.txt", "is_dir": false, "size": 12345,
+ "mod_time": "2026-12-04T10:00:00Z", "content_version": "c1a2b…", "metadata_version": "m9f8e…",
+ "hashes": {"md5": "…"}, "mime": "text/plain", "driver_id": "可选，驱动内部 ID"}
+```
+
+事件（spec §15.3）新增 `fp.changed`：`{root, domain_id, anchor}`。
+
+实现：`internal/fileprovider`（根、跟踪目录、条目、变更日志、扫描与定期比对、条件写入），`internal/api/h_desktop.go`（路由与错误映射），引擎新增 `Engine.OnClose`（依附模块随引擎关闭）。占位同步服务在接口层第一次被调用时打开，引擎关闭时关闭；守护进程启动后不会自动开始比对，直到界面（或扩展）第一次调用 `/fp/*`——桌面客户端启动时调一次 `GET /fp/roots` 即可。
+
+## 13. 构建、签名与仓库布局
+
+```
+lemuni-drive/
+  lemuni-drive-core/            内核（客户端安装包里的 lemuni-drive-core）
+  lemuni-drive-macos/           Package.swift；Sources/LemuniDrive（界面）、Sources/LemuniDriveKit（通道客户端、模型）、Tests/；
+                                FileProvider/（扩展的独立 SwiftPM 包：Sources/{Kit,Extension,Main}、Shared、Tests、build.sh、
+                                Info.plist 与 entitlements 模板）；scripts/build-macos.sh、make-macos-icon.swift
+  lemuni-drive-windows/         LemuniDrive.csproj（纯代码 WPF）、安装程序脚本
+  lemuni-drive-linux/           Cargo.toml、打包脚本
+  docs/spec.md  docs/desktop.md
+```
+
+- macOS 打包（`lemuni-drive-macos/scripts/build-macos.sh`）：`swift build -c release --arch arm64 --arch x86_64` 出界面与扩展；内核用 `scripts/build.sh` 交叉编译 darwin/amd64 与 darwin/arm64 后 `lipo` 合成通用二进制放进 `Contents/Helpers/`；组装 .app 与 .appex（扩展由 `lemuni-drive-macos/FileProvider/build.sh --out <暂存目录> --version <版本> --build <构建号> [--sign <身份> | --no-sign]` 产出 `LemuniDriveFileProvider.appex` 与两份 entitlements，复制到 `Contents/PlugIns/`；扩展的 `Info.plist` 声明 `NSExtensionPointIdentifier = com.apple.fileprovider-nonui`、`NSExtensionPrincipalClass = LemuniDriveFileProviderExtension`、`NSExtensionFileProviderDocumentGroup = <App Group>`、`LemuniDriveAppGroup`）；签名顺序由内到外：内核 → 扩展（带 entitlements：App Sandbox、App Group）→ 主程序（带 entitlements：App Group）；`--sign <身份>` 可选本机 Apple Development 证书或「LemuniDrive Code Signing」自签证书；最后 `hdiutil` 出 DMG。
+- CI：推 main / PR 时在 macOS 运行器上构建通用 .app 并跑 `--selftest`（上传截图与 `report.json`），Windows、Linux 同理（各自阶段加入）；Release 时签名并发布 spec §18 的安装包。

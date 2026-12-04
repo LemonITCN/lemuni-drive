@@ -12,6 +12,7 @@
 - 添加后，服务器上该账号可见的全部存储出现在本机命名空间 `/<服务器名>/<存储名>/…`，可以像本地存储一样浏览、传输、挂载、开放给本机 MCP。数据经服务器中转，本机不直连这些存储。
 - 这个驱动在「添加存储」列表里隐藏（`Hidden`），也不能用 `POST /storages` 单独添加（`Open` 返回 `not_supported`）；实例由 `remote.Manager` 通过 `OpenRemote` 创建。
 - 「管理服务器」：本机界面把请求发到 `/api/v1/remotes/{id}/proxy/<rest>`，守护进程带设备令牌转发为服务器上的 `/api/v1/<rest>`。
+- 服务器上网盘存储的登录（扫码、粘贴 Cookie / 令牌、内嵌官方登录页）也走这条代理：`…/proxy/storages/login/start|poll`、`…/proxy/storages/{id}/login/start|poll`。客户端能力头 `X-Lemuni-Client-Caps` 在转发白名单里，服务器据此下发 `webview` 步骤；步骤与客户端提交的 `inputs` 都原样转发（docs/drivers.md §3.1）。
 
 ## 2. 地址规则
 

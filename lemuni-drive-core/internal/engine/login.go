@@ -160,6 +160,11 @@ func (lm *loginManager) start(ctx context.Context, s *storagesAPI, p *Principal,
 	if !ok || info.Auth == nil {
 		return "", vfs.AuthStep{}, vfs.Errorf("login", "", vfs.ErrNotSupported, "这种存储不需要扫码或验证码登录")
 	}
+	if m := authMode(info, full); info.Auth.IsWebViewMode(m) && !vfs.HasClientCap(ctx, vfs.ClientCapWebView) {
+		// 内嵌官方登录页只有图形客户端能显示；Web 界面、命令行、MCP 发起时直接拒绝，提示改用别的方式。
+		return "", vfs.AuthStep{}, vfs.Errorf("login", "", vfs.ErrNotSupported,
+			"这种登录方式需要在 LemuniDrive 客户端（电脑或手机）里打开官方登录页完成，请在客户端里登录，或改用扫码 / 粘贴 Cookie 或令牌")
+	}
 	lm.mu.Lock()
 	n := len(lm.m)
 	lm.mu.Unlock()
@@ -226,6 +231,28 @@ func (lm *loginManager) poll(ctx context.Context, p *Principal, sid string, inpu
 		lm.remove(sid)
 	}
 	return step, nil
+}
+
+// authMode 取当前配置选择的登录方式（未填时取字段默认值；只有一种方式时就是它）。
+func authMode(info vfs.DriverInfo, cfg vfs.Config) string {
+	if info.Auth == nil {
+		return ""
+	}
+	if info.Auth.ModeField == "" {
+		if len(info.Auth.Modes) == 1 {
+			return info.Auth.Modes[0]
+		}
+		return ""
+	}
+	if m := cfg.String(info.Auth.ModeField); m != "" {
+		return m
+	}
+	for _, f := range info.Fields {
+		if f.Key == info.Auth.ModeField && f.Default != nil {
+			return (vfs.Config{"v": f.Default}).String("v")
+		}
+	}
+	return ""
 }
 
 // filterResult 只保留驱动声明过的字段。

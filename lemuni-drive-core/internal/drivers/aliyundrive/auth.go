@@ -30,6 +30,12 @@ func (driver) StartAuth(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs
 		}
 		return startOpenAuth(ctx, ep, deps.HTTPClient, cfg.String("client_id"), cfg.Raw("client_secret"))
 	}
+	switch cfg.String("login_mode") {
+	case modeWebLogin:
+		return startWebViewAuth(ep, deps.HTTPClient), nil
+	case modeToken:
+		return startTokenAuth(ep, deps.HTTPClient), nil
+	}
 	return startWebAuth(ctx, ep, deps.HTTPClient)
 }
 

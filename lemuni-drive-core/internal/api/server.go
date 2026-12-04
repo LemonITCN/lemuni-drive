@@ -443,6 +443,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(s.needLocal)
 			r.Post("/daemon/stop", s.hDaemonStop)
+			s.desktopRoutes(r) // 桌面客户端：版本协商、系统级占位（h_desktop.go）
 		})
 	})
 }

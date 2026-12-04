@@ -30,6 +30,73 @@
 - `StartAuth` 返回 `AuthSession`；`Current()` 给出第一步（通常是 `qrcode`，`QRContent` 是要编码成二维码的文本，界面自己画；后端只给图片时用 `QRImage` data URL）。
 - 界面每隔 `PollAfter` 调一次 `Poll`；扫码后 `Status` 变为 `scanned`，确认后 `Kind=done`，`Result()` 返回要写进配置的字段（Cookie、refresh_token、用户名等，标记了 `FromAuth` 的字段）。
 - 过期返回 `Kind=expired`，界面提供「刷新二维码」（重新 `StartAuth`）。
+- 粘贴类登录方式（粘贴 Cookie / 令牌）也走交互授权：第一步是 `Kind=input`（`Fields` 里是要粘贴的密钥字段），`Poll` 带上填写内容后驱动调接口确认有效才 `done`；无效时仍停在 `input`、`Message` 写明原因，用户改了再交。驱动用 `vfs.NewInputSession` 实现。
+- `Field.ShowIf` 的值可以是数组（等于其中任一个即显示），例如 Cookie 字段在多种网页登录方式下都显示：`{"login_mode": ["web_qrcode", "web_login", "paste_cookie"]}`。
+
+### 3.1 登录方式与界面
+
+| 界面 | 能用的方式 |
+|---|---|
+| Mac / Windows / Linux 图形客户端，安卓 / iOS / 鸿蒙客户端 | 全部，包括内嵌官方登录页（`webview`） |
+| Web 界面、交互菜单、命令行、MCP | 扫码、设备码、粘贴 Cookie / 令牌、开放平台；**不显示** `AuthInfo.WebViewModes` 里的方式 |
+
+- `AuthInfo.WebViewModes`（JSON `webview_modes`）列出需要内嵌浏览器的登录方式，`GET /api/v1/drivers` 原样返回，各界面据此隐藏（Web：`lib/driverForm.ts` 的 `webFields`；终端：`tui.TerminalOptions`；编辑已有存储时保留已保存的那一种，只是不能在这里重新登录）。
+- 服务器只在请求声明了客户端能力时才允许开始这类登录：请求头 `X-Lemuni-Client-Caps: webview`（逗号分隔，也可用查询参数 `client_caps=webview`）。没有声明时 `/login/start` 返回 501 `not_supported`，提示去客户端登录或改用扫码 / 粘贴。MCP 没有这个能力。
+- 远程服务器上的存储（spec §11）：本机客户端经 `/api/v1/remotes/{id}/proxy/storages/…/login/start|poll` 发起，守护进程把 `X-Lemuni-Client-Caps` 原样转发给服务器（代理请求头白名单），服务器下发的 `webview` 步骤原样回到本机客户端；客户端在本机显示登录页，取到的凭据经同一个 `/login/poll` 原样转发给服务器，由服务器上的驱动校验并保存。凭据只经过本机守护进程中转，不落本机磁盘。
+
+### 3.2 内嵌官方登录页（`Kind=webview`）
+
+用于「用户在网盘官方页面里用任意方式登录」：账号密码、短信验证码、扫码、微信 / QQ / 支付宝 / 微博等第三方。页面里的人机验证（滑块、点选、短信）由用户自己完成，**程序绝不自动填写、点击或破解验证码**，也不向页面注入会改变页面的脚本；客户端只做两件事：判定登录是否已经成功、读出凭据。
+
+步骤里的 `webview`（`vfs.WebViewSpec`）：
+
+| 字段 | 含义 |
+|---|---|
+| `url` | 登录页地址（https）。 |
+| `user_agent` | 建议的 User-Agent；空表示用内嵌浏览器默认值（推荐，官方页面按平台自适应）。 |
+| `success_cookies` | `[{domain, name}]`：这些 Cookie 全部出现且值非空即判定成功。`domain` 含子域名（`baidu.com` 匹配 `.baidu.com`、`pan.baidu.com`）。 |
+| `success_js` | 只读 JavaScript 表达式，在当前页面**主框架**执行，返回非空字符串即判定成功；返回值作为 `webview_result` 提交。 |
+| `after_urls` | 判定成功后依次在同一个内嵌浏览器里打开（每个等加载完成、重定向结束），用来拿补充 Cookie，然后再收集。 |
+| `cookie_domains` | 要提交的 Cookie 所在域名（含子域名）；只提交这些域名下的 Cookie，**包括 HttpOnly**。空表示不需要 Cookie。 |
+| `cookie_urls` | 给只能「按地址读 Cookie」的平台用：依次读这些地址可见的 Cookie，每条 `domain` 填该地址主机名。能枚举全部 Cookie 的平台忽略。 |
+| `timeout_sec` | 建议超时；到时关闭登录页，按失败处理（用户可重新开始）。另有 `expires_at`。 |
+
+`success_cookies` 与 `success_js` 任一满足即成功。客户端在每次页面加载完成后、以及每 1 秒左右检查一次（Cookie 变化通知可用时也检查）。
+
+成功后调用 `POST …/login/poll`：
+
+```json
+{"session": "…", "inputs": {
+  "webview_cookies": [{"name": "BDUSS", "value": "…", "domain": ".baidu.com", "path": "/", "expires": 1900000000, "httpOnly": true, "secure": true}],
+  "webview_result": "<success_js 的返回值，没有则空串>",
+  "webview_url": "<内嵌浏览器最后的地址>"
+}}
+```
+
+- `inputs` 的值本来都是字符串；`webview_cookies` 可以直接放 JSON 数组（接口层转成 JSON 文本），也可以放数组的 JSON 文本。`expires` 为 Unix 秒（毫秒、RFC 3339 字符串也接受），会话 Cookie 省略或填 0。总大小上限 1 MiB、最多 2000 条。
+- 没有 `webview_*` 键的 `poll` 原样返回当前步骤（不会推进），所以客户端不需要按 `poll_after` 轮询，判定成功后提交一次即可。
+- 结果：`done`（凭据有效，已写入配置 / 暂存待添加）；`failed`（凭据无效或缺失，`message` 说明原因，重新 `start`）；接口错误 `unavailable` / `rate_limited`（网络或限流，会话保留，可以重新提交）；`expired`（超时）。
+- 驱动侧：`vfs.NewWebViewSession(spec, message, verify)`；`verify` 里用 `WebViewResult.CookiesFor(域名…)` 只取自己域名下的 Cookie（其他域名一律丢弃、名字或值含 `;` 空白等非法字符的丢弃），调接口确认有效后返回结果字段。
+
+客户端实现要点：
+
+- **会话隔离**：每次登录用全新的、不持久化的浏览器数据（不复用用户系统浏览器，也不保留上次的 Cookie），登录结束（成功、失败、取消）后清掉；内嵌浏览器里只加载这个登录流程。
+- **第三方登录与弹窗**：微信 / QQ / 支付宝 / 微博登录会跳到第三方域名或用 `window.open` 开新窗口，必须允许（在同一个视图里打开或开子窗口并共享同一份会话数据），并允许第三方 Cookie；不要限制可访问的域名。手机上第三方登录可能尝试拉起对应 App（自定义 scheme），可以交给系统处理，回来后页面继续。
+- **只读**：`success_js` 只用来读，客户端不注入其他脚本，不自动填写表单、不点击任何按钮。
+- **地址显示**：登录页窗口应显示当前地址（至少域名）与 HTTPS 状态，让用户确认是官方页面。
+- **凭据**：取到的 Cookie / 令牌只经本机控制通道交给守护进程，不写日志、不落盘。
+
+各平台读取 Cookie（含 HttpOnly）：
+
+| 平台 | 组件 | 读 Cookie | 执行 `success_js` | 隔离 |
+|---|---|---|---|---|
+| macOS / iOS | WKWebView | `WKWebsiteDataStore.httpCookieStore.getAllCookies`（`HTTPCookie` 含 `isHTTPOnly`、`domain`、`expiresDate`），在主线程调用；`WKHTTPCookieStoreObserver.cookiesDidChange` 可作检查时机 | `evaluateJavaScript`（默认主框架；返回 `String`）；`WKNavigationDelegate.didFinish` 后检查 | `WKWebsiteDataStore.nonPersistent()`；`WKUIDelegate.createWebViewWith` 处理弹窗（用同一个 `configuration`） |
+| Windows | WebView2 | `CoreWebView2.CookieManager.GetCookiesAsync("")`（空地址返回该配置下全部 Cookie，含 `IsHttpOnly`、`Domain`、`Expires`） | `ExecuteScriptAsync` 返回的是 **JSON 编码** 的结果，字符串要再 JSON 解码一次 | 每次登录用临时 `UserDataFolder`（或 InPrivate 配置），结束后删除；`NewWindowRequested` 里把新窗口放进同一环境 |
+| Linux | WebKitGTK | `webkit_cookie_manager_get_all_cookies`（WebKitGTK 2.42+，`SoupCookie` 含 http-only 标记）；旧版本用 `webkit_cookie_manager_get_cookies(uri)` 按 `cookie_urls` 逐个读 | `webkit_web_view_evaluate_javascript`，结果 `JSCValue` 取字符串 | 临时会话：WebKitGTK 6 `webkit_network_session_new_ephemeral()`，4.x `webkit_web_context_new_ephemeral()`；`create` 信号处理弹窗（`related-view`） |
+| 安卓 | Android WebView | `CookieManager.getCookie(url)` 只返回 `name=value; …`（包括 HttpOnly，但没有 domain 等属性）：按 `cookie_urls` 逐个读，`domain` 填该地址主机名 | `evaluateJavascript`，回调值是 **JSON 编码** 的字符串，要 JSON 解码 | WebView 的 Cookie 是应用全局的：登录前后 `removeAllCookies` + `flush`，或用 androidx.webkit 多配置（Profile）隔离；`setAcceptThirdPartyCookies(webView, true)`；`onCreateWindow` 处理弹窗；`WebSettings` 开启 JavaScript 与 DOM Storage |
+| 鸿蒙 | ArkWeb（`Web` 组件） | `webview.WebCookieManager.fetchCookieSync(url)` / `fetchCookie(url)` 按地址读（同安卓，按 `cookie_urls` 逐个读，`domain` 填主机名）；是否包含 HttpOnly 需在真机确认（预期包含，读的是内核 Cookie 库） | `WebviewController.runJavaScript` / `runJavaScriptExt` | `Web` 组件开 `incognitoMode`，结束后 `clearAllCookiesSync(true)`；`onWindowNew` 处理弹窗；开启 `domStorageAccess` |
+
+各驱动的地址、判定条件与查证情况见 `docs/drivers/baidu.md` §1.2、`docs/drivers/aliyundrive.md`「登录」一节。
 
 ## 4. 各驱动
 

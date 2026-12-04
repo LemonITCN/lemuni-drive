@@ -140,7 +140,7 @@ func (s *Server) hLoginStart(w http.ResponseWriter, r *http.Request) {
 	if !okID {
 		return
 	}
-	sess, step, err := s.eng.Storages().StartLogin(r.Context(), principal(r), id, "", nil)
+	sess, step, err := s.eng.Storages().StartLogin(clientCtx(r), principal(r), id, "", nil)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -161,7 +161,7 @@ func (s *Server) hLoginStartNew(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, apierr.BadRequest("缺少 driver"))
 		return
 	}
-	sess, step, err := s.eng.Storages().StartLogin(r.Context(), principal(r), 0, in.Driver, in.Config)
+	sess, step, err := s.eng.Storages().StartLogin(clientCtx(r), principal(r), 0, in.Driver, in.Config)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -171,8 +171,8 @@ func (s *Server) hLoginStartNew(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) hLoginPoll(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Session string            `json:"session"`
-		Inputs  map[string]string `json:"inputs"`
+		Session string     `json:"session"`
+		Inputs  authInputs `json:"inputs"`
 	}
 	if err := decode(r, &in); err != nil {
 		s.fail(w, r, err)
@@ -182,7 +182,7 @@ func (s *Server) hLoginPoll(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, apierr.BadRequest("缺少 session"))
 		return
 	}
-	step, err := s.eng.Storages().PollLogin(r.Context(), principal(r), in.Session, in.Inputs)
+	step, err := s.eng.Storages().PollLogin(clientCtx(r), principal(r), in.Session, in.Inputs)
 	if err != nil {
 		s.fail(w, r, err)
 		return

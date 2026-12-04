@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Field } from '@/api/types'
-import { authPrefill, buildConfig, endpointChanged, fieldVisible, initialValues, isSecretSet, needsInteractiveAuth, validStorageName, visibleFields } from './driverForm'
+import { authPrefill, buildConfig, endpointChanged, fieldVisible, initialValues, isSecretSet, isWebViewMode, needsInteractiveAuth, validStorageName, visibleFields, webFields } from './driverForm'
 
 const f = (x: Partial<Field> & { key: string }): Field => ({ label: x.key, label_en: x.key, type: 'text', ...x }) as Field
 
@@ -87,5 +87,39 @@ describe('驱动表单', () => {
   it('存储名规则', () => {
     for (const ok of ['oss-prod', '百度网盘', 'a.b_c', 'X']) expect(validStorageName(ok)).toBe(true)
     for (const bad of ['', 'a/b', 'a b', '..', 'x'.repeat(65), 'a\\b']) expect(validStorageName(bad)).toBe(false)
+  })
+})
+
+describe('需要内嵌浏览器的登录方式（webview_modes）', () => {
+  const opt = (v: string) => ({ value: v, label: v, label_en: v })
+  const fields: Field[] = [
+    f({ key: 'login_mode', type: 'select', default: 'web_qrcode', options: ['web_qrcode', 'web_login', 'paste_cookie', 'openapi_device'].map(opt) }),
+    f({ key: 'cookie', secret: true, from_auth: true, type: 'textarea', show_if: { login_mode: ['web_qrcode', 'web_login', 'paste_cookie'] } }),
+    f({ key: 'app_key', required: true, show_if: { login_mode: 'openapi_device' } }),
+  ]
+  const auth = { modes: ['web_qrcode', 'web_login', 'paste_cookie', 'openapi_device'], mode_field: 'login_mode', webview_modes: ['web_login'] }
+
+  it('Web 界面隐藏这些方式，编辑时保留已保存的那一种', () => {
+    const out = webFields({ fields, auth })
+    expect(out[0].options!.map((o) => o.value)).toEqual(['web_qrcode', 'paste_cookie', 'openapi_device'])
+    expect(out[1]).toBe(fields[1])
+    expect(fields[0].options!.length).toBe(4) // 不改原数组
+    expect(webFields({ fields, auth }, 'web_login')[0].options!.map((o) => o.value)).toContain('web_login')
+    // 默认值是被隐藏的方式时换成第一个可用的
+    const d2 = { fields: [f({ ...fields[0], default: 'web_login' })], auth }
+    expect(webFields(d2)[0].default).toBe('web_qrcode')
+    // 没有 webview_modes 时原样返回
+    expect(webFields({ fields, auth: { modes: auth.modes, mode_field: 'login_mode' } })).toBe(fields)
+    expect(webFields({ fields, auth: null })).toBe(fields)
+  })
+
+  it('判断与交互授权', () => {
+    expect(isWebViewMode(auth, 'web_login')).toBe(true)
+    expect(isWebViewMode(auth, 'paste_cookie')).toBe(false)
+    expect(isWebViewMode(null, 'web_login')).toBe(false)
+    // 粘贴 Cookie 也走交互授权（填写后校验），cookie 字段在三种网页方式下都显示
+    expect(needsInteractiveAuth(auth, fields, { login_mode: 'paste_cookie' })).toBe(true)
+    expect(visibleFields(fields, { login_mode: 'paste_cookie' }).map((x) => x.key)).toEqual(['login_mode', 'cookie'])
+    expect(authPrefill(fields, { login_mode: 'paste_cookie', cookie: '' })).toEqual({ login_mode: 'paste_cookie' })
   })
 })

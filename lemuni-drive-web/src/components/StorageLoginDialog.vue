@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 交互授权（扫码 / 设备码 / 验证码，vfs.Authenticator）：按 AuthStep 渲染，按 poll_after 轮询。
+// webview 步骤（内嵌官方登录页）只有图形客户端能完成，这里只提示改用客户端或别的登录方式，不轮询。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Modal from '@/components/ui/Modal.vue'
 import Btn from '@/components/ui/Btn.vue'
@@ -126,6 +127,10 @@ onBeforeUnmount(stop)
         <DriverForm v-model="inputs" :fields="step.fields || []" :hide-from-auth="false" id-prefix="auth" />
         <Btn type="submit" variant="primary" block :loading="busy">{{ $t('common.continue') }}</Btn>
       </form>
+      <div v-else-if="step.kind === 'webview'" class="center">
+        <Icon name="warning" :size="36" class="warn" />
+        <div class="msg">{{ $t('storages.webviewOnly') }}</div>
+      </div>
       <div v-else-if="step.kind === 'done'" class="center ok"><Icon name="success" :size="40" /><div>{{ $t('storages.loginOk') }}</div></div>
       <div v-else class="center">
         <Icon name="warning" :size="36" class="warn" />

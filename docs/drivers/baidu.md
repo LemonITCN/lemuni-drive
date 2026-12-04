@@ -8,12 +8,14 @@
 
 字段 `login_mode`：
 
-| 值 | 说明 | 写进配置的凭据 |
-|---|---|---|
-| `web_qrcode`（默认） | 百度账号网页扫码登录，之后调用网页端接口 | `cookie`（BDUSS、STOKEN、PTOKEN，Secret）、`username` |
-| `openapi_device` | 用户自己在百度网盘开放平台（pan.baidu.com/union）创建应用，设备码授权，调用开放平台接口 | `access_token`、`refresh_token`（Secret）、`expires_at` |
+| 值 | 说明 | 哪些界面能用 | 写进配置的凭据 |
+|---|---|---|---|
+| `web_qrcode`（默认） | 百度账号网页扫码登录，之后调用网页端接口 | 全部 | `cookie`（BDUSS、STOKEN、PTOKEN，Secret）、`username` |
+| `web_login` | 客户端内嵌百度官方登录页：账号密码、短信验证码、扫码、QQ / 微信 / 微博等第三方，安全验证由用户在页面里完成；之后同网页模式 | 只有图形客户端（`AuthInfo.WebViewModes`） | 同上 |
+| `paste_cookie` | 粘贴已登录浏览器的 Cookie，校验后同网页模式 | 全部 | 同上 |
+| `openapi_device` | 用户自己在百度网盘开放平台（pan.baidu.com/union）创建应用，设备码授权，调用开放平台接口 | 全部 | `access_token`、`refresh_token`（Secret）、`expires_at` |
 
-两种方式共用一套文件逻辑（`storage.go`），区别只在 `client`（地址、认证、公共参数）。
+前三种是网页模式（Cookie，支持回收站与分享），和开放平台共用一套文件逻辑（`storage.go`），区别只在 `client`（地址、认证、公共参数）。三种网页方式得到的 `cookie` 格式相同，切换方式不影响已有文件操作。
 
 ### 1.1 网页扫码（`web_auth.go`）
 
@@ -25,9 +27,34 @@
 3. `GET passport.baidu.com/v3/login/main/qrbdusslogin?bduss=<v>&tpl=netdisk&qrcode=1&loginVersion=v4&apiver=v3` → 单引号的宽松 JSON（`looseJSON` 统一整理），`code=110000` 成功；`data.session.bduss`、`ptoken`、`stokenList`（HTML 转义的数组，元素「产品#stoken」，取 `netdisk`）。
 4. 拼成 `BDUSS=…; STOKEN=…; PTOKEN=…` 写进 `cookie`。
 
-用户也可以把浏览器里的 Cookie 粘贴到 `cookie` 字段（至少含 BDUSS；分享需要 STOKEN）。Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时报 `ErrAuthExpired`，界面提示重新扫码。
+Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时报 `ErrAuthExpired`，界面提示重新登录。
 
-### 1.2 开放平台设备码（`openapi_auth.go`）
+### 1.2 内嵌百度官方登录页（`web_login`，`web_login.go`）
+
+下发的 `webview` 步骤（契约见 docs/drivers.md §3.2）：
+
+| 项 | 值 |
+|---|---|
+| `url` | `https://passport.baidu.com/v2/?login&tpl=netdisk&u=https%3A%2F%2Fpan.baidu.com%2Fdisk%2Fmain`（百度账号独立登录页，`tpl=netdisk` 表示登录网盘，登录后回网盘首页） |
+| `success_cookies` | `[{domain: "baidu.com", name: "BDUSS"}]` |
+| `after_urls` | `https://passport.baidu.com/v3/login/api/auth/?return_type=5&tpl=netdisk&u=https%3A%2F%2Fpan.baidu.com%2Fdisk%2Fhome`（已登录时 passport 带着网盘的 STOKEN 重定向回 pan.baidu.com，把 STOKEN 写在 pan.baidu.com 域） |
+| `cookie_domains` | `["baidu.com"]` |
+| `cookie_urls` | `https://pan.baidu.com/`、`https://passport.baidu.com/`、`https://www.baidu.com/` |
+| `user_agent` | 空（用内嵌浏览器默认值；手机上 passport 会自动换成移动版页面） |
+| `timeout_sec` | 900 |
+
+驱动校验：
+
+1. 只取 `baidu.com` 及其子域名的 Cookie，其他域名（包括 `evilbaidu.com`、`baidu.com.x.y` 这类）与名字 / 值含非法字符的一律丢弃；
+2. `BDUSS`（优先 `.baidu.com`）必须有；`STOKEN` 只取 `pan.baidu.com` 域（或其他非 passport 域）的——`passport.baidu.com` 域下的 STOKEN 是账号中心自己的，不能用于网盘；`PTOKEN` 取 `passport.baidu.com` 域的；其他 Cookie 不保存；
+3. 拼成 `BDUSS=…; STOKEN=…; PTOKEN=…`，调 `GET pan.baidu.com/api/gettemplatevariable?fields=["bdstoken","token","uk","username"]` 确认能拿到 bdstoken（同时取账号名）；errno -6 等登录失效 → `failed`，网络错误 → 可重新提交；
+4. 结果 `{login_mode: "web_login", cookie, username}`，之后的文件操作与扫码登录完全相同。没有 STOKEN 时仍可用，只是分享功能不可用。
+
+### 1.3 粘贴 Cookie（`paste_cookie`）
+
+登录步骤是 `Kind=input`，字段 `cookie`（多行、Secret）。用户在已登录 pan.baidu.com 的浏览器里打开开发者工具 → 网络，复制任一网盘请求的请求头 `Cookie` 整段粘贴（可带「Cookie:」前缀与换行，会整理成一行）。至少要有 BDUSS；分享功能还需要 STOKEN。驱动调同一个 gettemplatevariable 确认有效后保存整段 Cookie；无效时停在输入步骤并提示原因。
+
+### 1.4 开放平台设备码（`openapi_auth.go`）
 
 改写自同作者 MIT 仓库 Lemi `lemi-service/internal/backup/target/baidu.go`：
 
@@ -68,12 +95,14 @@
 
 ## 4. 特性与限制
 
-- 实现：`Storage`、`Mover`、`Copier`、`Linker`、`Quotaer`、`Searcher`、`Tester`、`Authenticator`；网页模式另有 `Trasher`、`Sharer`。未实现 `MultipartPutter`（百度上传任务有效期短，二期再做断点续传）、`Hasher`（网页端返回的 md5 经过百度变换，不能当标准 MD5，只放在 `Entry.Hashes["baidu_md5"]` 展示）、`ChangeWatcher`、`URLFetcher`（离线下载，后续）。
+- 实现：`Storage`、`Mover`、`Copier`、`Linker`、`Quotaer`、`Searcher`、`Tester`、`Authenticator`（四种登录方式）；网页模式（`web_qrcode` / `web_login` / `paste_cookie`）另有 `Trasher`、`Sharer`。未实现 `MultipartPutter`（百度上传任务有效期短，二期再做断点续传）、`Hasher`（网页端返回的 md5 经过百度变换，不能当标准 MD5，只放在 `Entry.Hashes["baidu_md5"]` 展示）、`ChangeWatcher`、`URLFetcher`（离线下载，后续）。
 - `Features`：`NoEmptyFile`（开放平台明确不支持空文件；网页端未验证，统一按不支持）、文件名不能含 `\ ? | " < > : *`、文件名最长 255 字节。
 - 分片串行上传；单文件上限取决于会员等级（普通用户 4 GB）。
 - 搜索必须有关键字。
 
 ## 5. 接口来源与不确定点（查证日期 2026-12-04）
+
+- 内嵌登录页（2026-12-04 查证）：`curl` 确认 `passport.baidu.com/v2/?login&tpl=netdisk&u=…` 返回「登录百度账号」页面；`pan.baidu.com/disk/home` 未登录时 302 到 `pan.baidu.com/login?redirecturl=…`（网盘自己的登录落地页，内嵌 passport 登录框，也可作为备选入口）；`passport.baidu.com/v3/login/api/auth/?return_type=5&tpl=netdisk&u=…` 未登录时 302 到 wappass 再回网盘（带 errno），登录后带 STOKEN 回网盘的行为参考 BaiduPCS-Go 等开源项目的公开描述（未复制代码），**尚未用真实账号在内嵌浏览器里走通**；用真实账号确认 gettemplatevariable 的 fields 可以要 `username`。不确定点：百度是否对内嵌浏览器的 User-Agent 区别对待；登录后 STOKEN 是否总在 pan.baidu.com 域（驱动兼容 .baidu.com 域）；手机上第三方登录（微信 / QQ）拉起 App 后能否回到内嵌页面。
 
 - 开放平台：百度网盘开放平台官方文档 pan.baidu.com/union/doc/（设备码授权、precreate / superfile2 / create、filemetas、list、search、filemanager、quota、错误码），沿用 Lemi 在 2026-11 查证的结论。
 - 网页扫码登录：参考开源项目 BANKA2017/get-bduss 的公开行为描述（getqrcode → unicast → qrbdusslogin，stokenList 取 netdisk）理解流程，代码自行实现。

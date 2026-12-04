@@ -111,7 +111,14 @@ func coerce(f vfs.Field, v any) (any, error) {
 // shown 判断字段在当前配置下是否显示（ShowIf）。
 func shown(f vfs.Field, cfg vfs.Config) bool {
 	for k, want := range f.ShowIf {
-		if cfg.String(k) != (vfs.Config{"v": want}).String("v") {
+		have, hit := cfg.String(k), false
+		for _, w := range vfs.ShowIfValues(want) {
+			if have == (vfs.Config{"v": w}).String("v") {
+				hit = true
+				break
+			}
+		}
+		if !hit {
 			return false
 		}
 	}

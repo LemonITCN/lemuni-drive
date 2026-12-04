@@ -154,6 +154,7 @@ func init() {
 	vfs.Register(memDriver{id: "memplain"})
 	vfs.Register(memDriver{id: "memmulti"})
 	vfs.Register(authDriver{})
+	vfs.Register(webViewDriver{})
 }
 
 type memDriver struct{ id string }
@@ -393,3 +394,47 @@ func (s *authSession) Result() map[string]any {
 }
 
 func (s *authSession) Close() {}
+
+// ---------- 内嵌登录页（webview）----------
+
+// webViewDriver 有两种登录方式：qrcode（同 memauth）与 web_login（内嵌登录页，Cookie 判定）。
+// web_login 成功条件：提交的 Cookie 里有 login.example.test 域下的 SID，令牌取它的值。
+type webViewDriver struct{}
+
+func (webViewDriver) Info() vfs.DriverInfo {
+	return vfs.DriverInfo{ID: "memwebview", Name: "测试内嵌登录", NameEN: "Test webview", Group: "netdisk", Icon: "test",
+		Auth: &vfs.AuthInfo{Modes: []string{"qrcode", "web_login"}, ModeField: "login_mode", WebViewModes: []string{"web_login"}},
+		Fields: []vfs.Field{
+			{Key: "login_mode", Label: "登录方式", Type: "select", Default: "qrcode",
+				Options: []vfs.Option{{Value: "qrcode", Label: "扫码"}, {Value: "web_login", Label: "内嵌登录页"}}},
+			{Key: "bucket", Label: "桶", Type: "text", Required: true},
+			{Key: "token", Label: "令牌", Type: "password", Secret: true, FromAuth: true, Required: true},
+		}}
+}
+
+func (webViewDriver) Features(vfs.Config) vfs.Features { return vfs.Features{} }
+
+func (webViewDriver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Storage, error) {
+	if cfg.String("token") == "" {
+		return expiredFS{}, nil
+	}
+	return Bucket(cfg.String("bucket")), nil
+}
+
+// WebViewTestSpec 是 memwebview 下发的内嵌登录页描述（测试核对原样透传用）。
+var WebViewTestSpec = vfs.WebViewSpec{URL: "https://login.example.test/sign-in", UserAgent: "LemuniTest/1.0",
+	SuccessCookies: []vfs.WebViewCookieRule{{Domain: "example.test", Name: "SID"}},
+	AfterURLs:      []string{"https://login.example.test/after"}, CookieDomains: []string{"example.test"}, TimeoutSec: 300}
+
+func (webViewDriver) StartAuth(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.AuthSession, error) {
+	if cfg.String("login_mode") != "web_login" {
+		return &authSession{}, nil
+	}
+	return vfs.NewWebViewSession(WebViewTestSpec, "请在打开的页面里登录", func(ctx context.Context, r vfs.WebViewResult) (map[string]any, error) {
+		sid := vfs.PickCookie(r.CookiesFor("example.test"), "SID", nil, func(vfs.WebCookie) bool { return true })
+		if sid == "" {
+			return nil, vfs.Errorf("auth", "", vfs.ErrAuthExpired, "没有登录凭据")
+		}
+		return map[string]any{"token": sid + "|" + r.Result}, nil
+	}), nil
+}

@@ -237,7 +237,7 @@ func (m *mockServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch op {
 	case "gettemplatevariable":
-		writeJSON(w, map[string]any{"errno": 0, "result": map[string]any{"bdstoken": mockBdstoken, "uk": 42}})
+		writeJSON(w, map[string]any{"errno": 0, "result": map[string]any{"bdstoken": mockBdstoken, "uk": 42, "username": "tester"}})
 	case "list":
 		m.list(w, r)
 	case "filemetas":

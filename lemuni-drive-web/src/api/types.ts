@@ -108,7 +108,8 @@ export interface DriverInfo {
   name_en: string
   group: 'netdisk' | 'object' | 'protocol' | 'local' | 'lemuni' | string
   fields: Field[]
-  auth?: { modes: string[]; mode_field?: string } | null
+  /** webview_modes：需要客户端内嵌官方登录页的方式，Web 界面不显示（docs/drivers.md §3.2）。 */
+  auth?: { modes: string[]; mode_field?: string; webview_modes?: string[] } | null
   admin_only?: boolean
   network: boolean
   icon: string
@@ -144,7 +145,7 @@ export interface StorageInput {
 }
 
 export interface AuthStep {
-  kind: 'qrcode' | 'url' | 'input' | 'done' | 'failed' | 'expired'
+  kind: 'qrcode' | 'url' | 'input' | 'webview' | 'done' | 'failed' | 'expired'
   qr_content?: string
   qr_image?: string
   url?: string
@@ -155,6 +156,19 @@ export interface AuthStep {
   expires_at?: string
   /** Go 的 time.Duration 序列化为纳秒；兼容秒数与毫秒数，见 lib/format.ts pollDelayMs。 */
   poll_after?: number
+  /** kind=webview 时的内嵌登录页描述；Web 界面无法内嵌别人的登录页，只提示改用客户端或别的方式。 */
+  webview?: WebViewSpec
+}
+
+export interface WebViewSpec {
+  url: string
+  user_agent?: string
+  success_cookies?: { domain: string; name: string }[]
+  success_js?: string
+  after_urls?: string[]
+  cookie_domains?: string[]
+  cookie_urls?: string[]
+  timeout_sec?: number
 }
 
 export interface LoginStart {

@@ -112,6 +112,10 @@ type Engine struct {
 
 	closeOnce sync.Once
 	stop      chan struct{}
+
+	hooksMu    sync.Mutex
+	closeHooks []func() // OnClose 注册的回调（hooks.go）
+	hooksRan   bool
 }
 
 var (
@@ -155,6 +159,7 @@ func New(opt Options) (*Engine, error) {
 // Close 关闭全部存储实例与后台循环。
 func (e *Engine) Close() error {
 	e.closeOnce.Do(func() { close(e.stop) })
+	e.runCloseHooks()
 	e.mu.Lock()
 	insts := make([]*instance, 0, len(e.insts)+len(e.remotes))
 	for _, in := range e.insts {

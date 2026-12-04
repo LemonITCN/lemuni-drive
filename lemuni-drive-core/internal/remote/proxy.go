@@ -16,9 +16,10 @@ import (
 )
 
 // 转发给服务器的请求头（白名单）。本机的 Cookie、CSRF、Authorization、Origin、Referer、X-Forwarded-* 一律不转发。
+// X-Lemuni-Client-Caps 是本机客户端的能力声明（如 webview：能内嵌官方登录页），服务器据此决定能否下发内嵌登录页步骤。
 var proxyReqHeaders = []string{
 	"Accept", "Accept-Language", "Content-Type", "Range", "If-Range", "If-Match", "If-None-Match",
-	"If-Modified-Since", "If-Unmodified-Since", "Last-Event-ID",
+	"If-Modified-Since", "If-Unmodified-Since", "Last-Event-ID", vfs.ClientCapsHeader,
 }
 
 // 回给本机界面的响应头（白名单）。Set-Cookie、X-Lemuni-CSRF 等服务器会话相关的头不回传，
