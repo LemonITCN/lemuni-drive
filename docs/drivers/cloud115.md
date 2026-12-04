@@ -39,11 +39,13 @@
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `login_mode` | select，Endpoint | `open_qrcode`（默认）/ `paste_token` |
-| `app_id` | text，Endpoint | 开放平台应用 AppID（仅 open_qrcode） |
+| `app_id` | text，Endpoint | 开放平台应用 AppID（仅 open_qrcode 显示，此时必填） |
 | `root_folder_id` | text，高级 | 作为存储根的目录 cid，默认 `0` |
 | `refresh_token` | password，Secret，FromAuth | 登录后自动填写，续期后自动更新 |
 | `access_token` / `token_expiry` | FromAuth，高级 | 当前访问令牌（Secret）与到期时间 |
-| `user_id` / `user_name` | text，FromAuth | 登录后自动填写 |
+| `user_id` / `user_name` | text，FromAuth | 登录后自动填写（两种方式都经用户信息接口）。`user_name` 是 `AccountField`，界面显示「已登录：<账号>」 |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
 
 ## 能力
 

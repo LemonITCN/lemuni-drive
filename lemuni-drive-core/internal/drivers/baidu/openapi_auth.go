@@ -315,7 +315,8 @@ func (s *deviceSession) Poll(ctx context.Context, _ map[string]string) (vfs.Auth
 	tok, err := tokenFrom(r, s.now())
 	switch {
 	case err == nil:
-		s.result = map[string]any{"login_mode": modeOpenAPI, "access_token": tok.Access, "refresh_token": tok.Refresh, "expires_at": tok.ExpiresAt}
+		s.result = map[string]any{"login_mode": modeOpenAPI, "access_token": tok.Access, "refresh_token": tok.Refresh, "expires_at": tok.ExpiresAt,
+			"username": openAPIAccountName(ctx, s.hc, s.ep, tok.Access)}
 		s.step = vfs.AuthStep{Kind: "done", Status: "confirmed", Message: "授权成功"}
 	case errors.Is(err, errSlowDown):
 		s.interval += 5 * time.Second
@@ -353,4 +354,22 @@ func fetchImage(ctx context.Context, hc *http.Client, raw string) (string, error
 		return "", errors.New("二维码图片不可用")
 	}
 	return "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// openAPIAccountName 用开放平台「获取用户信息」接口（xpan/nas?method=uinfo）取百度账号名，
+// 没有时退回网盘昵称；接口失败返回空串（只影响显示，不阻断授权）。
+// 2026-12-04 用真实账号确认返回 baidu_name 与 netdisk_name。
+func openAPIAccountName(ctx context.Context, hc *http.Client, ep endpoints, access string) string {
+	c := &client{ep: ep, hc: hc}
+	var res struct {
+		BaiduName   string `json:"baidu_name"`
+		NetdiskName string `json:"netdisk_name"`
+	}
+	if err := c.callOnce(ctx, http.MethodGet, ep.Pan+"/rest/2.0/xpan/nas", url.Values{"method": {"uinfo"}}, nil, access, &res); err != nil {
+		return ""
+	}
+	if res.BaiduName != "" {
+		return res.BaiduName
+	}
+	return res.NetdiskName
 }

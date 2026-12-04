@@ -250,11 +250,24 @@ func (s *qrSession) login(ctx context.Context, v string) (map[string]any, error)
 	if r.Data.Session.Ptoken != "" {
 		parts = append(parts, "PTOKEN="+r.Data.Session.Ptoken)
 	}
-	name := r.Data.User.Username
+	cookie := strings.Join(parts, "; ")
+	// 账号名以网盘接口（gettemplatevariable）返回的为准，与网页登录、粘贴 Cookie 两种方式一致；
+	// 扫码登录接口的 user.username 对部分账号（手机号注册、未设用户名）是空的（2026-12-04 用户实测扫码后账号为空）。
+	// 这一步同时确认 Cookie 对网盘有效；网络错误时不阻断登录，退回扫码接口给的名字。
+	name, err := verifyCookie(ctx, s.hc, s.ep, cookie)
+	if err != nil {
+		if errors.Is(err, vfs.ErrAuthExpired) {
+			return nil, errors.New("百度网盘没有接受这次登录，请重新扫码")
+		}
+		name = ""
+	}
+	if name == "" {
+		name = r.Data.User.Username
+	}
 	if name == "" {
 		name = r.Data.User.DisplayName
 	}
-	return map[string]any{"login_mode": modeWeb, "cookie": strings.Join(parts, "; "), "username": name}, nil
+	return map[string]any{"login_mode": modeWeb, "cookie": cookie, "username": name}, nil
 }
 
 // netdiskStoken 从 stokenList（HTML 转义后的 JSON 数组，元素形如「netdisk#xxxx」）里取网盘的 STOKEN。

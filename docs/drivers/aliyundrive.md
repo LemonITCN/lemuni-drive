@@ -29,13 +29,15 @@
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `login_mode` | select，Endpoint | `web_qrcode`（默认，网页扫码）/ `web_login`（内嵌阿里云盘官方登录页，只有图形客户端能用）/ `paste_token`（粘贴网页版 refresh_token）/ `openapi`（开放平台）。前三种都是网页模式 |
-| `client_id` | text，Endpoint | 开放平台应用 ID（仅 openapi） |
-| `client_secret` | password，Secret | 开放平台应用密钥（仅 openapi） |
+| `client_id` | text，Endpoint | 开放平台应用 ID（仅 openapi 显示，此时必填） |
+| `client_secret` | password，Secret | 开放平台应用密钥（仅 openapi 显示，此时必填） |
 | `drive` | select | `backup`（备份盘，默认）/ `resource`（资源库） |
 | `root_folder_id` | text，高级 | 作为存储根的文件夹 file_id，默认 `root` |
 | `drive_id` | text，高级 | 直接指定 drive_id，覆盖 `drive` |
 | `refresh_token` | password，Secret，FromAuth | 登录后自动填写（`paste_token` 在登录步骤里粘贴） |
-| `user_id` / `nickname` | text，FromAuth | 扫码后自动填写 |
+| `user_id` / `nickname` | text，FromAuth | 登录后自动填写。`nickname` 是 `AccountField`（界面显示「已登录：<昵称>」）：扫码结果里有就用；没有时用换令牌接口（`auth/v2/account/token`）的 `nick_name` 补上；`web_login` / `paste_token` 取换令牌接口的；`openapi` 取开放平台用户信息接口的 `name` |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段（令牌、用户 ID、昵称、设备会话）不在表单里出现；粘贴 refresh_token 的输入框在登录步骤（`input`）里。每个字段的 `help` / `help_en` 由 `internal/vfs/registry_fields_test.go` 强制检查。
 | `device_id` / `device_key` | FromAuth（`device_key` 为 Secret） | 网页端设备会话，首次连接自动生成并保存 |
 
 ## 登录（vfs.Authenticator）

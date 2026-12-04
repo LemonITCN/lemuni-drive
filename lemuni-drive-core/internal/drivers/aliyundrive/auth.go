@@ -191,6 +191,16 @@ func (a *webAuth) Poll(ctx context.Context, _ map[string]string) (vfs.AuthStep, 
 			a.step = vfs.AuthStep{Kind: "failed", Message: err.Error()}
 			return a.step, nil
 		}
+		// 扫码结果里没有昵称时用换令牌接口补上（同时确认令牌有效；失败不影响登录，只是界面显示不出账号名）。
+		if res["nickname"] == nil {
+			if rt, _ := res["refresh_token"].(string); rt != "" {
+				if ex, err := exchangeWebToken(ctx, a.ep, a.hc, rt); err == nil {
+					for k, v := range ex {
+						res[k] = v
+					}
+				}
+			}
+		}
 		a.result = res
 		a.step = vfs.AuthStep{Kind: "done", Status: "confirmed", Message: "登录成功"}
 	case "EXPIRED":

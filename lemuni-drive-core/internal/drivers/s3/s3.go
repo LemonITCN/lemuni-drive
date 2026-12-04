@@ -27,39 +27,44 @@ type Preset struct {
 	Region string
 	// PathStyle 是默认寻址方式。
 	PathStyle bool
-	// Help 是填写说明。
-	Help string
+	// Help / HelpEN 是填写说明（拼进「服务商」字段的 i 说明里）。
+	Help   string
+	HelpEN string
 }
 
 // Presets 是服务商预设列表（端点格式来自各家公开文档，2026-12 整理；
 // 标注「需核对」的在 docs/drivers/s3.md 里说明）。
 var Presets = []Preset{
 	{ID: "aws", Label: "Amazon S3", EN: "Amazon S3", Endpoint: "s3.{region}.amazonaws.com", Region: "us-east-1",
-		Help: "地域如 us-east-1、ap-northeast-1；服务地址留空自动生成"},
+		Help: "地域如 us-east-1、ap-northeast-1；服务地址留空自动生成", HelpEN: "region such as us-east-1; the endpoint is generated"},
 	{ID: "r2", Label: "Cloudflare R2", EN: "Cloudflare R2", Region: "auto", PathStyle: true,
-		Help: "服务地址填 <账户 ID>.r2.cloudflarestorage.com（欧盟辖区为 <账户 ID>.eu.r2.cloudflarestorage.com），地域填 auto"},
+		Help:   "服务地址填 <账户 ID>.r2.cloudflarestorage.com（欧盟辖区为 <账户 ID>.eu.r2.cloudflarestorage.com），地域填 auto",
+		HelpEN: "endpoint <account id>.r2.cloudflarestorage.com, region auto"},
 	{ID: "minio", Label: "MinIO / 自建", EN: "MinIO / self-hosted", Region: "us-east-1", PathStyle: true,
-		Help: "服务地址如 http://192.168.1.10:9000 或 https://minio.example.com"},
+		Help: "服务地址如 http://192.168.1.10:9000 或 https://minio.example.com", HelpEN: "endpoint such as http://192.168.1.10:9000"},
 	{ID: "b2", Label: "Backblaze B2", EN: "Backblaze B2", Endpoint: "s3.{region}.backblazeb2.com", Region: "us-west-004",
-		Help: "地域见存储桶详情里的 Endpoint，如 us-west-004、eu-central-003"},
+		Help: "地域见存储桶详情里的 Endpoint，如 us-west-004、eu-central-003", HelpEN: "region from the bucket Endpoint, such as us-west-004"},
 	{ID: "qiniu", Label: "七牛云 Kodo", EN: "Qiniu Kodo", Endpoint: "s3.{region}.qiniucs.com", Region: "cn-east-1",
-		Help: "地域：华东 cn-east-1、华东-浙江2 cn-east-2、华北 cn-north-1、华南 cn-south-1、北美 us-north-1、亚太 ap-southeast-1"},
+		Help:   "地域：华东 cn-east-1、华东-浙江2 cn-east-2、华北 cn-north-1、华南 cn-south-1、北美 us-north-1、亚太 ap-southeast-1",
+		HelpEN: "region such as cn-east-1, cn-north-1, cn-south-1"},
 	{ID: "upyun", Label: "又拍云 USS", EN: "UPYUN USS", Endpoint: "s3.api.upyun.com", Region: "us-east-1",
-		Help: "Access Key 填操作员名，Secret Key 填操作员密码对应的 S3 密钥（又拍云控制台「S3 兼容」里查看）"},
+		Help:   "Access Key 填操作员名，Secret Key 填操作员密码对应的 S3 密钥（又拍云控制台「S3 兼容」里查看）",
+		HelpEN: "Access Key is the operator name, Secret Key the S3 key of that operator"},
 	{ID: "huawei", Label: "华为云 OBS", EN: "Huawei Cloud OBS", Endpoint: "obs.{region}.myhuaweicloud.com", Region: "cn-north-4",
-		Help: "地域如 cn-north-4（北京四）、cn-east-3（上海一）、cn-south-1（广州）"},
+		Help: "地域如 cn-north-4（北京四）、cn-east-3（上海一）、cn-south-1（广州）", HelpEN: "region such as cn-north-4, cn-east-3"},
 	{ID: "jdcloud", Label: "京东云对象存储", EN: "JD Cloud OSS", Endpoint: "s3.{region}.jdcloud-oss.com", Region: "cn-north-1",
-		Help: "地域：华北 cn-north-1、华东 cn-east-2、华南 cn-south-1"},
+		Help: "地域：华北 cn-north-1、华东 cn-east-2、华南 cn-south-1", HelpEN: "region such as cn-north-1, cn-east-2"},
 	{ID: "volcengine", Label: "火山引擎 TOS", EN: "Volcengine TOS", Endpoint: "tos-s3-{region}.volces.com", Region: "cn-beijing",
-		Help: "地域如 cn-beijing、cn-shanghai、cn-guangzhou；TOS 的 S3 兼容端点只支持虚拟主机风格"},
+		Help:   "地域如 cn-beijing、cn-shanghai、cn-guangzhou；TOS 的 S3 兼容端点只支持虚拟主机风格",
+		HelpEN: "region such as cn-beijing; virtual-hosted style only"},
 	{ID: "ksyun", Label: "金山云 KS3", EN: "Kingsoft Cloud KS3", Endpoint: "ks3-{region}.ksyuncs.com", Region: "cn-beijing",
-		Help: "地域如 cn-beijing、cn-shanghai、cn-guangzhou"},
+		Help: "地域如 cn-beijing、cn-shanghai、cn-guangzhou", HelpEN: "region such as cn-beijing, cn-shanghai"},
 	{ID: "wasabi", Label: "Wasabi", EN: "Wasabi", Endpoint: "s3.{region}.wasabisys.com", Region: "us-east-1",
-		Help: "地域如 us-east-1、eu-central-1、ap-northeast-1"},
+		Help: "地域如 us-east-1、eu-central-1、ap-northeast-1", HelpEN: "region such as us-east-1, eu-central-1"},
 	{ID: "digitalocean", Label: "DigitalOcean Spaces", EN: "DigitalOcean Spaces", Endpoint: "{region}.digitaloceanspaces.com", Region: "nyc3",
-		Help: "地域如 nyc3、sfo3、ams3、sgp1、fra1"},
+		Help: "地域如 nyc3、sfo3、ams3、sgp1、fra1", HelpEN: "region such as nyc3, sfo3, ams3"},
 	{ID: "other", Label: "其他 S3 兼容", EN: "Other S3-compatible", Region: "us-east-1",
-		Help: "按服务商文档填写服务地址、地域与寻址方式"},
+		Help: "按服务商文档填写服务地址、地域与寻址方式", HelpEN: "fill in endpoint, region and addressing style from the provider docs"},
 }
 
 // PresetByID 查找预设。
@@ -80,15 +85,23 @@ func providerOptions() []vfs.Option {
 	return out
 }
 
+// providerHelp / providerHelpEN 拼出「服务商」字段的说明：每个服务商一句怎么填。
 func providerHelp() string {
 	var b strings.Builder
-	b.WriteString("选择服务商后，服务地址可以按地域自动生成：")
+	b.WriteString("选择对象存储的服务商，决定服务地址的默认格式与寻址方式。各服务商：")
 	for _, p := range Presets {
-		if p.Endpoint != "" {
-			b.WriteString(p.Label + " " + p.Endpoint + "；")
-		}
+		b.WriteString(p.Label + "：" + p.Help + "。")
 	}
-	return strings.TrimSuffix(b.String(), "；")
+	return b.String()
+}
+
+func providerHelpEN() string {
+	var b strings.Builder
+	b.WriteString("The object storage provider; it decides the default endpoint format and addressing style. ")
+	for _, p := range Presets {
+		b.WriteString(p.EN + ": " + p.HelpEN + ". ")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 var regionRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -200,27 +213,40 @@ func init() { vfs.Register(driver{}) }
 func Fields() []vfs.Field {
 	return []vfs.Field{
 		{Key: "provider", Label: "服务商", LabelEN: "Provider", Type: "select", Required: true, Default: "aws",
-			Options: providerOptions(), Help: providerHelp(), Endpoint: true},
+			Options: providerOptions(), Help: providerHelp(), HelpEN: providerHelpEN(), Endpoint: true},
 		{Key: "endpoint", Label: "服务地址", LabelEN: "Endpoint", Type: "text", Endpoint: true,
 			Placeholder: "留空按服务商与地域自动生成",
-			Help:        "域名或 IP，可带端口；以 http:// 开头时走明文（只建议内网 MinIO 使用）。R2、MinIO 与「其他」必须填写",
-			HelpEN:      "Host[:port], optionally with http:// or https://. Required for R2, MinIO and Other."},
+			Help:        "服务商的 S3 接口域名或 IP，可带端口，不含存储桶名；以 http:// 开头时走明文（只建议内网 MinIO 使用）。留空按服务商与地域自动生成；R2、MinIO 与「其他」必须填写。",
+			HelpEN:      "S3 API host or IP of the provider, optionally with port and http:// or https://, without the bucket name. Leave empty to derive it from provider and region; required for R2, MinIO and Other."},
 		{Key: "region", Label: "地域", LabelEN: "Region", Type: "text", Endpoint: true, Placeholder: "us-east-1",
-			Help: "留空使用服务商默认地域", HelpEN: "Leave empty to use the provider default."},
-		{Key: "bucket", Label: "存储桶", LabelEN: "Bucket", Type: "text", Required: true, Endpoint: true},
-		{Key: "access_key", Label: "Access Key", LabelEN: "Access Key", Type: "text", Required: true},
-		{Key: "secret_key", Label: "Secret Key", LabelEN: "Secret Key", Type: "password", Required: true, Secret: true},
+			Help:   "存储桶所在地域的代码（在服务商控制台的存储桶详情里查看），参与签名与生成服务地址。留空使用服务商默认地域。",
+			HelpEN: "Region code of the bucket, from the bucket details in the provider console; used for signing and the endpoint. Leave empty for the provider default."},
+		{Key: "bucket", Label: "存储桶", LabelEN: "Bucket", Type: "text", Required: true, Endpoint: true,
+			Help:   "存储桶名称，必须已经在服务商控制台里创建好。",
+			HelpEN: "Bucket name. The bucket must already exist in the provider console."},
+		{Key: "access_key", Label: "Access Key", LabelEN: "Access Key", Type: "text", Required: true,
+			Help:   "访问密钥 ID（Access Key ID），在服务商控制台的访问密钥 / API 密钥页面创建。建议用只授权了这个存储桶的子账号密钥。",
+			HelpEN: "Access key ID created on the provider's access keys / API keys page. A key limited to this bucket is recommended."},
+		{Key: "secret_key", Label: "Secret Key", LabelEN: "Secret Key", Type: "password", Required: true, Secret: true,
+			Help:   "与 Access Key 配对的私有访问密钥（Secret Access Key），通常只在创建时显示一次。加密保存在本机。",
+			HelpEN: "The secret access key paired with the access key, usually shown only once at creation. Stored encrypted."},
 		{Key: "prefix", Label: "前缀", LabelEN: "Prefix", Type: "text", Placeholder: "留空表示整个存储桶",
-			Help: "只使用存储桶里的这个目录，如 backup/lemuni", HelpEN: "Only use this folder inside the bucket."},
+			Help:   "只使用存储桶里的这个目录，如 backup/lemuni。留空表示整个存储桶。",
+			HelpEN: "Use only this folder inside the bucket, for example backup/lemuni. Leave empty for the whole bucket."},
 		{Key: "path_style", Label: "寻址方式", LabelEN: "Addressing style", Type: "select", Default: "auto", Advanced: true,
 			Options: []vfs.Option{
 				{Value: "auto", Label: "按服务商默认", LabelEN: "Provider default"},
 				{Value: "path", Label: "路径风格（地址/桶名/对象）", LabelEN: "Path style"},
 				{Value: "virtual", Label: "虚拟主机风格（桶名.地址/对象）", LabelEN: "Virtual-hosted style"},
 			},
-			Help: "MinIO、R2 默认路径风格，其余默认虚拟主机风格"},
+			Help: "请求地址里怎样带存储桶名。按服务商默认：MinIO、R2 用路径风格，其余用虚拟主机风格。" +
+				"路径风格：https://地址/桶名/对象，适合 IP 地址或没有泛域名证书的自建服务；虚拟主机风格：https://桶名.地址/对象，公有云一般要求这种。",
+			HelpEN: "How the bucket name goes into request URLs. Provider default: path style for MinIO and R2, virtual-hosted for the others. " +
+				"Path style (https://host/bucket/key) suits IP addresses and self-hosted servers; virtual-hosted (https://bucket.host/key) is what most clouds require."},
 		{Key: "storage_class", Label: "存储类型", LabelEN: "Storage class", Type: "text", Advanced: true,
-			Placeholder: "留空使用存储桶默认", Help: "新写入对象的存储类型，如 STANDARD、STANDARD_IA；取值以服务商文档为准"},
+			Placeholder: "留空使用存储桶默认",
+			Help:        "新写入对象的存储类型，如 STANDARD、STANDARD_IA；取值以服务商文档为准。留空沿用存储桶默认。归档类读取前需要先恢复，不适合挂载浏览。",
+			HelpEN:      "Storage class for new objects, such as STANDARD or STANDARD_IA, as documented by the provider. Leave empty for the bucket default. Archive classes need a restore before reading."},
 	}
 }
 

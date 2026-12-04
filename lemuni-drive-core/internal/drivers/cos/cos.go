@@ -79,19 +79,27 @@ func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: "cos", Name: "腾讯云 COS", NameEN: "Tencent Cloud COS", Group: "object", Network: true, Icon: "cos",
 		Fields: []vfs.Field{
 			{Key: "region", Label: "地域", LabelEN: "Region", Type: "text", Required: true, Endpoint: true, Placeholder: "ap-guangzhou",
-				Help: "存储桶所在地域，在 COS 控制台存储桶概览里查看，如 ap-beijing、ap-shanghai、ap-guangzhou、ap-hongkong"},
+				Help:   "存储桶所在地域的代码，在 COS 控制台 → 存储桶列表的「所属地域」或存储桶概览里查看，如 ap-beijing、ap-shanghai、ap-guangzhou、ap-hongkong。",
+				HelpEN: "Region code of the bucket, shown in the COS console bucket list or overview, for example ap-beijing, ap-shanghai, ap-guangzhou, ap-hongkong."},
 			{Key: "bucket", Label: "存储桶", LabelEN: "Bucket", Type: "text", Required: true, Endpoint: true, Placeholder: "backup-1250000000",
-				Help: "格式为「名称-APPID」", HelpEN: "In the form name-APPID."},
+				Help:   "存储桶的完整名称，格式为「名称-APPID」，例如 backup-1250000000，在 COS 控制台存储桶列表里复制。",
+				HelpEN: "Full bucket name in the form name-APPID, for example backup-1250000000, as listed in the COS console."},
 			{Key: "secret_id", Label: "SecretId", LabelEN: "SecretId", Type: "text", Required: true,
-				Help: "访问管理 → API 密钥管理；建议用只授权了该存储桶的子用户密钥"},
-			{Key: "secret_key", Label: "SecretKey", LabelEN: "SecretKey", Type: "password", Required: true, Secret: true},
+				Help:   "腾讯云控制台 → 访问管理 → API 密钥管理里的 SecretId。建议新建只授权了这个存储桶的子用户，用它的密钥。",
+				HelpEN: "SecretId from Tencent Cloud console → Cloud Access Management → API keys. A sub-user granted only this bucket is recommended."},
+			{Key: "secret_key", Label: "SecretKey", LabelEN: "SecretKey", Type: "password", Required: true, Secret: true,
+				Help:   "与 SecretId 配对的 SecretKey，同样在 API 密钥管理里查看。加密保存在本机。",
+				HelpEN: "The SecretKey paired with the SecretId, from the same API keys page. Stored encrypted."},
 			{Key: "prefix", Label: "前缀", LabelEN: "Prefix", Type: "text", Placeholder: "留空表示整个存储桶",
-				Help: "只使用存储桶里的这个目录"},
+				Help:   "只使用存储桶里的这个目录，例如 backup/photos。留空表示整个存储桶。",
+				HelpEN: "Use only this folder inside the bucket, for example backup/photos. Leave empty for the whole bucket."},
 			{Key: "accelerate", Label: "全球加速", LabelEN: "Global acceleration", Type: "bool", Default: false, Advanced: true, Endpoint: true,
-				Help: "改用 cos.accelerate.myqcloud.com，需要先在控制台为存储桶开启全球加速。在同地域腾讯云服务器上使用时不用开，默认域名会自动走内网"},
+				Help:   "改用 cos.accelerate.myqcloud.com，需要先在控制台为存储桶开启全球加速（按流量另外计费）。在同地域腾讯云服务器上使用时不用开，默认域名会自动走内网。",
+				HelpEN: "Use cos.accelerate.myqcloud.com. Global acceleration must be enabled for the bucket first and is billed separately. Not needed on Tencent Cloud servers in the same region."},
 			{Key: "endpoint", Label: "自定义端点", LabelEN: "Custom endpoint", Type: "text", Advanced: true, Endpoint: true,
 				Placeholder: "留空按地域自动生成",
-				Help:        "私有化部署或代理时填写（不含存储桶名），存储桶会拼在域名前面访问。CDN / 自定义源站域名不能用于签名访问，不要填在这里"},
+				Help:        "一般留空，按地域自动生成。私有化部署或代理时填写（不含存储桶名），存储桶会拼在域名前面访问。CDN / 自定义源站域名不能用于签名访问，不要填在这里。",
+				HelpEN:      "Usually empty (derived from the region). Set it for private deployments or proxies, without the bucket name. CDN or custom origin domains cannot be used for signed requests."},
 			{Key: "storage_class", Label: "存储类型", LabelEN: "Storage class", Type: "select", Advanced: true, Default: "",
 				Options: []vfs.Option{
 					{Value: "", Label: "存储桶默认", LabelEN: "Bucket default"},
@@ -100,7 +108,11 @@ func (driver) Info() vfs.DriverInfo {
 					{Value: "INTELLIGENT_TIERING", Label: "智能分层", LabelEN: "Intelligent tiering"},
 					{Value: "ARCHIVE", Label: "归档存储（读取前需恢复）", LabelEN: "Archive"},
 					{Value: "DEEP_ARCHIVE", Label: "深度归档（读取前需恢复）", LabelEN: "Deep archive"},
-				}},
+				},
+				Help: "新上传文件的存储类型。存储桶默认：不指定，沿用存储桶设置（一般是标准存储）。标准存储：经常访问；低频存储：至少存 30 天、读取另收费；" +
+					"智能分层：按访问频率自动转换；归档 / 深度归档：最便宜，但读取前要先「恢复」（数分钟到数十小时），不适合挂载浏览。",
+				HelpEN: "Storage class for new uploads. Bucket default keeps the bucket setting (usually Standard). Standard: frequent access. Standard IA: kept 30+ days, retrieval fees. " +
+					"Intelligent tiering: moves between tiers automatically. Archive / Deep archive: cheapest, but objects must be restored before reading."},
 		}}
 }
 

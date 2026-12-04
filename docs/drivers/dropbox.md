@@ -10,11 +10,13 @@ Dropbox App Console（dropbox.com/developers/apps）→ Create app → Scoped ac
 
 | 键 | 类型 | 说明 |
 |---|---|---|
-| `app_key` | text，必填，Endpoint | |
+| `app_key` | text，必填，Endpoint | App Console 里应用的 App key。 |
 | `app_secret` | password，Secret，高级 | 一般留空。 |
 | `root_path` | text，高级 | 只用 Dropbox 里的这个文件夹。 |
-| `account` | FromAuth | 账户邮箱。 |
+| `account` | FromAuth | 账户邮箱（没有时用显示名）。是 `AccountField`。 |
 | `refresh_token` / `access_token` / `expires_at` | FromAuth | 登录后自动填写。 |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
 
 ## 登录
 

@@ -75,25 +75,34 @@ func (driver) Info() vfs.DriverInfo {
 		Network: true,
 		Icon:    "cloud115",
 		Auth:    &vfs.AuthInfo{Modes: []string{modeQR, modeToken}, ModeField: "login_mode"},
+		// 两种方式最后都经 finishTokens 查用户信息，填写 user_name。
+		AccountField: "user_name",
 		Fields: []vfs.Field{
 			{Key: "login_mode", Label: "登录方式", LabelEN: "Login method", Type: "select", Required: true, Default: modeQR, Endpoint: true,
 				Options: []vfs.Option{
 					{Value: modeQR, Label: "开放平台扫码授权", LabelEN: "Open platform QR authorization"},
 					{Value: modeToken, Label: "粘贴 refresh_token", LabelEN: "Paste refresh_token"},
 				},
-				Help: "开放平台扫码授权：填入你在 115 开放平台登记的应用 AppID，用 115 App 扫码确认授权。" +
-					"粘贴 refresh_token：粘贴通过 115 开放平台授权得到的 refresh_token（注意它每次续期都会换新，旧的会失效）。",
-				HelpEN: "QR authorization: enter the AppID of your 115 open platform app and confirm with the 115 app. Paste refresh_token: a 115 open platform refresh token."},
-			{Key: "app_id", Label: "AppID", LabelEN: "AppID", Type: "text", ShowIf: qrOnly, Endpoint: true,
-				Help: "115 开放平台应用的 AppID（client_id）。", HelpEN: "AppID (client_id) of your 115 open platform app."},
+				Help: "开放平台扫码授权：填入你在 115 开放平台（open.115.com）登记并通过审核的应用 AppID，点「登录」后用 115 App 扫码确认授权。" +
+					"粘贴 refresh_token：在登录步骤里粘贴通过 115 开放平台授权得到的 refresh_token（它每次续期都会换新，粘贴后原来的随即失效）。" +
+					"115 没有给个人用的免申请登录方式，两种都需要开放平台应用。",
+				HelpEN: "Open platform QR authorization: enter the AppID of your approved app on open.115.com, then sign in and confirm with the 115 app. " +
+					"Paste refresh_token: paste a refresh token from the 115 open platform in the sign-in step (it rotates on every renewal, so the pasted one stops working). Both need an open platform app."},
+			{Key: "app_id", Label: "AppID", LabelEN: "AppID", Type: "text", Required: true, ShowIf: qrOnly, Endpoint: true,
+				Help:   "115 开放平台（open.115.com）→ 应用管理里你自己的应用的 AppID（即 client_id），应用需要已通过审核。",
+				HelpEN: "AppID (client_id) of your own approved app under App management on the 115 open platform (open.115.com)."},
 			{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "0", Advanced: true,
-				Help: "只挂载某个文件夹时填它的 cid；默认 0 为整个网盘。", HelpEN: "cid of the folder to use as root; default 0 (whole drive)."},
+				Help: "只使用某个文件夹时填它的 cid（网页版打开该文件夹，地址栏里 cid= 后面的数字）。默认 0 表示整个网盘。", HelpEN: "To use only one folder, enter its cid (the cid= value in the web address bar when the folder is open). The default 0 means the whole drive."},
 			{Key: "refresh_token", Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
 				Help: "登录后自动填写并加密保存，续期后自动更新。", HelpEN: "Filled in after sign-in, stored encrypted and rotated automatically."},
-			{Key: "access_token", Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true},
-			{Key: "token_expiry", Label: "令牌到期时间", LabelEN: "Token expiry", Type: "text", FromAuth: true, Advanced: true},
-			{Key: "user_id", Label: "用户 ID", LabelEN: "User ID", Type: "text", FromAuth: true, Advanced: true},
-			{Key: "user_name", Label: "用户名", LabelEN: "User name", Type: "text", FromAuth: true, Advanced: true},
+			{Key: "access_token", Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true,
+				Help: "登录后自动填写的访问令牌（约 2 小时有效），过期前用 refresh_token 自动续期。", HelpEN: "Access token filled in after sign-in (valid about 2 hours), renewed automatically."},
+			{Key: "token_expiry", Label: "令牌到期时间", LabelEN: "Token expiry", Type: "text", FromAuth: true, Advanced: true,
+				Help: "Access Token 的到期时间（RFC 3339），自动维护。", HelpEN: "Expiry time of the access token (RFC 3339); maintained automatically."},
+			{Key: "user_id", Label: "用户 ID", LabelEN: "User ID", Type: "text", FromAuth: true, Advanced: true,
+				Help: "115 账号的数字 ID，登录后自动填写。", HelpEN: "Numeric 115 account ID, filled in after sign-in."},
+			{Key: "user_name", Label: "115 账号", LabelEN: "Account", Type: "text", FromAuth: true,
+				Help: "登录的 115 账号用户名，登录后自动填写，只用于显示「已登录：<账号>」。", HelpEN: "User name of the signed-in 115 account, filled in after sign-in; for display only."},
 		},
 	}
 }

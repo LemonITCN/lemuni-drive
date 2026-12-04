@@ -76,6 +76,8 @@ func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
 		ID: "googledrive", Name: "Google 云端硬盘", NameEN: "Google Drive", Group: "netdisk", Network: true, Icon: "googledrive",
 		Auth: &vfs.AuthInfo{Modes: []string{modeCode}},
+		// 授权完成时查 about.user，填写邮箱。
+		AccountField: "account",
 		Fields: []vfs.Field{
 			{Key: "client_id", Label: "客户端 ID", LabelEN: "Client ID", Type: "text", Required: true, Endpoint: true,
 				Help: "在 Google Cloud Console 新建项目 → 「API 和服务」启用 Google Drive API → 「OAuth 同意屏幕」选外部并把自己加为测试用户" +
@@ -83,19 +85,26 @@ func (driver) Info() vfs.DriverInfo {
 					"把客户端 ID 与客户端密钥填到这里。",
 				HelpEN: "In Google Cloud Console enable the Drive API, configure the OAuth consent screen (publish it, or refresh tokens expire after 7 days in testing), " +
 					"create an OAuth client ID of type Desktop app and paste its ID and secret."},
-			{Key: "client_secret", Label: "客户端密钥", LabelEN: "Client secret", Type: "password", Required: true, Secret: true},
+			{Key: "client_secret", Label: "客户端密钥", LabelEN: "Client secret", Type: "password", Required: true, Secret: true,
+				Help:   "同一个 OAuth 客户端的客户端密钥，在 Google Cloud Console「凭据」里点开该客户端查看。桌面应用的密钥不算机密，但仍加密保存在本机。",
+				HelpEN: "Client secret of the same OAuth client, shown in Google Cloud Console → Credentials. Stored encrypted."},
 			{Key: "redirect_uri", Label: "回调地址", LabelEN: "Redirect URI", Type: "text", Default: defaultRedirect, Advanced: true,
-				Help: "桌面应用客户端允许任意本机回环地址，一般不用改。", HelpEN: "Desktop clients accept any loopback address."},
+				Help:   "授权完成后浏览器跳转的地址。桌面应用类型的客户端允许任意本机回环地址，一般不用改；跳转后的页面打不开是正常的，把地址栏复制回来即可。",
+				HelpEN: "Where the browser goes after authorization. Desktop app clients accept any loopback address, so this rarely needs changing; the page not loading is expected."},
 			{Key: "drive_id", Label: "共享云端硬盘 ID", LabelEN: "Shared drive ID", Type: "text", Advanced: true,
 				Help:   "留空表示「我的云端硬盘」。要使用共享云端硬盘时填它的 ID（打开共享云端硬盘时地址栏 folders/ 后面那一段）。",
-				HelpEN: "Empty means My Drive. Fill in a shared drive ID to use that drive."},
+				HelpEN: "Empty means My Drive. To use a shared drive, enter its ID (the part after folders/ in the address bar when it is open)."},
 			{Key: "root_folder_id", Label: "根文件夹 ID", LabelEN: "Root folder ID", Type: "text", Advanced: true,
-				Help: "只使用某个文件夹时填它的 ID（打开文件夹时地址栏 folders/ 后面那一段）。", HelpEN: "Use only this folder."},
-			{Key: "account", Label: "账户", LabelEN: "Account", Type: "text", FromAuth: true, Advanced: true},
+				Help:   "只使用某个文件夹时填它的 ID（打开文件夹时地址栏 folders/ 后面那一段）。留空表示整个云端硬盘。",
+				HelpEN: "To use only one folder, enter its ID (the part after folders/ in the address bar). Empty means the whole drive."},
+			{Key: "account", Label: "Google 账户", LabelEN: "Account", Type: "text", FromAuth: true,
+				Help: "授权的 Google 账户邮箱，授权后自动填写，只用于显示「已登录：<账户>」。", HelpEN: "Email of the authorized Google account, filled in after sign-in; for display only."},
 			{Key: oauthflow.KeyRefreshToken, Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
-				Help: "登录后自动填写，加密保存。", HelpEN: "Filled in after sign-in."},
-			{Key: oauthflow.KeyAccessToken, Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true},
-			{Key: oauthflow.KeyExpiresAt, Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true},
+				Help: "授权后自动填写的长期令牌，加密保存，用来续期 Access Token。失效时重新登录即可。", HelpEN: "Long-lived token filled in after authorization, stored encrypted and used to renew the access token. Sign in again if it stops working."},
+			{Key: oauthflow.KeyAccessToken, Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true,
+				Help: "授权后自动填写的短期访问令牌（约 1 小时有效），过期前自动续期。", HelpEN: "Short-lived access token (about 1 hour) filled in after authorization and renewed automatically."},
+			{Key: oauthflow.KeyExpiresAt, Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true,
+				Help: "Access Token 的过期时间（Unix 秒），自动维护。", HelpEN: "Unix time when the access token expires; maintained automatically."},
 		},
 	}
 }

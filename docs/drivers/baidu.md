@@ -13,7 +13,9 @@
 | `web_qrcode`（默认） | 百度账号网页扫码登录，之后调用网页端接口 | 全部 | `cookie`（BDUSS、STOKEN、PTOKEN，Secret）、`username` |
 | `web_login` | 客户端内嵌百度官方登录页：账号密码、短信验证码、扫码、QQ / 微信 / 微博等第三方，安全验证由用户在页面里完成；之后同网页模式 | 只有图形客户端（`AuthInfo.WebViewModes`） | 同上 |
 | `paste_cookie` | 粘贴已登录浏览器的 Cookie，校验后同网页模式 | 全部 | 同上 |
-| `openapi_device` | 用户自己在百度网盘开放平台（pan.baidu.com/union）创建应用，设备码授权，调用开放平台接口 | 全部 | `access_token`、`refresh_token`（Secret）、`expires_at` |
+| `openapi_device` | 用户自己在百度网盘开放平台（pan.baidu.com/union）创建应用，设备码授权，调用开放平台接口 | 全部 | `access_token`、`refresh_token`（Secret）、`expires_at`、`username` |
+
+表单（docs/drivers.md §3.3）：`cookie`、`username`、`access_token`、`refresh_token`、`expires_at` 都是 `from_auth`，不在表单里出现；粘贴 Cookie 的输入框在登录步骤（`input`）里。`app_key` / `secret_key` 只在 `openapi_device` 下显示且必填。`DriverInfo.AccountField = "username"`：四种方式登录成功后都填写百度账号名，界面显示「已登录：<账号>」——网页三种方式取 `gettemplatevariable` 的 `username`（扫码登录在换到 Cookie 后也调一次，2026-12-04 用户实测扫码接口的 `user.username` 对部分账号为空，界面账号一栏是空的；取不到时才退回扫码接口给的用户名 / 显示名），开放平台取 `xpan/nas?method=uinfo` 的 `baidu_name`（没有时用 `netdisk_name`）。2026-12-04 用真实账号确认这两个接口都能返回账号名。
 
 前三种是网页模式（Cookie，支持回收站与分享），和开放平台共用一套文件逻辑（`storage.go`），区别只在 `client`（地址、认证、公共参数）。三种网页方式得到的 `cookie` 格式相同，切换方式不影响已有文件操作。
 
@@ -26,6 +28,7 @@
    - 其他 errno：二维码失效（`Kind=expired`，界面重新 `StartAuth`）。另外本地 3 分钟后也视为过期。
 3. `GET passport.baidu.com/v3/login/main/qrbdusslogin?bduss=<v>&tpl=netdisk&qrcode=1&loginVersion=v4&apiver=v3` → 单引号的宽松 JSON（`looseJSON` 统一整理），`code=110000` 成功；`data.session.bduss`、`ptoken`、`stokenList`（HTML 转义的数组，元素「产品#stoken」，取 `netdisk`）。
 4. 拼成 `BDUSS=…; STOKEN=…; PTOKEN=…` 写进 `cookie`。
+5. 用这组 Cookie 调一次 `gettemplatevariable`（同 §1.2 第 3 步）确认对网盘有效并取账号名；百度报登录失效 → `failed`，网络错误不阻断登录（账号名退回扫码接口给的）。
 
 Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时报 `ErrAuthExpired`，界面提示重新登录。
 
@@ -60,6 +63,7 @@ Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时
 
 - `GET openapi.baidu.com/oauth/2.0/device/code?response_type=device_code&client_id=<AppKey>&scope=basic,netdisk` → 展示 `qrcode_url` 图片（`Kind=qrcode`，下载失败则 `Kind=url`）、`verification_url` 与 `user_code`；
 - 按 `interval`（至少 5 秒）轮询 `oauth/2.0/token?grant_type=device_token`：`authorization_pending` 继续、`slow_down` 间隔加 5 秒、`expired_token` 过期；
+- 授权成功后用新令牌调一次 `GET pan.baidu.com/rest/2.0/xpan/nas?method=uinfo` 取 `baidu_name` 作为账号名（失败只是不显示账号，不影响授权）；
 - access_token 30 天，剩余不到 24 小时主动刷新；refresh_token 只能用一次，新令牌先 `Deps.SaveConfig` 再使用；同进程多个实例共享刚换到的令牌；接口报令牌失效（errno -6 / 20016 / 20017 / 31045，PCS error_code 110 / 111）时强制刷新一次。
 - **未审核的应用每小时只能调用 10 次接口、最多 10 个用户**（字段说明里已写明），只适合试用；日常使用要在开放平台提交审核，或改用网页扫码登录。
 

@@ -100,12 +100,18 @@ func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
 		ID: "onedrive", Name: "OneDrive", NameEN: "OneDrive", Group: "netdisk", Network: true, Icon: "onedrive",
 		Auth: &vfs.AuthInfo{Modes: []string{modeDevice, modeCode}, ModeField: "login_mode"},
+		// 两种方式授权完成时都查 Graph /me，填写账户（邮箱或显示名）。
+		AccountField: "account",
 		Fields: []vfs.Field{
 			{Key: "region", Label: "云环境", LabelEN: "Cloud", Type: "select", Default: "global", Endpoint: true,
 				Options: []vfs.Option{
 					{Value: "global", Label: "国际版（个人、工作或学校账户）", LabelEN: "Global (personal, work or school)"},
 					{Value: "china", Label: "世纪互联版（中国）", LabelEN: "Operated by 21Vianet (China)"},
-				}},
+				},
+				Help: "账户所在的微软云。国际版：onedrive.live.com 的个人账户与绝大多数工作或学校账户（Microsoft 365），应用在 portal.azure.com 注册；" +
+					"世纪互联版：由世纪互联运营的中国版 Microsoft 365（登录地址是 login.partner.microsoftonline.cn），应用要在 portal.azure.cn 注册。两边的账户与应用不通用。",
+				HelpEN: "The Microsoft cloud of the account. Global: personal accounts and most work or school (Microsoft 365) accounts, apps registered at portal.azure.com. " +
+					"21Vianet: Microsoft 365 operated by 21Vianet in China, apps registered at portal.azure.cn. Accounts and apps do not cross over."},
 			{Key: "client_id", Label: "应用 ID（client_id）", LabelEN: "Application (client) ID", Type: "text", Required: true, Endpoint: true,
 				Help: "在 Azure 门户（世纪互联版用 portal.azure.cn）→ Microsoft Entra ID → 应用注册 → 新注册：" +
 					"支持的账户类型选「任何组织目录中的帐户和个人 Microsoft 帐户」；在「身份验证」里添加平台「移动和桌面应用程序」，" +
@@ -117,29 +123,36 @@ func (driver) Info() vfs.DriverInfo {
 					"add delegated Microsoft Graph permissions Files.ReadWrite.All, User.Read, offline_access. Paste the Application (client) ID here."},
 			{Key: "client_secret", Label: "客户端密码", LabelEN: "Client secret", Type: "password", Secret: true, Advanced: true,
 				Help:   "公共客户端（按上面的说明注册）留空。只有把应用注册成 Web 平台时才需要填「证书和密码」里创建的客户端密码。",
-				HelpEN: "Leave empty for a public client. Only needed for apps registered as a Web platform."},
-			{Key: "login_mode", Label: "登录方式", LabelEN: "Sign-in method", Type: "select", Default: modeDevice,
+				HelpEN: "Leave empty for a public client registered as described above. Only apps registered as a Web platform need the secret from Certificates & secrets."},
+			{Key: "login_mode", Label: "登录方式", LabelEN: "Sign-in method", Type: "select", Required: true, Default: modeDevice,
 				Options: []vfs.Option{
 					{Value: modeDevice, Label: "设备码（推荐）", LabelEN: "Device code (recommended)"},
 					{Value: modeCode, Label: "授权码（粘贴跳转地址）", LabelEN: "Authorization code (paste redirected URL)"},
 				},
 				Help: "设备码：打开微软的验证页面输入代码并登录，适合任何界面。授权码：打开授权页登录后，浏览器会跳转到 http://localhost 打不开的页面，" +
 					"把地址栏里的完整地址粘贴回来；应用没有开启「允许公共客户端流」时用这种。",
-				HelpEN: "Device code: enter the code on Microsoft's page. Authorization code: paste back the http://localhost address the browser lands on."},
+				HelpEN: "Device code: open Microsoft's verification page, enter the code and sign in; works everywhere. Authorization code: sign in on the authorization page, " +
+					"then paste back the http://localhost address the browser lands on; use it when public client flows are not enabled for the app."},
 			{Key: "redirect_uri", Label: "重定向 URI", LabelEN: "Redirect URI", Type: "text", Default: defaultRedirect, Advanced: true, ShowIf: codeOnly,
-				Help: "必须与应用注册里填的重定向 URI 完全一致。", HelpEN: "Must match the redirect URI registered for the app."},
+				Help:   "授权码登录后浏览器跳转的地址，必须与应用注册「身份验证」里填的重定向 URI 完全一致。默认 http://localhost。",
+				HelpEN: "Where the browser goes after authorization code sign-in. Must exactly match the redirect URI in the app registration (Authentication). Default http://localhost."},
 			{Key: "tenant", Label: "租户", LabelEN: "Tenant", Type: "text", Default: "common", Advanced: true, Endpoint: true,
 				Help:   "common（默认，个人与工作学校账户都可以）、consumers（只允许个人账户）、organizations，或公司的租户 ID / 域名。",
-				HelpEN: "common, consumers, organizations, or a tenant ID / domain."},
+				HelpEN: "common (default, personal and work or school accounts), consumers (personal only), organizations, or a company tenant ID / domain."},
 			{Key: "drive_id", Label: "Drive ID", LabelEN: "Drive ID", Type: "text", Advanced: true,
-				Help: "留空表示自己的 OneDrive。要使用 SharePoint 文档库等其他驱动器时填它的 drive ID。", HelpEN: "Empty means your own OneDrive."},
+				Help:   "留空表示自己的 OneDrive。要使用 SharePoint 文档库等其他驱动器时填它的 drive ID（可在 Graph Explorer 里查 /sites/{站点}/drives）。",
+				HelpEN: "Empty means your own OneDrive. Enter a drive ID to use another drive such as a SharePoint library (list them with /sites/{site}/drives in Graph Explorer)."},
 			{Key: "root_path", Label: "根目录", LabelEN: "Root folder", Type: "text", Advanced: true, Placeholder: "/备份",
-				Help: "只使用 OneDrive 里的这个文件夹；留空为整个 OneDrive。", HelpEN: "Use only this folder; empty means the whole drive."},
-			{Key: "account", Label: "账户", LabelEN: "Account", Type: "text", FromAuth: true, Advanced: true},
+				Help:   "只使用 OneDrive 里的这个文件夹，例如 /备份；留空为整个 OneDrive。",
+				HelpEN: "Use only this OneDrive folder, for example /Backup. Empty means the whole drive."},
+			{Key: "account", Label: "微软账户", LabelEN: "Account", Type: "text", FromAuth: true,
+				Help: "授权的微软账户（邮箱或显示名），授权后自动填写，只用于显示「已登录：<账户>」。", HelpEN: "The authorized Microsoft account (email or display name), filled in after sign-in; for display only."},
 			{Key: oauthflow.KeyRefreshToken, Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
-				Help: "登录后自动填写，加密保存。失效时重新登录即可。", HelpEN: "Filled in after sign-in."},
-			{Key: oauthflow.KeyAccessToken, Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true},
-			{Key: oauthflow.KeyExpiresAt, Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true},
+				Help: "授权后自动填写的长期令牌，加密保存，用来续期 Access Token。失效时重新登录即可。", HelpEN: "Long-lived token filled in after authorization, stored encrypted and used to renew the access token. Sign in again if it stops working."},
+			{Key: oauthflow.KeyAccessToken, Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true,
+				Help: "授权后自动填写的短期访问令牌（约 1 小时有效），过期前自动续期。", HelpEN: "Short-lived access token (about 1 hour) filled in after authorization and renewed automatically."},
+			{Key: oauthflow.KeyExpiresAt, Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true,
+				Help: "Access Token 的过期时间（Unix 秒），自动维护。", HelpEN: "Unix time when the access token expires; maintained automatically."},
 		},
 	}
 }

@@ -254,6 +254,8 @@ func (m *mockServer) serve(w http.ResponseWriter, r *http.Request) {
 		m.filemanager(w, r)
 	case "search":
 		m.search(w, r)
+	case "uinfo":
+		writeJSON(w, map[string]any{"errno": 0, "baidu_name": "tester", "netdisk_name": "Tester", "uk": 42})
 	case "quota":
 		var used int
 		for _, n := range m.nodes {
@@ -745,13 +747,14 @@ func (m *mockServer) servePassport(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `cb({"errno":2})`)
 		}
 	case "/v3/login/main/qrbdusslogin":
+		// 用户名故意为空：2026-12-04 用户实测部分账号扫码登录接口不给用户名，账号名要从 gettemplatevariable 取。
 		if q.Get("bduss") != "tmp-v-1" {
 			fmt.Fprint(w, `{'code':'400001','msg':'fail'}`)
 			return
 		}
 		fmt.Fprint(w, `{'code':'110000','msg':'',
  'data':{'session':{'bduss':'`+mockBDUSS+`','ptoken':'pt-1','stoken':'st-passport','stokenList':'[&quot;tb#st-tb&quot;,&quot;netdisk#st-netdisk&quot;]'},
- 'user':{'username':'tester','displayName':'Tester'},'u':'https:\/\/pan.baidu.com\/disk\/home?a=1\&b=2'}}`)
+ 'user':{'username':'','displayName':''},'u':'https:\/\/pan.baidu.com\/disk\/home?a=1\&b=2'}}`)
 	default:
 		http.NotFound(w, r)
 	}

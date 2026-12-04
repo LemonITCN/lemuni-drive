@@ -29,7 +29,9 @@
 | `login_mode` | select，Endpoint | `web_qrcode`（默认，扫码）/ `web_login`（内嵌官方登录页，只有图形客户端能用）/ `paste_cookie`（粘贴 Cookie） |
 | `root_folder_id` | text，高级 | 作为存储根的文件夹 fid，默认 `0`（整个网盘） |
 | `cookie` | password，Secret，FromAuth | 登录后自动填写；网盘会刷新其中的 `__puus` / `__pus`，驱动拿到新值后**先 `SaveConfig` 成功再使用** |
-| `nickname` | text，FromAuth | 登录后自动填写 |
+| `nickname` | text，FromAuth | 登录后自动填写（三种方式都经 `verifyCookie` 调 `pan.quark.cn/account/info`）。是 `AccountField`，界面显示「已登录：<昵称>」 |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
 
 ## 登录
 

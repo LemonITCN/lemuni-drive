@@ -60,22 +60,29 @@ func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
 		ID: "dropbox", Name: "Dropbox", NameEN: "Dropbox", Group: "netdisk", Network: true, Icon: "dropbox",
 		Auth: &vfs.AuthInfo{Modes: []string{modeCode}},
+		// 授权完成时查 users/get_current_account，填写邮箱（没有时用显示名）。
+		AccountField: "account",
 		Fields: []vfs.Field{
 			{Key: "app_key", Label: "App key", LabelEN: "App key", Type: "text", Required: true, Endpoint: true,
 				Help: "在 Dropbox App Console（dropbox.com/developers/apps）点 Create app：选 Scoped access，访问范围选 Full Dropbox（或只用 App folder）；" +
 					"在 Permissions 页勾选 account_info.read、files.metadata.read、files.metadata.write、files.content.read、files.content.write、" +
 					"sharing.read、sharing.write 并提交；然后把 Settings 页的 App key 填到这里。不需要填重定向地址。",
-				HelpEN: "Create a Scoped access app in the Dropbox App Console, enable account_info.read, files.metadata.read/write, " +
-					"files.content.read/write, sharing.read/write, then paste the App key."},
+				HelpEN: "Create a Scoped access app in the Dropbox App Console (Full Dropbox or App folder), enable account_info.read, files.metadata.read/write, " +
+					"files.content.read/write, sharing.read/write, then paste the App key from the Settings page. No redirect URI is needed."},
 			{Key: "app_secret", Label: "App secret", LabelEN: "App secret", Type: "password", Secret: true, Advanced: true,
-				Help: "一般留空（使用 PKCE 登录不需要）。", HelpEN: "Usually empty (not needed with PKCE)."},
+				Help:   "一般留空：登录用 PKCE，不需要 App secret。只有应用设置里关闭了 PKCE 等特殊情况才填 Settings 页的 App secret。",
+				HelpEN: "Usually empty: sign-in uses PKCE and needs no secret. Fill in the App secret from the Settings page only in special setups."},
 			{Key: "root_path", Label: "根目录", LabelEN: "Root folder", Type: "text", Advanced: true, Placeholder: "/备份",
-				Help: "只使用 Dropbox 里的这个文件夹；留空为整个 Dropbox（App folder 应用就是应用文件夹本身）。", HelpEN: "Use only this folder."},
-			{Key: "account", Label: "账户", LabelEN: "Account", Type: "text", FromAuth: true, Advanced: true},
+				Help:   "只使用 Dropbox 里的这个文件夹，例如 /备份；留空为整个 Dropbox（App folder 类型的应用就是应用文件夹本身）。",
+				HelpEN: "Use only this Dropbox folder, for example /Backup. Empty means the whole Dropbox (or the app folder for App folder apps)."},
+			{Key: "account", Label: "Dropbox 账户", LabelEN: "Account", Type: "text", FromAuth: true,
+				Help: "授权的 Dropbox 账户邮箱，授权后自动填写，只用于显示「已登录：<账户>」。", HelpEN: "Email of the authorized Dropbox account, filled in after sign-in; for display only."},
 			{Key: oauthflow.KeyRefreshToken, Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
-				Help: "登录后自动填写，加密保存。", HelpEN: "Filled in after sign-in."},
-			{Key: oauthflow.KeyAccessToken, Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true},
-			{Key: oauthflow.KeyExpiresAt, Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true},
+				Help: "授权后自动填写的长期令牌，加密保存，用来续期 Access Token。失效时重新登录即可。", HelpEN: "Long-lived token filled in after authorization, stored encrypted and used to renew the access token. Sign in again if it stops working."},
+			{Key: oauthflow.KeyAccessToken, Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true,
+				Help: "授权后自动填写的短期访问令牌（约 4 小时有效），过期前自动续期。", HelpEN: "Short-lived access token (about 4 hours) filled in after authorization and renewed automatically."},
+			{Key: oauthflow.KeyExpiresAt, Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true,
+				Help: "Access Token 的过期时间（Unix 秒），自动维护。", HelpEN: "Unix time when the access token expires; maintained automatically."},
 		},
 	}
 }
