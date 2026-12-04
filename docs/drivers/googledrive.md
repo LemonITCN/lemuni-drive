@@ -18,8 +18,10 @@
 | `redirect_uri` | text，高级 | 默认 `http://127.0.0.1:53682/`（桌面应用客户端接受任意本机回环地址）。 |
 | `drive_id` | text，高级 | 共享云端硬盘 ID；留空为「我的云端硬盘」。 |
 | `root_folder_id` | text，高级 | 只用某个文件夹。 |
-| `account` | FromAuth | 账户邮箱。 |
+| `account` | FromAuth | 账户邮箱（`about.user.emailAddress`，没有时用显示名）。是 `AccountField`。 |
 | `refresh_token` / `access_token` / `expires_at` | FromAuth | 登录后自动填写。 |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
 
 ## 登录
 

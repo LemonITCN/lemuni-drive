@@ -121,9 +121,10 @@ func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: "azureblob", Name: "Azure Blob 存储", NameEN: "Azure Blob Storage", Group: "object", Network: true, Icon: "azure",
 		Fields: []vfs.Field{
 			{Key: "account", Label: "存储账户", LabelEN: "Storage account", Type: "text", Required: true, Endpoint: true,
-				Help: "存储账户名（3 到 24 位小写字母或数字），即 <账户>.blob.core.windows.net 里的 <账户>。", HelpEN: "Storage account name."},
+				Help: "存储账户名（3 到 24 位小写字母或数字），即 <账户>.blob.core.windows.net 里的 <账户>。", HelpEN: "Storage account name (3 to 24 lowercase letters or digits): the <account> in <account>.blob.core.windows.net."},
 			{Key: "container", Label: "容器", LabelEN: "Container", Type: "text", Required: true, Endpoint: true,
-				Help: "容器必须已经存在（在 Azure 门户「容器」里创建）。", HelpEN: "The container must already exist."},
+				Help:   "要使用的容器名。容器必须已经存在：在 Azure 门户 → 存储账户 → 数据存储 → 容器里创建。",
+				HelpEN: "Name of the container to use. It must already exist (Azure portal → Storage account → Data storage → Containers)."},
 			{Key: "account_key", Label: "访问密钥", LabelEN: "Account key", Type: "password", Secret: true,
 				Help:   "Azure 门户 → 存储账户 → 安全性和网络 → 访问密钥，复制 key1 或 key2。填了 SAS 令牌时可以不填。",
 				HelpEN: "Azure portal → Storage account → Access keys. Not needed when a SAS token is given."},
@@ -132,16 +133,22 @@ func (driver) Info() vfs.DriverInfo {
 					"用 SAS 时不能生成直链，令牌过期后需要更新。",
 				HelpEN: "Optional: a shared access signature instead of the account key (read, write, delete, list, add, create). Direct links are unavailable with SAS."},
 			{Key: "prefix", Label: "前缀", LabelEN: "Prefix", Type: "text", Placeholder: "留空表示整个容器",
-				Help: "只使用容器里的这个目录。", HelpEN: "Use only this folder inside the container."},
+				Help:   "只使用容器里的这个目录，例如 backup/photos。留空表示整个容器。",
+				HelpEN: "Use only this folder inside the container, for example backup/photos. Leave empty for the whole container."},
 			{Key: "cloud", Label: "云环境", LabelEN: "Cloud", Type: "select", Default: "global", Endpoint: true,
 				Options: []vfs.Option{
 					{Value: "global", Label: "Azure 全球版", LabelEN: "Azure global"},
 					{Value: "china", Label: "Azure 中国（世纪互联）", LabelEN: "Azure China (21Vianet)"},
 					{Value: "usgov", Label: "Azure 美国政府云", LabelEN: "Azure US Government"},
-				}},
+				},
+				Help: "存储账户所在的云。Azure 全球版：portal.azure.com 创建的账户（blob.core.windows.net）；" +
+					"Azure 中国（世纪互联）：portal.azure.cn 创建的账户（blob.core.chinacloudapi.cn）；" +
+					"Azure 美国政府云：portal.azure.us 创建的账户（blob.core.usgovcloudapi.net）。填了自定义端点时以端点为准。",
+				HelpEN: "The cloud the storage account lives in: Azure global (portal.azure.com, blob.core.windows.net), " +
+					"Azure China operated by 21Vianet (portal.azure.cn, blob.core.chinacloudapi.cn) or Azure US Government (portal.azure.us). A custom endpoint takes precedence."},
 			{Key: "endpoint", Label: "自定义端点", LabelEN: "Custom endpoint", Type: "text", Advanced: true, Endpoint: true,
 				Placeholder: "http://127.0.0.1:10000/devstoreaccount1",
-				Help:        "覆盖默认端点，例如私有终结点域名或本地模拟器 Azurite（路径风格可带路径）。", HelpEN: "Override the endpoint (private endpoint, Azurite)."},
+				Help:        "覆盖默认端点，例如私有终结点域名或本地模拟器 Azurite（路径风格可带路径）。", HelpEN: "Override the default endpoint, for example a private endpoint host or the local Azurite emulator (path style may include a path)."},
 			{Key: "access_tier", Label: "访问层", LabelEN: "Access tier", Type: "select", Default: "", Advanced: true,
 				Options: []vfs.Option{
 					{Value: "", Label: "账户默认", LabelEN: "Account default"},
@@ -149,7 +156,11 @@ func (driver) Info() vfs.DriverInfo {
 					{Value: "Cool", Label: "冷", LabelEN: "Cool"},
 					{Value: "Cold", Label: "寒", LabelEN: "Cold"},
 					{Value: "Archive", Label: "存档（读取前需解除冻结）", LabelEN: "Archive (rehydrate before reading)"},
-				}},
+				},
+				Help: "新上传文件的访问层。账户默认：沿用存储账户的默认访问层（一般是热）。热：经常读写，存储费最高、读取费最低；" +
+					"冷：至少存 30 天、偶尔读取；寒：至少存 90 天、很少读取；存档：最便宜，但文件要先「解除冻结」（数小时）才能读取，不适合挂载浏览。",
+				HelpEN: "Access tier for new uploads. Account default keeps the account setting (usually Hot). Hot: frequent access. Cool: kept 30+ days, occasional reads. " +
+					"Cold: kept 90+ days, rare reads. Archive: cheapest, but blobs must be rehydrated (hours) before reading."},
 		}}
 }
 

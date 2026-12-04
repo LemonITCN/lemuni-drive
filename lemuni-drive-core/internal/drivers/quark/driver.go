@@ -102,30 +102,41 @@ func (d Driver) Info() vfs.DriverInfo {
 	opts = append(opts,
 		vfs.Option{Value: ModeLogin, Label: v.Name + "官方登录页", LabelEN: v.NameEN + " sign-in page"},
 		vfs.Option{Value: ModeCookie, Label: "粘贴 Cookie", LabelEN: "Paste cookie"})
-	help := v.Name + "官方登录页：在客户端里打开" + v.Name + "网页版的登录页面，用页面提供的方式登录，安全验证由你在页面里完成（只有电脑与手机客户端能用）。" +
-		"粘贴 Cookie：从已登录网页版的浏览器里复制整段 Cookie。"
+	help := v.Name + "官方登录页：点「登录」后在客户端里打开" + v.Name + "网页版的登录页面，用页面提供的方式登录，安全验证由你在页面里完成（只有电脑与手机客户端能用）。" +
+		"粘贴 Cookie：点「登录」后在弹出的步骤里粘贴从已登录网页版的浏览器里复制的整段 Cookie。"
+	helpEN := "Sign-in page (desktop and mobile clients only) opens the official " + v.NameEN + " web sign-in page; complete any verification there. " +
+		"Paste cookie: paste the whole Cookie header copied from a browser signed in to the web app, in the sign-in step."
 	if v.QR {
-		help = "扫码登录：用" + v.Name + " App 扫码确认。" + help
+		help = "扫码登录：用" + v.Name + " App 扫码确认，推荐。" + help
+		helpEN = "Scan QR code: confirm with the " + v.NameEN + " app (recommended). " + helpEN
 	}
 	def := ModeCookie
 	if v.QR {
 		def = ModeQR
 	}
-	return vfs.DriverInfo{
-		ID: v.ID, Name: v.Name, NameEN: v.NameEN, Group: "netdisk", Network: true, Icon: v.Icon,
-		Auth: &vfs.AuthInfo{Modes: d.modes(), ModeField: "login_mode", WebViewModes: []string{ModeLogin}},
-		Fields: []vfs.Field{
-			{Key: "login_mode", Label: "登录方式", LabelEN: "Login method", Type: "select", Required: true, Default: def, Endpoint: true,
-				Options: opts, Help: help,
-				HelpEN: "Sign-in page (desktop and mobile clients only) opens the official web sign-in page. Paste cookie: copy the whole Cookie header from a signed-in browser."},
-			{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "0", Advanced: true,
-				Help: "只挂载某个文件夹时填它的 fid；默认 0 为整个网盘。", HelpEN: "fid of the folder to use as root; default 0 (whole drive)."},
-			{Key: "cookie", Label: "Cookie", LabelEN: "Cookie", Type: "password", Secret: true, FromAuth: true,
-				Help:   "登录后自动填写并加密保存；网盘会定期刷新其中的会话字段，驱动会自动保存新值。失效时重新登录即可。",
-				HelpEN: "Filled in after sign-in and stored encrypted; refreshed automatically."},
-			{Key: "nickname", Label: "昵称", LabelEN: "Nickname", Type: "text", FromAuth: true, Advanced: true},
-		},
+	fields := []vfs.Field{
+		{Key: "login_mode", Label: "登录方式", LabelEN: "Login method", Type: "select", Required: true, Default: def, Endpoint: true,
+			Options: opts, Help: help, HelpEN: helpEN},
+		{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "0", Advanced: true,
+			Help:   "只使用某个文件夹时填它的 fid（文件夹的内部 ID，网页版打开该文件夹后可在地址栏里找到）。默认 0 表示整个网盘。",
+			HelpEN: "To use only one folder, enter its fid (the folder's internal ID, visible in the web address bar when the folder is open). The default 0 means the whole drive."},
+		{Key: "cookie", Label: "Cookie", LabelEN: "Cookie", Type: "password", Secret: true, FromAuth: true,
+			Help:   "登录后自动填写并加密保存；网盘会定期刷新其中的会话字段，驱动会自动保存新值。粘贴 Cookie 方式在登录步骤里粘贴。失效时重新登录即可。",
+			HelpEN: "Filled in after sign-in and stored encrypted; session fields are refreshed and saved automatically. With paste cookie, paste it in the sign-in step."},
 	}
+	info := vfs.DriverInfo{
+		ID: v.ID, Name: v.Name, NameEN: v.NameEN, Group: "netdisk", Network: true, Icon: v.Icon,
+		Auth:   &vfs.AuthInfo{Modes: d.modes(), ModeField: "login_mode", WebViewModes: []string{ModeLogin}},
+		Fields: fields,
+	}
+	// 只有有账号信息接口（Pan）的网盘才能取到昵称（夸克）；UC 网盘没有查证到这个接口，不留永远为空的账号字段。
+	if v.Pan != "" {
+		info.Fields = append(info.Fields, vfs.Field{Key: "nickname", Label: v.Name + "账号", LabelEN: "Account", Type: "text", FromAuth: true,
+			Help:   "登录的" + v.Name + "账号昵称，登录后自动填写，只用于显示「已登录：<昵称>」。",
+			HelpEN: "Nickname of the signed-in " + v.NameEN + " account, filled in after sign-in; for display only."})
+		info.AccountField = "nickname"
+	}
+	return info
 }
 
 func (d Driver) Features(cfg vfs.Config) vfs.Features {

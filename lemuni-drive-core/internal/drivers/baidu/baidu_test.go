@@ -423,7 +423,7 @@ func TestDeviceAuth(t *testing.T) {
 		t.Fatalf("done %+v", st)
 	}
 	res := sess.Result()
-	if res["access_token"] != "access-dev" || res["refresh_token"] != "refresh-dev" {
+	if res["access_token"] != "access-dev" || res["refresh_token"] != "refresh-dev" || res["username"] != "tester" {
 		t.Fatalf("result %+v", res)
 	}
 	m.devState = []string{"expired_token"}

@@ -28,6 +28,8 @@
 
 与夸克相同，只是没有 `web_qrcode`：`login_mode` 为 `web_login`（默认，内嵌官方登录页 `https://drive.uc.cn/`，只有图形客户端能用）或 `paste_cookie`。`cookie_urls`：`https://drive.uc.cn/`、`https://pc-api.uc.cn/`。
 
+没有 `nickname` 字段、不声明 `AccountField`：UC 网盘没有查证到可用的账号信息接口（夸克用的 `pan.quark.cn/account/info` 没有 UC 对应地址），取不到昵称，按 docs/drivers.md §3.3 不留永远为空的账号字段，界面只显示「已登录」。
+
 ## 能力
 
 同 [quark.md](quark.md)。

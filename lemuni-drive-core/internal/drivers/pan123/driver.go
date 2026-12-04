@@ -67,7 +67,8 @@ var (
 )
 
 func (driver) Info() vfs.DriverInfo {
-	appFields := map[string]any{"login_mode": []string{modeOpenAPI, modeOAuth, modeToken}}
+	// 粘贴令牌方式只用粘贴的 access_token（没有 refresh_token，填了应用密钥也不能续期），不显示应用字段。
+	appFields := map[string]any{"login_mode": []string{modeOpenAPI, modeOAuth}}
 	oauthOnly := map[string]any{"login_mode": modeOAuth}
 	return vfs.DriverInfo{
 		ID:      "pan123",
@@ -78,6 +79,8 @@ func (driver) Info() vfs.DriverInfo {
 		Icon:    "pan123",
 		Auth: &vfs.AuthInfo{Modes: []string{modeOAuth, modeToken}, ModeField: "login_mode",
 			WebViewModes: []string{modeOAuth}},
+		// 两种交互登录都经 fillUser 查用户信息填写昵称；开发者密钥方式不需要登录，没有「已登录」状态。
+		AccountField: "nickname",
 		Fields: []vfs.Field{
 			{Key: "login_mode", Label: "登录方式", LabelEN: "Login method", Type: "select", Required: true, Default: modeOpenAPI, Endpoint: true,
 				Options: []vfs.Option{
@@ -85,26 +88,36 @@ func (driver) Info() vfs.DriverInfo {
 					{Value: modeOAuth, Label: "123 云盘官方授权页（第三方应用授权）", LabelEN: "123Pan authorization page (OAuth app)"},
 					{Value: modeToken, Label: "粘贴 access_token", LabelEN: "Paste access_token"},
 				},
-				Help: "开放平台开发者密钥：在 123 云盘开放平台申请开发者权益后得到 client_id 与 client_secret，直接使用。" +
-					"官方授权页：需要已在开放平台登记的第三方应用（client_id、client_secret 与回调地址），在客户端里打开 123 云盘的授权页登录并同意授权（只有电脑与手机客户端能用）。" +
-					"粘贴 access_token：粘贴开放平台签发的访问令牌。",
-				HelpEN: "Developer credentials: client_id and client_secret from the 123Pan open platform. Authorization page (desktop and mobile clients only): " +
-					"requires a registered third-party app (client_id, client_secret and redirect URI). Paste access_token: an open platform access token."},
-			{Key: "client_id", Label: "Client ID", LabelEN: "Client ID", Type: "text", ShowIf: appFields, Endpoint: true,
-				Help: "开放平台的 client_id。粘贴令牌方式可以不填（填了并同时填 refresh_token 时可自动续期）。", HelpEN: "Open platform client_id."},
-			{Key: "client_secret", Label: "Client Secret", LabelEN: "Client Secret", Type: "password", Secret: true, ShowIf: appFields,
-				Help: "开放平台的 client_secret，加密保存。", HelpEN: "Open platform client_secret, stored encrypted."},
-			{Key: "redirect_uri", Label: "回调地址", LabelEN: "Redirect URI", Type: "text", ShowIf: oauthOnly, Endpoint: true,
-				Help: "第三方应用在开放平台登记的回调地址（https），授权后 123 云盘会跳到这个地址并带上授权码。", HelpEN: "Redirect URI registered for the app (https)."},
+				Help: "开放平台开发者密钥：在 123 云盘开放平台申请开发者权益后得到 client_id 与 client_secret，填好即可使用，不需要登录。" +
+					"123 云盘官方授权页：需要已在开放平台登记的第三方应用（client_id、client_secret 与回调地址），点「登录」后在客户端里打开 123 云盘的授权页登录并同意授权（只有电脑与手机客户端能用）。" +
+					"粘贴 access_token：在登录步骤里粘贴开放平台签发的访问令牌，令牌到期后要重新粘贴。",
+				HelpEN: "Developer credentials: client_id and client_secret from the 123Pan open platform developer program; no sign-in needed. Authorization page (desktop and mobile clients only): " +
+					"requires a registered third-party app (client_id, client_secret and redirect URI); sign in and approve on 123Pan's page. " +
+					"Paste access_token: paste an open platform access token in the sign-in step; paste a new one when it expires."},
+			{Key: "client_id", Label: "Client ID", LabelEN: "Client ID", Type: "text", Required: true, ShowIf: appFields, Endpoint: true,
+				Help:   "123 云盘开放平台发给你的 client_id：开发者密钥方式是开发者权益的 client_id，官方授权页方式是登记的第三方应用的 client_id。",
+				HelpEN: "client_id issued by the 123Pan open platform: your developer client_id, or that of the registered third-party app for the authorization page."},
+			{Key: "client_secret", Label: "Client Secret", LabelEN: "Client Secret", Type: "password", Required: true, Secret: true, ShowIf: appFields,
+				Help:   "与 client_id 一起下发的 client_secret，加密保存在本机。",
+				HelpEN: "The client_secret issued together with the client_id. Stored encrypted."},
+			{Key: "redirect_uri", Label: "回调地址", LabelEN: "Redirect URI", Type: "text", Required: true, ShowIf: oauthOnly, Endpoint: true,
+				Help:   "第三方应用在开放平台登记的回调地址（必须是 https），授权后 123 云盘会跳到这个地址并带上授权码，客户端从地址里读出授权码。要与登记的完全一致。",
+				HelpEN: "The https redirect URI registered for the third-party app. After approval 123Pan redirects there with the code, which the client reads. Must match exactly."},
 			{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "0", Advanced: true,
-				Help: "只挂载某个文件夹时填它的 fileId；默认 0 为整个网盘。", HelpEN: "fileId of the folder to use as root; default 0 (whole drive)."},
+				Help:   "只使用某个文件夹时填它的 fileId（文件夹的数字 ID，网页版打开该文件夹后可在地址栏里找到）。默认 0 表示整个网盘。",
+				HelpEN: "To use only one folder, enter its fileId (the folder's numeric ID, visible in the web address bar when the folder is open). The default 0 means the whole drive."},
 			{Key: "access_token", Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true,
-				Help: "登录后自动填写并加密保存；开发者密钥方式会自动换取与续期。", HelpEN: "Filled in automatically and stored encrypted."},
+				Help:   "登录后自动填写并加密保存；开发者密钥方式会自动换取与续期。粘贴令牌方式在登录步骤里粘贴。",
+				HelpEN: "Filled in automatically and stored encrypted; renewed automatically with developer credentials. With paste access_token, paste it in the sign-in step."},
 			{Key: "refresh_token", Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true, Advanced: true,
-				Help: "第三方应用授权得到的 refresh_token，用来自动续期。", HelpEN: "OAuth refresh_token used to renew the access token."},
-			{Key: "token_expiry", Label: "令牌到期时间", LabelEN: "Token expiry", Type: "text", FromAuth: true, Advanced: true},
-			{Key: "uid", Label: "用户 ID", LabelEN: "User ID", Type: "text", FromAuth: true, Advanced: true},
-			{Key: "nickname", Label: "昵称", LabelEN: "Nickname", Type: "text", FromAuth: true, Advanced: true},
+				Help:   "官方授权页方式授权后得到的 refresh_token，用来自动续期 Access Token。",
+				HelpEN: "Refresh token from the authorization page sign-in, used to renew the access token automatically."},
+			{Key: "token_expiry", Label: "令牌到期时间", LabelEN: "Token expiry", Type: "text", FromAuth: true, Advanced: true,
+				Help: "Access Token 的到期时间（RFC 3339），自动维护；粘贴令牌方式为空。", HelpEN: "Expiry time of the access token (RFC 3339), maintained automatically; empty for pasted tokens."},
+			{Key: "uid", Label: "用户 ID", LabelEN: "User ID", Type: "text", FromAuth: true, Advanced: true,
+				Help: "123 云盘账号的数字 ID，登录后自动填写。", HelpEN: "Numeric 123Pan account ID, filled in after sign-in."},
+			{Key: "nickname", Label: "123 云盘账号", LabelEN: "Account", Type: "text", FromAuth: true,
+				Help: "登录的 123 云盘账号昵称，登录后自动填写，只用于显示「已登录：<昵称>」。", HelpEN: "Nickname of the signed-in 123Pan account, filled in after sign-in; for display only."},
 		},
 	}
 }

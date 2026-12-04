@@ -47,6 +47,8 @@ func (driver) Info() vfs.DriverInfo {
 		ID: driverID, Name: "百度网盘", NameEN: "Baidu Netdisk", Group: "netdisk", Network: true, Icon: "baidu",
 		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeWebLogin, modeCookie, modeOpenAPI}, ModeField: "login_mode",
 			WebViewModes: []string{modeWebLogin}},
+		// 网页三种方式经 gettemplatevariable、开放平台经 uinfo 取百度账号名（2026-12-04 用户实测扫码后账号为空，已改为统一取网盘接口的账号名）。
+		AccountField: "username",
 		Fields: []vfs.Field{
 			{Key: "login_mode", Label: "登录方式", LabelEN: "Sign-in method", Type: "select", Default: modeWeb, Required: true,
 				Options: []vfs.Option{
@@ -55,35 +57,38 @@ func (driver) Info() vfs.DriverInfo {
 					{Value: modeCookie, Label: "粘贴 Cookie", LabelEN: "Paste cookie"},
 					{Value: modeOpenAPI, Label: "开放平台设备码（自己的应用）", LabelEN: "Open platform device code (own app)"},
 				},
-				Help: "网页扫码登录：用百度网盘 App 扫码，功能最全（含回收站、分享）。百度官方登录页：在客户端里打开百度自己的登录页面，" +
+				Help: "网页扫码登录：点「登录」后用百度网盘 App 扫码确认，推荐，功能最全（含回收站、分享）。百度官方登录页：点「登录」后在客户端里打开百度自己的登录页面，" +
 					"可用账号密码、短信验证码、扫码、QQ / 微信 / 微博等方式登录，安全验证由你在页面里完成（只有电脑与手机客户端能用）。" +
-					"粘贴 Cookie：从已登录百度网盘的浏览器里复制 Cookie。开放平台：需要先在百度网盘开放平台创建自己的应用，未审核应用有严格的调用次数限制。",
-				HelpEN: "QR login uses the web endpoints and supports recycle bin and sharing. The Baidu sign-in page (desktop and mobile clients only) supports password, SMS, QR and third-party accounts. " +
-					"Paste cookie copies the cookie from a signed-in browser. Open platform requires your own app registered on the Baidu Netdisk open platform."},
+					"粘贴 Cookie：点「登录」后在弹出的步骤里粘贴从已登录百度网盘的浏览器里复制的 Cookie。以上三种登录后功能相同。" +
+					"开放平台设备码：需要先在百度网盘开放平台创建自己的应用并填写 AppKey、SecretKey，未审核应用每小时只能调用 10 次接口，只适合试用。",
+				HelpEN: "Scan QR code (recommended): confirm with the Baidu Netdisk app; supports recycle bin and sharing. Baidu sign-in page (desktop and mobile clients only): password, SMS, QR or third-party accounts. " +
+					"Paste cookie: paste the cookie of a signed-in browser in the sign-in step. These three behave the same after sign-in. " +
+					"Open platform device code: requires your own app on the Baidu Netdisk open platform (AppKey and SecretKey); unreviewed apps allow only 10 calls per hour."},
 			{Key: "cookie", Label: "登录 Cookie", LabelEN: "Cookie", Type: "textarea", Secret: true, FromAuth: true, ShowIf: web,
 				Placeholder: "BDUSS=...; STOKEN=...",
-				Help: "登录后自动填写。选「粘贴 Cookie」时在登录步骤里粘贴：在已登录 pan.baidu.com 的浏览器里打开开发者工具，" +
+				Help: "登录后自动填写，不需要手填。选「粘贴 Cookie」时在登录步骤里粘贴：在已登录 pan.baidu.com 的浏览器里打开开发者工具，" +
 					"复制请求头里的整段 Cookie（至少包含 BDUSS，分享功能还需要 pan.baidu.com 域下的 STOKEN）。Cookie 等同于账号密码，只加密保存在本机。",
 				HelpEN: "Filled in after sign-in. With \"Paste cookie\", paste the whole Cookie header from a browser signed in to pan.baidu.com (at least BDUSS; STOKEN is needed for sharing)."},
-			{Key: "username", Label: "百度账号", LabelEN: "Account", Type: "text", FromAuth: true, ShowIf: web,
-				Help: "登录后自动填写，仅用于显示。", HelpEN: "Filled in after sign-in, for display only."},
-			{Key: "app_key", Label: "AppKey", LabelEN: "AppKey", Type: "text", ShowIf: open, Endpoint: true,
+			{Key: "username", Label: "百度账号", LabelEN: "Account", Type: "text", FromAuth: true,
+				Help: "登录的百度账号名，登录后自动填写，只用于显示「已登录：<账号>」。", HelpEN: "Name of the signed-in Baidu account, filled in after sign-in; for display only."},
+			{Key: "app_key", Label: "AppKey", LabelEN: "AppKey", Type: "text", Required: true, ShowIf: open, Endpoint: true,
 				Help:   "百度网盘开放平台（pan.baidu.com/union）里你自己创建的应用的 AppKey。注意：未通过审核的应用每小时只能调用 10 次接口、最多 10 个用户，只适合试用；日常使用请提交应用审核或改用网页扫码登录。",
-				HelpEN: "AppKey of your own app on the Baidu Netdisk open platform. Unreviewed apps are limited to 10 API calls per hour."},
-			{Key: "secret_key", Label: "SecretKey", LabelEN: "SecretKey", Type: "password", Secret: true, ShowIf: open,
-				Help: "开放平台应用的 SecretKey。未审核的应用每小时只能调用 10 次接口。", HelpEN: "SecretKey of your open platform app."},
+				HelpEN: "AppKey of your own app on the Baidu Netdisk open platform (pan.baidu.com/union). Unreviewed apps are limited to 10 API calls per hour and 10 users."},
+			{Key: "secret_key", Label: "SecretKey", LabelEN: "SecretKey", Type: "password", Required: true, Secret: true, ShowIf: open,
+				Help:   "同一个开放平台应用的 SecretKey，在应用详情里查看，加密保存在本机。",
+				HelpEN: "SecretKey of the same open platform app, shown in the app details. Stored encrypted."},
 			{Key: "access_token", Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true, ShowIf: open,
-				Help: "设备码授权后自动填写，30 天有效，到期前自动刷新。", HelpEN: "Filled in by device authorization; refreshed automatically."},
+				Help: "设备码授权后自动填写，30 天有效，到期前自动刷新。", HelpEN: "Filled in by device authorization; valid 30 days and refreshed automatically."},
 			{Key: "refresh_token", Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true, Advanced: true, ShowIf: open,
 				Help: "设备码授权后自动填写，只能使用一次，刷新后自动更新。", HelpEN: "Filled in by device authorization; single use, rotated automatically."},
 			{Key: "expires_at", Label: "令牌过期时间", LabelEN: "Token expiry", Type: "number", FromAuth: true, Advanced: true, ShowIf: open,
 				Help: "Access Token 过期时间（Unix 秒），自动维护。", HelpEN: "Unix time when the access token expires; maintained automatically."},
 			{Key: "root_path", Label: "根目录", LabelEN: "Root folder", Type: "path", Default: "/",
 				Help:   "只使用网盘里的这个目录，例如 /我的资源。默认整个网盘。开放平台未审核的应用可能只能写入 /apps/<应用名>。",
-				HelpEN: "Only use this folder of the netdisk. Defaults to the whole drive."},
+				HelpEN: "Only use this folder of the netdisk, for example /Resources. Defaults to the whole drive. Unreviewed open platform apps may only write to /apps/<app name>."},
 			{Key: "user_agent", Label: "下载 User-Agent", LabelEN: "Download User-Agent", Type: "text", Advanced: true,
 				Help:   "下载文件时使用的 User-Agent。留空使用默认值（网页登录为 netdisk，开放平台为 pan.baidu.com）。只有百度调整校验规则导致下载失败时才需要修改。",
-				HelpEN: "User-Agent for downloads. Leave empty for the default."},
+				HelpEN: "User-Agent used for downloads. Leave empty for the default (netdisk for web sign-in, pan.baidu.com for the open platform). Change it only if Baidu changes its checks."},
 		},
 	}
 }

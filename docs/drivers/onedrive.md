@@ -20,13 +20,15 @@
 | `region` | select，Endpoint | `global`（login.microsoftonline.com / graph.microsoft.com）、`china`（login.chinacloudapi.cn / microsoftgraph.chinacloudapi.cn）。 |
 | `client_id` | text，必填，Endpoint | 应用程序(客户端) ID。 |
 | `client_secret` | password，Secret，高级 | 只有注册成 Web 平台的应用需要。 |
-| `login_mode` | select | `device_code`（默认）/ `auth_code`。 |
+| `login_mode` | select，必填 | `device_code`（默认）/ `auth_code`。 |
 | `redirect_uri` | text，高级 | 授权码流程的回调地址，默认 `http://localhost`，必须与应用注册一致。 |
 | `tenant` | text，高级，Endpoint | `common`（默认）/ `consumers` / `organizations` / 租户 ID 或域名。 |
 | `drive_id` | text，高级 | 留空用 `/me/drive`；填了用 `/drives/{id}`（SharePoint 文档库等）。 |
 | `root_path` | text，高级 | 只用驱动器里的这个文件夹；不存在时第一次写入会创建。 |
-| `account` | FromAuth | 登录账户（userPrincipalName）。 |
+| `account` | FromAuth | 登录账户（userPrincipalName，没有时用 mail / displayName），两种方式授权后都查 Graph `/me` 填写。是 `AccountField`。 |
 | `refresh_token` / `access_token` / `expires_at` | FromAuth（令牌为 Secret） | 登录后自动填写。 |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
 
 ## 登录（vfs.Authenticator）
 

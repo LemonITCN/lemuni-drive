@@ -32,7 +32,9 @@
 | `login_mode` | select，Endpoint | `web_qrcode`（默认）/ `web_login`（内嵌官方登录页，只有图形客户端能用）/ `paste_cookie` |
 | `root_folder_id` | text，高级 | 作为存储根的目录 ID，默认 `-11`（个人云根目录） |
 | `cookie` | password，Secret，FromAuth | 登录后自动填写（至少包含 `COOKIE_LOGIN_USER`） |
-| `account` | text，FromAuth | 登录账号（网盘返回的脱敏形式） |
+| `account` | text，FromAuth | 登录账号（网盘返回的脱敏形式，没有时用昵称），三种方式都经 `getUserBriefInfo` 填写。是 `AccountField`，界面显示「已登录：<账号>」 |
+
+表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
 
 ## 登录
 

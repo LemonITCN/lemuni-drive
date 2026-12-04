@@ -53,13 +53,19 @@ func (driver) Info() vfs.DriverInfo {
 		Network: true,
 		Icon:    "sftp",
 		Fields: []vfs.Field{
-			{Key: "host", Label: "主机", LabelEN: "Host", Type: "text", Required: true, Endpoint: true, Placeholder: "example.com"},
-			{Key: "port", Label: "端口", LabelEN: "Port", Type: "number", Default: 22, Endpoint: true},
-			{Key: "username", Label: "用户名", LabelEN: "Username", Type: "text", Required: true},
+			{Key: "host", Label: "主机", LabelEN: "Host", Type: "text", Required: true, Endpoint: true, Placeholder: "example.com",
+				Help:   "SSH 服务器的域名或 IP 地址，不带 sftp:// 前缀与路径，例如 nas.example.com、192.168.1.10。",
+				HelpEN: "Domain name or IP address of the SSH server, without sftp:// or a path, for example nas.example.com or 192.168.1.10."},
+			{Key: "port", Label: "端口", LabelEN: "Port", Type: "number", Default: 22, Endpoint: true,
+				Help:   "SSH 端口，默认 22。服务器改过 SSH 端口时填改后的端口。",
+				HelpEN: "SSH port, 22 by default. Change it only if the server uses another SSH port."},
+			{Key: "username", Label: "用户名", LabelEN: "Username", Type: "text", Required: true,
+				Help:   "登录服务器的系统账号名（与 ssh 用户名@主机 里的用户名相同）。只能访问这个账号有权限的文件。",
+				HelpEN: "System account used to sign in (the user in ssh user@host). Only files this account can access are available."},
 			{
 				Key: "password", Label: "密码", LabelEN: "Password", Type: "password", Secret: true,
-				Help:   "密码与私钥至少填一项；都填时先尝试私钥。",
-				HelpEN: "Fill in a password and/or a private key; the key is tried first.",
+				Help:   "账号的登录密码。密码与私钥至少填一项；都填时先尝试私钥。",
+				HelpEN: "Password of the account. Fill in a password and/or a private key; the key is tried first.",
 			},
 			{
 				Key: "private_key", Label: "私钥", LabelEN: "Private key", Type: "textarea", Secret: true,
@@ -67,11 +73,13 @@ func (driver) Info() vfs.DriverInfo {
 				Help:        "OpenSSH / PEM 格式私钥的完整内容（不是文件路径）。",
 				HelpEN:      "Full content of an OpenSSH or PEM private key (not a file path).",
 			},
-			{Key: "passphrase", Label: "私钥密码", LabelEN: "Key passphrase", Type: "password", Secret: true},
+			{Key: "passphrase", Label: "私钥密码", LabelEN: "Key passphrase", Type: "password", Secret: true,
+				Help:   "私钥设置了保护密码（passphrase）时填写；私钥没有加密或没填私钥时留空。",
+				HelpEN: "Passphrase of the private key, if it is encrypted. Leave empty for an unencrypted key or when no key is given."},
 			{
 				Key: "root", Label: "根目录", LabelEN: "Root folder", Type: "text", Placeholder: "/home/user/data",
 				Help:   "服务器上作为存储根的目录。留空表示登录后的默认目录（通常是用户主目录）；相对路径按默认目录解析。",
-				HelpEN: "Folder on the server used as the storage root. Empty means the login directory.",
+				HelpEN: "Folder on the server used as the storage root. Empty means the login directory (usually home); relative paths start there.",
 			},
 			{
 				Key: keyFingerprint, Label: "主机指纹", LabelEN: "Host key fingerprint", Type: "text",
@@ -82,12 +90,12 @@ func (driver) Info() vfs.DriverInfo {
 			{
 				Key: "connections", Label: "并发连接数", LabelEN: "Connections", Type: "number", Default: defaultConns, Advanced: true,
 				Help:   "与服务器保持的 SSH 连接数（1-8）。每条连接内部已经支持并发请求，一般不需要调大。",
-				HelpEN: "Number of SSH connections kept (1-8).",
+				HelpEN: "Number of SSH connections kept open (1-8). Each one already carries concurrent requests; rarely needs raising.",
 			},
 			{
 				Key: "server_hash", Label: "服务端计算哈希", LabelEN: "Server-side hashing", Type: "bool", Default: true, Advanced: true,
 				Help:   "允许通过 SSH 在服务器上执行 sha256sum / sha1sum / md5sum 计算哈希，省去下载。账号只允许 SFTP 时自动退回下载计算。",
-				HelpEN: "Run sha256sum etc. over SSH to hash files without downloading.",
+				HelpEN: "Run sha256sum / sha1sum / md5sum over SSH to hash files without downloading. Falls back to downloading for SFTP-only accounts.",
 			},
 		},
 	}

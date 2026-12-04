@@ -64,20 +64,25 @@ func (driver) Info() vfs.DriverInfo {
 					{Value: presetOpenList, Label: "OpenList / Alist", LabelEN: "OpenList / Alist"},
 					{Value: presetSynology, Label: "群晖 WebDAV Server", LabelEN: "Synology WebDAV Server"},
 				},
-				Help:   "选择后会套用对应服务的默认地址与兼容处理。坚果云地址为 https://dav.jianguoyun.com/dav/，密码需使用坚果云「第三方应用管理」里生成的应用密码。",
-				HelpEN: "Applies the service's default URL and quirks. For Nutstore use an app password from third-party app settings.",
+				Help: "选择后会套用对应服务的默认地址与兼容处理。通用 WebDAV：其他任何标准 WebDAV 服务。坚果云：地址自动填 https://dav.jianguoyun.com/dav/，" +
+					"密码要用坚果云「账户信息 → 安全选项 → 第三方应用管理」里生成的应用密码。" +
+					"Nextcloud / ownCloud：上传时保留文件的修改时间。OpenList / Alist、群晖 WebDAV Server 与通用 WebDAV 处理方式相同，选它们只是方便对照地址格式。",
+				HelpEN: "Applies the service's default URL and quirks. Generic covers any standard WebDAV server. Nutstore fills https://dav.jianguoyun.com/dav/ and needs an app password " +
+					"from Account → Security → Third-party apps. Nextcloud / ownCloud keep file modification times on upload. OpenList / Alist and Synology behave like Generic.",
 			},
 			{
 				Key: "url", Label: "地址", LabelEN: "URL", Type: "text", Endpoint: true,
 				Placeholder: "https://example.com/remote.php/dav/files/用户名/",
 				Help:        "WebDAV 根地址（含路径）。Nextcloud：https://主机/remote.php/dav/files/用户名/；OpenList / Alist：http://主机:5244/dav/；群晖：https://主机:5006/。选坚果云时可留空。",
-				HelpEN:      "WebDAV root URL including path. May be empty for Nutstore.",
+				HelpEN:      "WebDAV root URL including the path. Nextcloud: https://host/remote.php/dav/files/USER/; OpenList: http://host:5244/dav/; Synology: https://host:5006/. May be empty for Nutstore.",
 			},
-			{Key: "username", Label: "用户名", LabelEN: "Username", Type: "text"},
+			{Key: "username", Label: "用户名", LabelEN: "Username", Type: "text",
+				Help:   "WebDAV 账号名：坚果云填注册邮箱；Nextcloud、群晖、OpenList 填登录用户名。服务允许匿名访问时留空。",
+				HelpEN: "WebDAV account name: the sign-up email for Nutstore, the login name for Nextcloud, Synology and OpenList. Leave empty for anonymous access."},
 			{
 				Key: "password", Label: "密码", LabelEN: "Password", Type: "password", Secret: true,
-				Help:   "开启了两步验证的 Nextcloud / 坚果云请使用应用密码。",
-				HelpEN: "Use an app password if two-factor authentication is enabled.",
+				Help:   "账号的密码。坚果云必须用应用密码；开启了两步验证的 Nextcloud 也要在「安全」设置里生成应用密码。",
+				HelpEN: "Password of the account. Nutstore requires an app password, as does Nextcloud with two-factor authentication.",
 			},
 		},
 	}
