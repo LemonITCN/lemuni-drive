@@ -131,7 +131,8 @@ function scopeSummary(tk: McpToken) {
         <div class="main">
           <div class="r1">
             <span class="nm">{{ tk.name }}</span>
-            <span v-if="tk.prefix" class="ld-mono ld-faint small">{{ tk.prefix }}…</span>
+            <span v-if="tk.kind === 'oauth'" class="ld-badge" :title="$t('tokens.oauthHint')">{{ $t('tokens.oauthBadge') }}</span>
+            <span v-else-if="tk.prefix" class="ld-mono ld-faint small">{{ tk.prefix }}…</span>
             <span v-if="expired(tk)" class="ld-badge danger">{{ $t('tokens.expired') }}</span>
           </div>
           <div class="r2 ld-ellipsis" :title="scopeSummary(tk)">{{ scopeSummary(tk) }}</div>

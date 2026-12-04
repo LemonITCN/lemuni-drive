@@ -29,3 +29,25 @@ describe('StorageLoginDialog 遇到 webview 步骤', () => {
     w.unmount()
   })
 })
+
+describe('StorageLoginDialog 已保存为内嵌登录页方式的存储', () => {
+  it('不发起登录，给出专门提示，并可改用其他方式', async () => {
+    setLocale('zh-CN')
+    const start = vi.spyOn(Api, 'loginStart').mockResolvedValue({ session: 's1', step: { kind: 'qrcode' } } as any)
+    const w = mount(StorageLoginDialog, {
+      props: { open: true, storageId: 5, webviewSaved: 'bd' },
+      global: { plugins: [i18n, createPinia()] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(start).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('「bd」保存的登录方式是官方登录页')
+    const btn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('改用其他登录方式'))
+    expect(btn).toBeTruthy()
+    btn!.click()
+    await flushPromises()
+    expect(w.emitted('switchMode')).toBeTruthy()
+    expect(w.emitted('update:open')?.at(-1)).toEqual([false])
+    w.unmount()
+  })
+})

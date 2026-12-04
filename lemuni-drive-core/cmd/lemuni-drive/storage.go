@@ -287,6 +287,9 @@ func cmdStorage(name string, args []string) int {
 			if err != nil {
 				return err
 			}
+			if err := rejectWebViewMode(d, preset); err != nil {
+				return err
+			}
 			in := engine.StorageInput{ReadOnly: ro.ptr(), HiddenAI: hid.ptr(), Disabled: dis.ptr()}
 			if interactive() {
 				info, err := newUI().AddStorage(ctx, c.Client, *driver, pos[0], preset, in, !*noLogin)
@@ -334,6 +337,9 @@ func cmdStorage(name string, args []string) int {
 			}
 			cfg, err := cfgFromFlags(d)
 			if err != nil {
+				return err
+			}
+			if err := rejectWebViewMode(d, cfg); err != nil {
 				return err
 			}
 			in := engine.StorageInput{ReadOnly: ro.ptr(), HiddenAI: hid.ptr(), Disabled: dis.ptr()}
@@ -409,4 +415,28 @@ func cmdStorage(name string, args []string) int {
 		return usageErr("未知的 storage 子命令：%s", sub)
 	}()
 	return runCmd(err)
+}
+
+// rejectWebViewMode 拦截命令行里指定的「需要内嵌浏览器」的登录方式（如 --set login_mode=web_login）：
+// 终端没法内嵌官方登录页，这类存储加上后也无法登录（docs/drivers.md §3.2）。在添加 / 修改时就报错，并列出可用的方式。
+func rejectWebViewMode(d *vfs.DriverInfo, cfg map[string]any) error {
+	if d == nil || d.Auth == nil || d.Auth.ModeField == "" {
+		return nil
+	}
+	v, ok := cfg[d.Auth.ModeField]
+	if !ok {
+		return nil
+	}
+	mode := fmt.Sprint(v)
+	if !d.Auth.IsWebViewMode(mode) {
+		return nil
+	}
+	var usable []string
+	for _, m := range d.Auth.Modes {
+		if !d.Auth.IsWebViewMode(m) {
+			usable = append(usable, m)
+		}
+	}
+	return usageErr("登录方式 %s=%s 需要图形客户端（Mac / Windows / Linux 桌面端、手机端）内嵌官方登录页，命令行无法使用；可用的方式：%s",
+		d.Auth.ModeField, mode, strings.Join(usable, "、"))
 }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // 交互授权（扫码 / 设备码 / 验证码，vfs.Authenticator）：按 AuthStep 渲染，按 poll_after 轮询。
 // webview 步骤（内嵌官方登录页）只有图形客户端能完成，这里只提示改用客户端或别的登录方式，不轮询。
+// 已保存为这类登录方式的存储（webviewSaved 为存储名）点「重新登录」时不发起登录，直接给出专门提示，
+// 并提供「改用其他登录方式」（由页面打开编辑表单）。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Modal from '@/components/ui/Modal.vue'
 import Btn from '@/components/ui/Btn.vue'
@@ -16,8 +18,8 @@ import { copyText } from '@/lib/clipboard'
 import { errorText } from '@/i18n'
 
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ storageId?: number | null; driver?: string; config?: Record<string, unknown>; title?: string }>()
-const emit = defineEmits<{ done: [session: string] }>()
+const props = defineProps<{ storageId?: number | null; driver?: string; config?: Record<string, unknown>; title?: string; webviewSaved?: string }>()
+const emit = defineEmits<{ done: [session: string]; switchMode: [] }>()
 const session = ref('')
 const step = ref<AuthStep | null>(null)
 const err = ref('')
@@ -98,14 +100,24 @@ async function submitInputs() {
   busy.value = false
 }
 
-watch(open, (o) => (o ? start() : stop()), { immediate: true })
+watch(open, (o) => (o && !props.webviewSaved ? start() : stop()), { immediate: true })
+
+function switchMode() {
+  open.value = false
+  emit('switchMode')
+}
 onBeforeUnmount(stop)
 </script>
 
 <template>
   <Modal v-model:open="open" :title="title || $t('storages.login')" :width="420">
     <div class="login">
-      <p v-if="err" class="err">{{ err }}</p>
+      <div v-if="webviewSaved" class="center saved">
+        <Icon name="warning" :size="36" class="warn" />
+        <div class="b">{{ $t('storages.webviewSavedTitle') }}</div>
+        <div class="msg">{{ $t('storages.webviewSaved', { name: webviewSaved }) }}</div>
+      </div>
+      <p v-else-if="err" class="err">{{ err }}</p>
       <div v-else-if="!step" class="center"><span class="spin" /></div>
       <template v-else-if="step.kind === 'qrcode'">
         <QrCode :content="step.qr_content" :image="step.qr_image" :size="200" />
@@ -138,8 +150,9 @@ onBeforeUnmount(stop)
       </div>
     </div>
     <template #footer>
-      <Btn @click="open = false">{{ $t('common.cancel') }}</Btn>
-      <Btn v-if="err || step?.kind === 'expired' || step?.kind === 'failed' || step?.kind === 'qrcode'" icon="refresh" @click="start">{{ $t('storages.refreshQR') }}</Btn>
+      <Btn @click="open = false">{{ webviewSaved ? $t('common.close') : $t('common.cancel') }}</Btn>
+      <Btn v-if="webviewSaved" variant="primary" @click="switchMode">{{ $t('storages.switchMode') }}</Btn>
+      <Btn v-else-if="err || step?.kind === 'expired' || step?.kind === 'failed' || step?.kind === 'qrcode'" icon="refresh" @click="start">{{ $t('storages.refreshQR') }}</Btn>
     </template>
   </Modal>
 </template>
@@ -155,6 +168,7 @@ onBeforeUnmount(stop)
 .inputs { width: 100%; display: flex; flex-direction: column; gap: 14px; text-align: left; }
 .center { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-2); }
 .ok { color: var(--success); }
+.saved .b { font-weight: 600; color: var(--text); }
 .warn { color: var(--warning); }
 .err { color: var(--danger); font-size: 13px; }
 .spin { display: inline-block; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--text-3); border-right-color: transparent; animation: spin .7s linear infinite; }
