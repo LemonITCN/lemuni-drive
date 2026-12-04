@@ -1,0 +1,5 @@
+/* Info.plist 的中文：名字中英文相同；系统隐私提示里显示的说明 */
+"CFBundleDisplayName" = "LemuniDrive";
+"NSPhotoLibraryAddUsageDescription" = "LemuniDrive 会把你下载的图片和视频存入照片图库。";
+"NSLocalNetworkUsageDescription" = "LemuniDrive 需要连接局域网里的存储与 LemuniDrive 服务器。";
+"NSCameraUsageDescription" = "LemuniDrive 用相机扫描二维码，例如服务器地址。";

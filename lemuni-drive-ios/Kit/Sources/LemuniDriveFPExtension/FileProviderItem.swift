@@ -45,8 +45,13 @@ public final class FileProviderItem: NSObject, NSFileProviderItem, @unchecked Se
     }
 
     /// 「始终保留在此 Mac 上」= 立即下载并且不驱逐；其余继承父目录（根默认按需下载、可驱逐）。
+    /// iOS 没有「立即下载并保留」策略（downloadEagerlyAndKeepDownloaded 只在 macOS 上可用），一律继承。
     public var contentPolicy: NSFileProviderContentPolicy {
-        pinned ? .downloadEagerlyAndKeepDownloaded : .inherited
+        #if os(macOS)
+        return pinned ? .downloadEagerlyAndKeepDownloaded : .inherited
+        #else
+        return .inherited
+        #endif
     }
 
     /// 给 Finder 自定义操作的启用条件用（Info.plist 的 NSExtensionFileProviderActionActivationRule）。
