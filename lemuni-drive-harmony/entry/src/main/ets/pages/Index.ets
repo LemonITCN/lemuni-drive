@@ -1,0 +1,56 @@
+import { app } from '../model/AppModel';
+import { t } from '../core/I18n';
+import { theme, Type } from '../theme/Theme';
+import { Icons } from '../theme/Icons';
+import { EmptyState } from '../components/Controls';
+import { ToastHost, DialogHost, MenuHost } from '../components/Overlays';
+import { Shell } from '../views/Shell';
+
+/** 应用根：内核启动中 / 启动失败 / 主界面，以及全局的提示条、对话框、操作菜单。 */
+@Entry
+@ComponentV2
+struct Index {
+  build() {
+    Stack({ alignContent: Alignment.Top }) {
+      if (app.phase === 'ready') {
+        Shell()
+      } else if (app.phase === 'failed') {
+        Column() {
+          EmptyState({
+            icon: Icons.warning,
+            title: t('boot.failed'),
+            message: app.startError,
+            action: t('common.retry'),
+            danger: true,
+            onAction: () => {
+              app.start();
+            }
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+      } else {
+        Column({ space: 14 }) {
+          Image($r('app.media.app_icon')).width(64).height(64).borderRadius(15)
+          LoadingProgress().width(28).height(28).color(theme.c.text3)
+          Text(t('boot.starting')).fontSize(Type.footnote).fontColor(theme.c.text3)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+      }
+      MenuHost()
+      DialogHost()
+      ToastHost()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(theme.c.background)
+    .expandSafeArea([SafeAreaType.KEYBOARD])
+  }
+
+  onBackPress(): boolean | void {
+    return app.back();
+  }
+}

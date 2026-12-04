@@ -1,0 +1,166 @@
+import { picker, fileIo, fileUri } from '@kit.CoreFileKit';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { systemShare } from '@kit.ShareKit';
+import { uniformTypeDescriptor } from '@kit.ArkData';
+import { filePreview } from '@kit.PreviewKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import { util } from '@kit.ArkTS';
+import { extOf, mimeOf } from '../core/Format';
+import { t } from '../core/I18n';
+import { Entry } from '../core/Types';
+import { app } from './AppModel';
+import { files } from './FilesModel';
+import { transfers, uploadSummary } from './Transfers';
+
+/**
+ * 与系统打交道的文件操作：选文件 / 照片上传、保存到本机、分享给其他应用、系统预览。
+ * 预览与分享用的临时文件放在应用缓存目录（cacheDir/preview、cacheDir/share），按路径哈希分目录，离开预览即可被系统清理。
+ */
+
+function nameFromUri(uri: string): string {
+  const s = uri.split('?')[0];
+  const i = s.lastIndexOf('/');
+  const raw = i >= 0 ? s.substring(i + 1) : s;
+  try {
+    return decodeURIComponent(raw);
+  } catch (e) {
+    return raw;
+  }
+}
+
+async function uploadAll(uris: string[], dir: string): Promise<void> {
+  if (uris.length === 0) {
+    return;
+  }
+  app.showToast(t('upload.started', uris.length));
+  let ok = 0;
+  let failed = 0;
+  for (let i = 0; i < uris.length; i++) {
+    if (await transfers.upload(uris[i], nameFromUri(uris[i]), dir)) {
+      ok++;
+    } else {
+      failed++;
+    }
+  }
+  app.showToast(uploadSummary(ok, failed), failed > 0);
+  if (files.path === dir) {
+    files.reload(true);
+  }
+}
+
+/** 从系统文件管理选文件上传到 dir。 */
+export async function pickFilesAndUpload(dir: string): Promise<void> {
+  try {
+    const p = new picker.DocumentViewPicker(app.context!);
+    const opt = new picker.DocumentSelectOptions();
+    opt.maxSelectNumber = 50;
+    const uris = await p.select(opt);
+    await uploadAll(uris, dir);
+  } catch (e) {
+    app.fail(e as Error);
+  }
+}
+
+/** 从图库选照片、视频上传到 dir（系统选择器，不需要相册权限）。 */
+export async function pickPhotosAndUpload(dir: string): Promise<void> {
+  try {
+    const p = new photoAccessHelper.PhotoViewPicker();
+    const opt = new photoAccessHelper.PhotoSelectOptions();
+    opt.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE;
+    opt.maxSelectNumber = 50;
+    const r = await p.select(opt);
+    await uploadAll(r.photoUris, dir);
+  } catch (e) {
+    app.fail(e as Error);
+  }
+}
+
+/** 保存到本机：系统「另存为」选位置后流式下载。 */
+export async function saveToDevice(e: Entry): Promise<void> {
+  try {
+    const p = new picker.DocumentViewPicker(app.context!);
+    const opt = new picker.DocumentSaveOptions();
+    opt.newFileNames = [e.name];
+    const uris = await p.save(opt);
+    if (uris.length === 0) {
+      return;
+    }
+    app.showToast(t('download.started', e.name));
+    const ok = await transfers.download(e.path, e.name, uris[0]);
+    app.showToast(ok ? t('download.done', e.name) : t('download.failed', e.name), !ok);
+  } catch (err) {
+    app.fail(err as Error);
+  }
+}
+
+function digest(s: string): string {
+  try {
+    const md = cryptoFramework.createMd('SHA256');
+    md.updateSync({ data: new util.TextEncoder().encodeInto(s) });
+    const out = md.digestSync().data;
+    let hex = '';
+    for (let i = 0; i < 8; i++) {
+      hex += (out[i] < 16 ? '0' : '') + out[i].toString(16);
+    }
+    return hex;
+  } catch (e) {
+    return String(Math.abs(hashCode(s)));
+  }
+}
+
+function hashCode(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = (h * 31 + s.charCodeAt(i)) | 0;
+  }
+  return h;
+}
+
+/** 下载到缓存目录（预览、分享用），返回沙箱路径。同一路径、同一修改时间的文件已经下好就直接用。 */
+export async function cacheFile(e: Entry, kind: string): Promise<string> {
+  const dir = app.context!.cacheDir + '/' + kind + '/' + digest(e.path + '\u0000' + (e.mod_time ?? '') + '\u0000' + (e.size ?? 0));
+  const path = dir + '/' + e.name.replace(/[\/\\]/g, '_');
+  if (fileIo.accessSync(path)) {
+    const st = fileIo.statSync(path);
+    if (e.size === undefined || st.size === e.size) {
+      return path;
+    }
+  }
+  fileIo.mkdirSync(dir, true);
+  await transfers.download(e.path, e.name, path, false);
+  return path;
+}
+
+export function uriOf(path: string): string {
+  return fileUri.getUriFromPath(path);
+}
+
+/** 分享给其他应用（系统分享面板）。 */
+export async function shareFile(e: Entry): Promise<void> {
+  try {
+    app.showToast(t('share.preparing'));
+    const path = await cacheFile(e, 'share');
+    const ext = extOf(e.name);
+    let utd = '';
+    try {
+      utd = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension('.' + ext);
+    } catch (err) {
+      utd = '';
+    }
+    if (utd.length === 0) {
+      utd = uniformTypeDescriptor.UniformDataType.FILE;
+    }
+    const rec: systemShare.SharedRecord = { utd: utd, uri: uriOf(path), title: e.name };
+    const data = new systemShare.SharedData(rec);
+    const ctl = new systemShare.ShareController(data);
+    await ctl.show(app.context!, { previewMode: systemShare.SharePreviewMode.DEFAULT, selectionMode: systemShare.SelectionMode.SINGLE });
+  } catch (err) {
+    app.fail(err as Error);
+  }
+}
+
+/** 交给系统预览（PDF、Office 文档等）。 */
+export async function systemPreview(e: Entry, path: string): Promise<void> {
+  const info: filePreview.PreviewInfo = { title: e.name, uri: uriOf(path), mimeType: mimeOf(e.name, e.mime) };
+  await filePreview.openPreview(app.context!, info);
+}
