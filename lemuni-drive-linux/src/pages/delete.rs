@@ -31,8 +31,6 @@ pub struct DeleteDialog {
 fn dim(text: &str) -> gtk::Label {
     let l = ui::wrap(text);
     l.add_css_class("dim-label");
-    // 换行标签给个最小宽度，否则对话框按最窄排版、一行只剩几个字
-    l.set_width_chars(40);
     l.set_max_width_chars(56);
     l
 }
@@ -90,6 +88,8 @@ pub fn build(names: &[String], info: Option<&Value>, purge_default: bool) -> Del
     let mut info_btn = None;
 
     let detail = ui::vbox(6);
+    // 说明区给个最小宽度，否则对话框按最窄排版、一行只剩几个字；「i」紧跟在文字后面
+    detail.set_size_request(400, -1);
     if off {
         detail.append(&dim(&tr("files.del_off_detail")));
     } else {
@@ -108,7 +108,6 @@ pub fn build(names: &[String], info: Option<&Value>, purge_default: bool) -> Del
         let n_off = info.map(|v| v.arr("items").iter().filter(|it| it.s("mode") == "off").count()).unwrap_or(0);
         if mode == "mixed" && n_off > 0 {
             let w = ui::wrap(&tr_args("files.del_some_off", &[("n", n_off.to_string())]));
-            w.set_width_chars(40);
             w.set_max_width_chars(56);
             detail.append(&w);
         }
