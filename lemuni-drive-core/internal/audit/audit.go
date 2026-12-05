@@ -1,4 +1,5 @@
 // Package audit 记录与检索审计（spec §12.6）：登录、账号与授权变更、存储增删改、文件的写入 / 删除 / 移动 / 复制 / 下载 / 分享、
+// 打开与转存别人的分享链接、
 // 挂载、对外服务开关、升级。来源区分本机 / Web / 客户端 / MCP / 定时任务，记录账号或令牌、路径、大小、结果。
 // 保留 365 天，可检索并导出 CSV（防公式注入）。
 //
@@ -64,6 +65,8 @@ const (
 	ActFSShare        = "fs.share"
 	ActFSShareCancel  = "fs.share_cancel"
 	ActTaskCreate     = "task.create"
+	ActShareInspect   = "share.inspect" // 打开别人的分享链接浏览（不记提取码）
+	ActShareSave      = "share.save"    // 转存别人分享的文件（不记提取码）
 	ActJobCreate      = "job.create"
 	ActJobEdit        = "job.edit"
 	ActJobRemove      = "job.remove"

@@ -45,7 +45,7 @@ func register(c command) {
 }
 
 // helpOrderList 是帮助里命令的顺序（spec §5）。
-var helpOrderList = []string{"daemon", "stop", "status", "service", "update", "storage", "ls", "mount", "unmount", "task", "job",
+var helpOrderList = []string{"daemon", "stop", "status", "service", "update", "storage", "ls", "share", "mount", "unmount", "task", "job",
 	"server", "user", "token", "remote", "mcp", "logs", "version"}
 
 func helpOrder(name string) int {

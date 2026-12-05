@@ -304,6 +304,7 @@ var specTools = []string{
 	"delete", "hash_file", "get_download_link", "create_share_link", "list_shares", "cancel_share",
 	"host_list_dir", "upload_from_host", "download_to_host", "upload_from_url",
 	"transfer", "list_tasks", "get_task", "wait_task", "cancel_task", "retry_task",
+	"parse_share_text", "inspect_share", "save_share",
 	"list_trash", "restore_trash", "purge_trash",
 	"list_jobs", "create_job", "update_job", "delete_job", "run_job", "list_job_runs",
 	"list_mounts", "mount", "unmount", "free_space", "pin",
