@@ -87,6 +87,7 @@ internal sealed class FilesPane : Border
         K.Tip(slider, L.T("win.files.card_size") + " (Ctrl + " + L.T("win.files.wheel") + ")");
         Btn? more = null;
         more = K.IconButton("more", L.T("win.files.more"), () => K.ShowMenuBelow(more!, MoreMenu()), 15, 28);
+        var shareBtn = K.IconButton("link", L.T("shareopen.title") + " (Ctrl+Shift+O)", () => ShareOpenDialog.Open(), 15, 28);
         splitBtn = K.IconButton("split", L.T("win.files.split") + " (Ctrl+\\)", () => ToggleSplit?.Invoke(this), 15, 28);
         var bar = new Grid { Margin = new Thickness(10, 8, 10, 6) };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -98,7 +99,7 @@ internal sealed class FilesPane : Border
         crumbs.ClipToBounds = true;
         Grid.SetColumn(crumbHost, 1);
         bar.Children.Add(crumbHost);
-        var right = K.Row(6, pill, seg, slider, more, splitBtn);
+        var right = K.Row(6, pill, seg, slider, shareBtn, more, splitBtn);
         Grid.SetColumn(right, 2);
         bar.Children.Add(right);
         bar.SizeChanged += (_, _) =>
@@ -678,6 +679,7 @@ internal sealed class FilesPane : Border
         Browse.Depth(path) >= 1 ? new MenuSpec(L.T("files.upload_files"), () => ChooseUpload(false), "upload") : null,
         Browse.Depth(path) >= 1 ? new MenuSpec(L.T("files.upload_folder"), () => ChooseUpload(true), "folder") : null,
         Browse.Depth(path) >= 1 ? new MenuSpec(L.T("win.files.paste"), Paste, "paste", "Ctrl+V") : null,
+        new(L.T("shareopen.menu"), () => ShareOpenDialog.Open(), "link", "Ctrl+Shift+O"),
         MenuSpec.Sep,
         new(L.T("common.refresh"), () => Reload(), "refresh", "F5"),
         new(L.T("files.copy_path"), () => CopyPath(new List<JObj>()), "link", "Ctrl+Alt+C"),
@@ -1066,7 +1068,29 @@ internal sealed class FilesPane : Border
         Toast.Info(cut ? L.T("win.files.cut_done", "n", items.Count) : L.T("win.files.copied", "n", items.Count));
     }
 
-    public void Paste() => PasteInto(path);
+    public void Paste()
+    {
+        // 根目录不能放文件，但粘贴的文字可能是分享链接
+        if (Browse.Depth(path) == 0 && FileClipboard.Internal() == null && (FileClipboard.LocalFiles()?.Length ?? 0) == 0)
+        {
+            PasteShareText();
+            return;
+        }
+        PasteInto(path);
+    }
+
+    /// <summary>剪贴板里是文字且是分享链接时打开「打开分享链接」（先本地解析，不联网，docs/spec.md §8.4「界面」）；没有文字返回 false</summary>
+    private static bool PasteShareText()
+    {
+        var text = Clipboard2.GetText();
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        Ui.Run(async () =>
+        {
+            if (await ShareLinkPaste.Detect(text!)) ShareOpenDialog.Open(text);
+            else Toast.Info(L.T("win.files.nothing_to_paste"));
+        });
+        return true;
+    }
 
     private void PasteInto(string dir)
     {
@@ -1088,7 +1112,7 @@ internal sealed class FilesPane : Border
         var files = FileClipboard.LocalFiles();
         if (files == null || files.Length == 0)
         {
-            Toast.Info(L.T("win.files.nothing_to_paste"));
+            if (!PasteShareText()) Toast.Info(L.T("win.files.nothing_to_paste"));
             return;
         }
         Ui.Run(() => StartUpload(files, dir));

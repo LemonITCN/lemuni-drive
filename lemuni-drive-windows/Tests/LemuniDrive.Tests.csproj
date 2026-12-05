@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    界面里与 WPF 无关的纯逻辑的单元测试（JSON、二维码、HTTP 响应体解析、SSE、驱动表单、MCP 片段、文件浏览：排序 / 卡片排布 / 类型与颜色 / 登录按钮）。
+    界面里与 WPF 无关的纯逻辑的单元测试（JSON、二维码、HTTP 响应体解析、SSE、驱动表单、MCP 片段、文件浏览：排序 / 卡片排布 / 类型与颜色 / 登录按钮、分享链接：勾选树 / 提取码 / 错误状态 / 目标位置）。
     普通控制台程序，不依赖测试框架：dotnet run 加上 project 参数 lemuni-drive-windows/Tests（任意系统都能跑），退出码非 0 即失败。
   -->
   <PropertyGroup>
@@ -22,5 +22,6 @@
     <Compile Include="..\LemuniDrive\Core\PipeHttp.cs" Link="Src\PipeHttp.cs" />
     <Compile Include="..\LemuniDrive\Core\Events.cs" Link="Src\Events.cs" />
     <Compile Include="..\LemuniDrive\Core\Browse.cs" Link="Src\Browse.cs" />
+    <Compile Include="..\LemuniDrive\Core\ShareLogic.cs" Link="Src\ShareLogic.cs" />
   </ItemGroup>
 </Project>

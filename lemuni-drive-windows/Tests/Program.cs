@@ -68,6 +68,7 @@ internal static class Program
         FormatTests();
         BrowseTests();
         LoginKindTests();
+        ShareTests();
         Console.WriteLine($"通过 {passed}，失败 {failed}");
         return failed == 0 ? 0 : 1;
     }
@@ -361,6 +362,111 @@ internal static class Program
         var x = Lum(a);
         var y = Lum(b);
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    private static JObj SE(string path, bool dir, long size = -1) => Json.O("path", path, "name", UPath.Base(path), "is_dir", dir, "size", size);
+
+    private static void ShareTests()
+    {
+        // ---------- 勾选树 ----------
+        var t = new ShareTree("/");
+        t.AddPage(t.Root, new[] { SE("/a", true), SE("/b.txt", false, 100), SE("/c.zip", false, 50) }, "");
+        Eq(t.Root.Children.Count, 3, "分享树第一页");
+        Check(t.Selection().Empty, "初始未选");
+        t.SetAll(true);
+        var s = t.Selection();
+        Check(s.All, "全选时 all");
+        Eq(s.Files, 2, "全选时文件数（目录未加载）");
+        Check(!s.SizeExact, "含未加载目录时大小不精确");
+        t.InfoFiles = 10;
+        t.InfoSize = 999;
+        s = t.Selection();
+        Eq(s.Size, 999L, "全选时用分享信息的总大小");
+        Eq(s.Count, 10, "全选时用分享信息的文件数");
+        t.InfoFiles = -1;
+        t.InfoSize = -1;
+
+        // 展开已全选的目录：子项随父目录选中
+        var a = t.Find("/a")!;
+        t.AddPage(a, new[] { SE("/a/x", false, 10), SE("/a/y", false, 20) }, "next1");
+        Check(a.Children.All(c => c.Checked == true), "子项继承全选");
+        Check(t.Root.Checked == true, "加载子项后根仍全选");
+        // 取消其中一项：目录变为部分选中，后续页仍算选中，需要先取完剩下的页
+        t.SetChecked(t.Find("/a/x")!, false);
+        Check(a.Checked == null, "取消一项后目录部分选中");
+        Check(t.Root.Checked == null, "根部分选中");
+        s = t.Selection();
+        Check(!s.All, "部分选中时不是 all");
+        Eq(string.Join(",", s.Paths), "/a/y,/b.txt,/c.zip", "部分选中时的路径");
+        Eq(s.NeedsRest.Count, 1, "部分选中的目录还有后续页");
+        t.AddPage(a, new[] { SE("/a/z", false, 5) }, "");
+        Check(t.Find("/a/z")!.Checked == true, "后续页按「其余选中」加入");
+        s = t.Selection();
+        Eq(s.NeedsRest.Count, 0, "取完后续页");
+        Eq(string.Join(",", s.Paths), "/a/y,/a/z,/b.txt,/c.zip", "取完后续页后的路径");
+        Eq(s.Size, 175L, "部分选中的大小");
+        Check(s.SizeExact, "全是文件时大小精确");
+        // 重新勾上：目录与根回到全选
+        t.SetChecked(t.Find("/a/x")!, true);
+        Check(a.Checked == true && t.Root.Checked == true, "重新勾上后全选");
+        // 全不选
+        t.SetAll(false);
+        Check(t.Selection().Empty && t.All().All(n => n.Checked == false), "全不选");
+        // 只选目录里的一项
+        t.SetChecked(t.Find("/a/y")!, true);
+        Check(a.Checked == null && t.Root.Checked == null, "只选子项时父级部分选中");
+        s = t.Selection();
+        Eq(string.Join(",", s.Paths), "/a/y", "只选子项的路径");
+        Eq(s.NeedsRest.Count, 0, "未选的后续页不用加载");
+        // 选中整个目录（大小未知、已加载完）：按子项累计
+        t.SetChecked(a, true);
+        s = t.Selection();
+        Eq(string.Join(",", s.Paths), "/a", "目录整体转存只列目录");
+        Eq(s.Dirs, 1, "目录数");
+        Eq(s.Size, 35L, "目录大小按已加载子项累计");
+        Check(s.SizeExact, "目录加载完时大小精确");
+        // 同一路径不重复添加；父目录不是请求目录时挂到已加载的父目录
+        t.AddPage(t.Root, new[] { SE("/b.txt", false, 100), SE("/a/w", false, 1) }, "");
+        Eq(t.Root.Children.Count, 3, "重复条目不添加");
+        Check(t.Find("/a/w")?.Parent == a, "按路径挂到父目录");
+        // 子目录起始的分享（sub_path）
+        var t2 = new ShareTree("/sub");
+        t2.AddPage(t2.Root, new[] { SE("/sub/1.txt", false, 1) }, "");
+        Eq(t2.Find("/sub/1.txt")?.Depth, 0, "子目录起始时第一层深度为 0");
+        // 名称里的控制字符与双向文字控制符
+        Eq(ShareText.Clean("ab\u202Ec\u0007d\n"), "abcd", "去掉控制字符");
+
+        // ---------- 提取码（只用于显示） ----------
+        Eq(ShareText.ExtractPassword("链接：https://pan.baidu.com/s/1abcDEF 提取码：8k2m 复制这段内容"), "8k2m", "提取码：xxxx");
+        Eq(ShareText.ExtractPassword("https://pan.baidu.com/s/1abcDEF?pwd=x9y8 提取码：0000"), "x9y8", "地址参数优先");
+        Eq(ShareText.ExtractPassword("https://www.alipan.com/s/7QwErTy9UiOp code: Ab12"), "Ab12", "英文 code");
+        Eq(ShareText.ExtractPassword("https://pan.quark.cn/s/3f8e2a1b9c0d"), "", "没有提取码");
+        Eq(ShareText.ExtractPassword("https://a.com/s/1 " + new string('x', 70) + " 提取码：abcd"), "", "60 个字符以外不算");
+        Eq(ShareText.ExtractPassword("1: https://pan.baidu.com/s/1aaa 提取码 1111\n2: https://pan.baidu.com/s/1bbb 提取码 2222", "https://pan.baidu.com/s/1bbb"), "2222", "多个链接按地址定位");
+        Eq(ShareText.ExtractPassword("pan.baidu.com/s/1abc 密码:q1w2"), "q1w2", "没写 https 的地址");
+
+        // ---------- 错误码 → 状态 ----------
+        Eq(ShareText.StateFor("share_password_required", false), ShareState.NeedPassword, "需要提取码");
+        Eq(ShareText.StateFor("share_password_required", true), ShareState.WrongPassword, "提取码错误");
+        Eq(ShareText.StateFor("share_unavailable", false), ShareState.Unavailable, "已失效");
+        Eq(ShareText.StateFor("verification_required", false), ShareState.Verification, "人工验证");
+        Eq(ShareText.StateFor("not_supported", false), ShareState.NoStorage, "没有登录存储");
+        Eq(ShareText.StateFor("rate_limited", false), ShareState.RateLimited, "限流");
+        Eq(ShareText.StateFor("auth_expired", false), ShareState.AuthExpired, "存储登录失效");
+        Eq(ShareText.StateFor("", false, 404), ShareState.OldDaemon, "旧后台服务");
+        Eq(ShareText.StateFor("internal", false, 500), ShareState.Failed, "其他错误");
+
+        // ---------- 目标位置 ----------
+        Eq(ShareText.DefaultTarget(new List<string>(), _ => ""), "", "没有可写存储");
+        Eq(ShareText.DefaultTarget(new List<string> { "百度", "百度2" }, _ => ""), "/百度", "默认第一个存储根目录");
+        Eq(ShareText.DefaultTarget(new List<string> { "百度" }, st => st == "百度" ? "/来自分享" : ""), "/百度/来自分享", "上次转存目录");
+        Eq(ShareText.InsideStorage("/百度/来自分享/a"), "/来自分享/a", "存储内路径");
+        Eq(ShareText.InsideStorage("/百度"), "/", "存储根");
+        var cs = new List<string> { "百度" };
+        Check(!ShareText.IsCross("/百度/x", "baidu", "baidu", cs), "同网盘不跨");
+        Check(!ShareText.IsCross("/百度2/x", "baidu", "baidu", cs), "同网盘的其他存储不跨");
+        Check(ShareText.IsCross("/阿里/x", "baidu", "aliyundrive", cs), "不同网盘跨");
+        Check(ShareText.IsCross("/远程/x", "baidu", "", cs), "不知道驱动时按跨网盘");
     }
 
     private static void LoginKindTests()

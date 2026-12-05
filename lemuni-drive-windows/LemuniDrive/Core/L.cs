@@ -31,8 +31,8 @@ internal static class L
         Changed.Notify();
     }
 
-    public static Dictionary<string, string> Zh => zh ??= Merge(StringTable.Zh, StringTable.WinZh);
-    public static Dictionary<string, string> En => en ??= Merge(StringTable.En, StringTable.WinEn);
+    public static Dictionary<string, string> Zh => zh ??= Merge(Merge(StringTable.Zh, StringTable.WinZh), StringTable.ShareZh);
+    public static Dictionary<string, string> En => en ??= Merge(Merge(StringTable.En, StringTable.WinEn), StringTable.ShareEn);
 
     private static Dictionary<string, string> Merge(Dictionary<string, string> a, Dictionary<string, string> b)
     {
