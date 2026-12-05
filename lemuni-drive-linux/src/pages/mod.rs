@@ -5,6 +5,7 @@ pub mod about;
 pub mod appearance;
 pub mod audit;
 pub mod cards;
+pub mod delete;
 pub mod files;
 pub mod jobs;
 pub mod mounts;

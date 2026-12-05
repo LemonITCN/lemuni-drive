@@ -153,6 +153,12 @@ pub fn info(text: &str) -> gtk::MenuButton {
     l.set_xalign(0.0);
     l.set_selectable(true);
     margin(&l, 8);
+    // 可选择的标签一拿到焦点就全选，弹出时取消选中，免得整段文字高亮
+    let l2 = l.clone();
+    pop.connect_map(move |_| {
+        let l = l2.clone();
+        glib::idle_add_local_once(move || l.select_region(0, 0));
+    });
     pop.set_child(Some(&l));
     mb.set_popover(Some(&pop));
     mb

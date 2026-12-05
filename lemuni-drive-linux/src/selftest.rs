@@ -400,6 +400,7 @@ async fn pages(app: &gtk::Application) {
     sheet_shot(&s, "05c-folder-picker", 900).await;
     close(&s);
     share_shots().await;
+    delete_shots().await;
 
     page_shot(&w, "transfers", None, "06-transfers").await;
     page_shot(&w, "trash", None, "07-trash").await;
@@ -683,6 +684,81 @@ async fn files_shots(w: &Rc<MainWindow>) {
             cur.set_view("cards");
         }
     }
+}
+
+/// 删除确认框（spec §8.3「删除确认」）：自带回收站、LemuniDrive 模拟的回收站（含「i」说明展开）、
+/// 多个存储混合、回收站已关闭。模拟回收站一张用内核真实返回的 /fs/delete-info（示例存储是 local 驱动）。
+async fn delete_shots() {
+    use crate::pages::delete;
+    let zh = strings::is_zh();
+    let n = |zh_: &str, en: &str| if zh { zh_.to_string() } else { en.to_string() };
+    let one = vec!["Q4 Report.md".to_string()];
+    // 自带回收站（百度网盘这类）：没有「i」
+    let native = json!({"mode": "native", "days": 30, "can_purge": true, "items": [{"path": n("/我的百度/资料/Q4 Report.md", "/My Baidu/Docs/Q4 Report.md"), "mode": "native", "days": 30, "can_purge": true}]});
+    let d = delete::build(&one, Some(&native), false);
+    sheet_shot(&d.sheet, "21a-delete-native", 300).await;
+    let bad = d.info.is_some();
+    close(&d.sheet);
+    if bad {
+        fail("21a-delete-native", "native mode must not show the info button");
+    }
+    // 模拟回收站：内核真实返回
+    match state::api::post("/fs/delete-info", json!({"paths": ["/Workspace/Documents/Q4 Report.md"]})).await {
+        Ok(info) => {
+            let d = delete::build(&one, Some(&info), false);
+            sheet_shot(&d.sheet, "21b-delete-emulated", 300).await;
+            match (&d.info, info.s("mode").as_str()) {
+                (Some(i), "emulated") => {
+                    // 说明展开：弹出框是独立的表面，单独截图
+                    i.popup();
+                    match i.popover() {
+                        Some(pop) => {
+                            settle(pop.upcast_ref(), 300).await;
+                            shot("21c-delete-emulated-info", &pop, None).await;
+                            pop.popdown();
+                        }
+                        None => fail("21c-delete-emulated-info", "no popover"),
+                    }
+                }
+                (_, m) => fail("21c-delete-emulated-info", &format!("expected emulated with info button, got mode {m:?}")),
+            }
+            close(&d.sheet);
+        }
+        Err(e) => fail("21b-delete-emulated", &e.text()),
+    }
+    // 多个存储混合（Shift+Delete 进来：默认焦点在「彻底删除」）
+    let many: Vec<String> = ["Q4 Report.md", "Budget.xlsx", "IMG_2041.jpg", "notes.txt", "draft.png"].iter().map(|s| s.to_string()).collect();
+    let item = |p: &str, m: &str, d: i64| json!({"path": p, "mode": m, "days": d, "can_purge": true});
+    let mixed = json!({"mode": "mixed", "days": 30, "can_purge": true, "items": [
+        item("/Workspace/Documents/Q4 Report.md", "emulated", 30), item("/Archive/Budget.xlsx", "emulated", 30),
+        item(&n("/我的百度/照片/IMG_2041.jpg", "/My Baidu/Photos/IMG_2041.jpg"), "native", 30),
+        item("/NAS/notes.txt", "emulated", 30), item("/Scratch/draft.png", "off", 0), item("/Media/x.bin", "emulated", 30)]});
+    let d = delete::build(&many, Some(&mixed), true);
+    sheet_shot(&d.sheet, "21d-delete-mixed", 300).await;
+    if let Some(pop) = d.info.as_ref().and_then(|i| {
+        i.popup();
+        i.popover()
+    }) {
+        settle(pop.upcast_ref(), 300).await;
+        shot("21e-delete-mixed-info", &pop, None).await;
+        pop.popdown();
+    } else {
+        fail("21e-delete-mixed-info", "no info button");
+    }
+    close(&d.sheet);
+    // 回收站已关闭：只有「彻底删除」与「取消」
+    let off = json!({"mode": "off", "days": 0, "can_purge": true, "items": [item("/Workspace/Documents/Q4 Report.md", "off", 0)]});
+    let d = delete::build(&one, Some(&off), false);
+    sheet_shot(&d.sheet, "21f-delete-off", 300).await;
+    close(&d.sheet);
+    // 没有 purge 权限、delete-info 取不到
+    let no_purge = json!({"mode": "native", "days": 15, "can_purge": false, "items": []});
+    let d = delete::build(&one, Some(&no_purge), false);
+    sheet_shot(&d.sheet, "21g-delete-no-purge", 300).await;
+    close(&d.sheet);
+    let d = delete::build(&many, None, false);
+    sheet_shot(&d.sheet, "21h-delete-no-info", 300).await;
+    close(&d.sheet);
 }
 
 fn api_err(code: &str, message: &str) -> lemuni_kit::http::Error {
