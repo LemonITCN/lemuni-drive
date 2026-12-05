@@ -1,6 +1,6 @@
 // Package cosaccount 是腾讯云账号驱动（cos_account）：用账号（或子账号）的 API 密钥列出账号下全部地域的存储桶
-// （GET Service，service.cos.myqcloud.com），根目录第一层是存储桶，进入后按存储桶所在地域的默认域名
-// <桶>.cos.<地域>.myqcloud.com 访问，复用 cos 驱动同样的 S3 兼容后端（minio-go + objfs，SigV4，ListObjects V1）。
+// （GET Service，service.cos.<域名>），根目录第一层是存储桶，进入后按存储桶所在地域的默认域名
+// <桶>.cos.<地域>.<域名> 访问（域名默认 tencentcos.cn），复用 cos 驱动同样的 S3 兼容后端（minio-go + objfs，SigV4，ListObjects V1）。
 //
 // GET Service 用 COS 原生签名（q-sign-algorithm=sha1，腾讯云文档「请求签名」436/7778），只签 host 头；
 // 接口说明见腾讯云文档「GET Service（List Buckets）」436/8291（2026-12 查证）。
@@ -27,6 +27,7 @@ import (
 
 	"github.com/minio/minio-go/v7"
 
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/cos"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/objacct"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/s3"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/s3/objfs"
@@ -34,9 +35,8 @@ import (
 )
 
 const (
-	driverID    = "cos_account"
-	label       = "腾讯云账号"
-	serviceHost = "service.cos.myqcloud.com"
+	driverID = "cos_account"
+	label    = "腾讯云账号"
 	// signTTL 是 GET Service 签名的有效期。
 	signTTL = 10 * time.Minute
 )
@@ -54,14 +54,14 @@ type Config struct {
 	Create       bool
 	CreateRegion string
 	Account      string
-	// Domain 是域名后缀（默认 myqcloud.com，只有测试会改）。
+	// Domain 是域名后缀：默认 tencentcos.cn，可在高级选项改回 myqcloud.com（见 cos.Domain）。
 	Domain string
 }
 
 // ParseConfig 校验并解析配置（不连网）。
 func ParseConfig(c vfs.Config) (Config, error) {
 	out := Config{SecretID: c.String("secret_id"), SecretKey: c.Raw("secret_key"), Create: c.Bool("allow_create_bucket", false),
-		CreateRegion: c.String("create_region"), Account: c.String("account"), Domain: "myqcloud.com"}
+		CreateRegion: c.String("create_region"), Account: c.String("account"), Domain: cos.Domain(c)}
 	if out.SecretID == "" || out.SecretKey == "" {
 		return Config{}, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "请填写 SecretId 和 SecretKey")
 	}
@@ -92,6 +92,13 @@ func (driver) Info() vfs.DriverInfo {
 			{Key: "secret_key", Label: "SecretKey", LabelEN: "SecretKey", Type: "password", Required: true, Secret: true,
 				Help:   "与 SecretId 配对的 SecretKey，同样在 API 密钥管理里查看。加密保存在本机。",
 				HelpEN: "The SecretKey paired with the SecretId, from the same API keys page. Stored encrypted."},
+			{Key: "domain", Label: "访问域名", LabelEN: "Domain", Type: "select", Default: "tencentcos.cn", Advanced: true, Endpoint: true,
+				Options: []vfs.Option{
+					{Value: "tencentcos.cn", Label: "tencentcos.cn（推荐）", LabelEN: "tencentcos.cn (recommended)"},
+					{Value: "myqcloud.com", Label: "myqcloud.com（旧域名）", LabelEN: "myqcloud.com (legacy)"},
+				},
+				Help:   "腾讯云 COS 的默认访问域名。tencentcos.cn 是腾讯云的新域名，全部地域可用；部分网络下旧域名 myqcloud.com 返回的证书已过期或不匹配，会连不上，所以默认用新域名。只有确有需要（如内网专线只放行旧域名）时才改回旧域名。",
+				HelpEN: "Default COS domain. tencentcos.cn is Tencent Cloud's newer domain and works in every region; on some networks the legacy myqcloud.com returns an expired or mismatched certificate and cannot be reached. Switch back only if your network allows just the legacy domain."},
 			{Key: "allow_create_bucket", Label: "允许新建存储桶", LabelEN: "Allow creating buckets", Type: "bool", Default: false, Advanced: true,
 				Help: "打开后在根目录新建文件夹就是新建存储桶，名称必须是「名称-APPID」（如 backup-1250000000），建在下面的地域。" +
 					"默认关闭，防止误建；删除存储桶始终要到控制台操作。",

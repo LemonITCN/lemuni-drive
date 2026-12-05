@@ -76,12 +76,17 @@ func TestVFSSuite(t *testing.T) {
 func TestParseConfig(t *testing.T) {
 	base := vfs.Config{"region": "ap-shanghai", "bucket": "backup-1250000000", "secret_id": "id", "secret_key": "key"}
 	c, err := ParseConfig(base)
-	if err != nil || c.Endpoint != "cos.ap-shanghai.myqcloud.com" || !c.Secure {
+	if err != nil || c.Endpoint != "cos.ap-shanghai.tencentcos.cn" || !c.Secure {
 		t.Fatalf("%+v %v", c, err)
+	}
+	legacy := base.Clone()
+	legacy["domain"] = "myqcloud.com"
+	if c, err := ParseConfig(legacy); err != nil || c.Endpoint != "cos.ap-shanghai.myqcloud.com" {
+		t.Fatalf("旧域名 %+v %v", c, err)
 	}
 	acc := base.Clone()
 	acc["accelerate"] = true
-	if c, err := ParseConfig(acc); err != nil || c.Endpoint != "cos.accelerate.myqcloud.com" || c.Region != "ap-shanghai" {
+	if c, err := ParseConfig(acc); err != nil || c.Endpoint != "cos.accelerate.tencentcos.cn" || c.Region != "ap-shanghai" {
 		t.Fatalf("全球加速 %+v %v", c, err)
 	}
 	for k, v := range map[string]any{"region": "上海", "bucket": "backup", "secret_key": "", "endpoint": "https://x.com/a",

@@ -52,13 +52,13 @@ func TestCloudIP(t *testing.T) {
 }
 
 func TestCloudStorageHost(t *testing.T) {
-	ok := []string{"examplebucket-1250000000.cos.ap-guangzhou.myqcloud.com", "cos.ap-beijing.myqcloud.com", "mybucket.oss-cn-hangzhou-internal.aliyuncs.com", "oss-cn-shanghai.aliyuncs.com", "OSS-CN-SHANGHAI.ALIYUNCS.COM."}
+	ok := []string{"examplebucket-1250000000.cos.ap-guangzhou.myqcloud.com", "cos.ap-beijing.myqcloud.com", "examplebucket-1250000000.cos.ap-guangzhou.tencentcos.cn", "cos.ap-beijing.tencentcos.cn", "mybucket.oss-cn-hangzhou-internal.aliyuncs.com", "oss-cn-shanghai.aliyuncs.com", "OSS-CN-SHANGHAI.ALIYUNCS.COM."}
 	for _, h := range ok {
 		if !CloudStorageHost(h) {
 			t.Errorf("%s 应识别为官方端点", h)
 		}
 	}
-	bad := []string{"evil.myqcloud.com", "slb.aliyuncs.com", "oss-cn-hangzhou.aliyuncs.com.evil.com", "x.cos.ap-guangzhou.myqcloud.com.attacker.net", "ecs.cn-hangzhou.aliyuncs.com"}
+	bad := []string{"evil.myqcloud.com", "evil.tencentcos.cn", "x.cos.ap-guangzhou.tencentcos.cn.attacker.net", "slb.aliyuncs.com", "oss-cn-hangzhou.aliyuncs.com.evil.com", "x.cos.ap-guangzhou.myqcloud.com.attacker.net", "ecs.cn-hangzhou.aliyuncs.com"}
 	for _, h := range bad {
 		if CloudStorageHost(h) {
 			t.Errorf("%s 不应识别为官方端点", h)

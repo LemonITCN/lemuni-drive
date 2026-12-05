@@ -47,7 +47,7 @@ type fakeCOS struct {
 }
 
 func (f *fakeCOS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Host == serviceHost {
+	if r.Host == "service.cos.tencentcos.cn" {
 		f.service(w, r)
 		return
 	}
@@ -118,7 +118,7 @@ func newFake(t *testing.T) (*fakeCOS, vfs.Deps) {
 	}
 	f := &fakeCOS{t: t, hosts: map[string]bool{},
 		h: gofakes3.New(be, gofakes3.WithoutVersioning(),
-			gofakes3.WithHostBucketBase("cos.ap-guangzhou.myqcloud.com", "cos.ap-shanghai.myqcloud.com")).Server()}
+			gofakes3.WithHostBucketBase("cos.ap-guangzhou.tencentcos.cn", "cos.ap-shanghai.tencentcos.cn")).Server()}
 	srv := httptest.NewTLSServer(f)
 	t.Cleanup(srv.Close)
 	addr := srv.Listener.Addr().String()
@@ -149,7 +149,7 @@ func TestVFSSuiteInsideBucket(t *testing.T) {
 	vfstest.Run(t, fs, vfstest.Options{Root: "/beta-1250000000/套件", Features: driver{}.Features(nil)})
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.hosts["beta-1250000000.cos.ap-shanghai.myqcloud.com"] || len(f.hosts) != 1 {
+	if !f.hosts["beta-1250000000.cos.ap-shanghai.tencentcos.cn"] || len(f.hosts) != 1 {
 		t.Errorf("应按存储桶地域的虚拟主机域名访问，实际 %v", f.hosts)
 	}
 	if f.v2 != 0 {
@@ -192,7 +192,7 @@ func TestBucketsAcrossRegions(t *testing.T) {
 	}
 	f.mu.Lock()
 	for _, b := range testBuckets {
-		if !f.hosts[b.name+".cos."+b.region+".myqcloud.com"] {
+		if !f.hosts[b.name+".cos."+b.region+".tencentcos.cn"] {
 			t.Errorf("%s 没有按地域 %s 访问：%v", b.name, b.region, f.hosts)
 		}
 	}
