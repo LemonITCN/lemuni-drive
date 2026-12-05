@@ -345,6 +345,7 @@ enum SelfTest {
             await sheet(RemotePicker(title: tr("files.copy_to"), start: "/Archive", ok: tr("files.copy")), "05c-folder-picker", wait: 900)
         }
         await clipboardCheck()
+        await shareDialogs()
         await page("transfers", name: "06-transfers")
         await page("trash", name: "07-trash")
         await page("jobs", name: "08-jobs")

@@ -38,6 +38,9 @@ enum MainMenu {
         file.addItem(NSMenuItem(tr("files.upload_files"), key: "u") { files?.chooseUpload(folders: false) })
         file.addItem(NSMenuItem(tr("files.upload_folder"), key: "u", mods: [.command, .shift]) { files?.chooseUpload(folders: true) })
         file.addItem(NSMenuItem(tr("files.download"), key: "d", mods: [.command, .option]) { files?.download() })
+        file.addItem(NSMenuItem(tr("sopen.menu"), key: "o", mods: [.command, .shift]) {
+            ShareOpen.present(suggestedTarget: files.flatMap { $0.path == "/" ? nil : $0.path })
+        })
         file.addItem(.separator())
         file.addItem(NSMenuItem(tr("files.quicklook"), key: "y") { files?.quickLook() })
         file.addItem(NSMenuItem(tr("files.get_info"), key: "i") { files?.showInfo() })
@@ -265,6 +268,7 @@ enum TaskText {
         case "move": return tr("task.move", ["name": src, "dst": dst])
         case "sync": return tr("task.sync", ["name": src, "dst": dst])
         case "fetch_url": return tr("task.fetch", ["name": dst])
+        case "share_save": return tr("task.share_save", ["dst": dst.isEmpty ? sp["target"].str : dst])
         default: return tr("task.copy", ["name": src, "dst": dst])
         }
     }
@@ -276,6 +280,7 @@ enum TaskText {
         case "delete": return "trash.circle"
         case "move": return "arrow.right.circle"
         case "sync": return "arrow.triangle.2.circlepath.circle"
+        case "share_save": return "tray.and.arrow.down"
         default: return "doc.on.doc"
         }
     }
