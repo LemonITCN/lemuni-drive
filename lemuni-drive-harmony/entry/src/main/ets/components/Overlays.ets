@@ -3,7 +3,8 @@ import { t } from '../core/I18n';
 import { theme, Type } from '../theme/Theme';
 import { Icons } from '../theme/Icons';
 import { Icon } from './Icon';
-import { Btn, BtnKind } from './Controls';
+import { Btn, BtnKind, InfoTip } from './Controls';
+import { DeleteAction, DeletePlan, emulatedTip, purgeNote, trashNote } from '../core/DeleteChoice';
 
 /** 提示条：顶部居中，点一下收起。 */
 @ComponentV2
@@ -100,7 +101,12 @@ struct DialogCard {
           })
           .onSubmit(() => this.onDone(true))
       }
-      if (this.d.choiceKeys.length > 0) {
+      if (this.d.del !== null) {
+        DeleteChoices({ plan: this.d.del, onPick: (v: string | null) => {
+          this.d.value = v ?? '';
+          this.onDone(v !== null);
+        } })
+      } else if (this.d.choiceKeys.length > 0) {
         if (this.d.checkLabel.length > 0) {
           Row({ space: 8 }) {
             Checkbox()
@@ -219,5 +225,55 @@ export struct MenuHost {
       .width('100%')
       .height('100%')
     }
+  }
+}
+
+/**
+ * 删除确认的说明与按钮（spec §8.3）：「移到回收站」（主）、「彻底删除」（警示色）、「取消」；
+ * 用 LemuniDrive 模拟回收站的条目在「移到回收站」说明旁有「i」，网盘自带回收站没有。
+ */
+@ComponentV2
+struct DeleteChoices {
+  @Param @Require plan: DeletePlan;
+  @Event onPick: (v: string | null) => void = () => {};
+
+  build() {
+    Column({ space: 14 }) {
+      Column({ space: 6 }) {
+        if (this.plan.showTrash) {
+          Row({ space: 2 }) {
+            Text(trashNote(this.plan))
+              .fontSize(Type.subhead)
+              .fontColor(theme.c.text2)
+              .flexShrink(1)
+            if (this.plan.showTip) {
+              InfoTip({ text: emulatedTip(this.plan), title: t('del.tipTitle') })
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+        }
+        if (this.plan.showPurge || this.plan.trashOff) {
+          Text(purgeNote(this.plan))
+            .fontSize(Type.subhead)
+            .fontColor(theme.c.text2)
+            .width('100%')
+        }
+      }
+      .width('100%')
+      Column({ space: 8 }) {
+        if (this.plan.showTrash) {
+          Btn({ label: t('del.moveToTrash'), kind: BtnKind.PRIMARY, block: true,
+            onTap: () => this.onPick(DeleteAction.TRASH) })
+        }
+        if (this.plan.showPurge) {
+          Btn({ label: t('del.purge'), kind: BtnKind.DANGER, block: true,
+            onTap: () => this.onPick(DeleteAction.PURGE) })
+        }
+        Btn({ label: t('common.cancel'), kind: BtnKind.PLAIN, block: true, onTap: () => this.onPick(null) })
+      }
+      .width('100%')
+    }
+    .width('100%')
   }
 }

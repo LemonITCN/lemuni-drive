@@ -4,6 +4,7 @@ import {
   clampCardSize, depthOf, isAccountDriver, newViewState, parsePathList, parseTabs, rememberView, SavedTab, SavedTabs,
   sortEntries, topOf, uniqueName, viewStateFor, ViewState, visibleEntries
 } from '../core/Browse';
+import { DeleteInfo, DeleteInfoBody } from '../core/DeleteChoice';
 import { baseName, joinPath, parentPath } from '../core/Format';
 import { t } from '../core/I18n';
 import { Entry, EntryPage, OpResult, Quota, StorageInfo } from '../core/Types';
@@ -436,12 +437,21 @@ export class Pane {
     browser.refreshDir(parentPath(e.path));
   }
 
-  async remove(items: Entry[]): Promise<void> {
-    for (let i = 0; i < items.length; i++) {
-      await api.post<Object>('/fs/delete', new DeleteBody(items[i].path, false));
+  /** 删除确认框用：每个条目进哪种回收站、能否彻底删除（只读，spec §8.3）。 */
+  async deleteInfo(items: Entry[]): Promise<DeleteInfo> {
+    return await api.post<DeleteInfo>('/fs/delete-info', new DeleteInfoBody(items.map((e: Entry) => e.path)));
+  }
+
+  /** 逐个删除：permanent 为 true 时彻底删除，否则移到回收站。中途出错时已删的照样刷新，再把错误抛给调用方。 */
+  async remove(items: Entry[], permanent: boolean = false): Promise<void> {
+    try {
+      for (let i = 0; i < items.length; i++) {
+        await api.post<Object>('/fs/delete', new DeleteBody(items[i].path, permanent));
+      }
+      this.clearSelection();
+    } finally {
+      browser.refreshDir(this.path);
     }
-    this.clearSelection();
-    browser.refreshDir(this.path);
   }
 
   describe(items: Entry[]): string {

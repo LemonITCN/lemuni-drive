@@ -11,6 +11,7 @@ import { Shell } from './Shell';
 import { MenuHost, DialogHost, ToastHost } from '../components/Overlays';
 import { shareHost, ShareOpenState } from '../model/ShareOpen';
 import { ShareItem, ShareLinkRef } from '../core/ShareTree';
+import { DeleteInfo, DeleteInfoItem, deletePlan, deleteTitle } from '../core/DeleteChoice';
 
 const TAG = 'LemuniDrive';
 
@@ -344,6 +345,17 @@ function scenes(): Scene[] {
     phone('26-share-idle-phone', () => {
       oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
       shareHost.cur = shareFixture('input', '', '');
+    }),
+    phone('27-delete-emulated-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      const it: DeleteInfoItem = { path: '/腾讯云账号/素材/a.png', mode: 'emulated', days: 30, can_purge: true };
+      const info: DeleteInfo = { mode: 'emulated', days: 30, can_purge: true, items: [it] };
+      app.chooseDelete(deleteTitle(['季度报告.pdf']), deletePlan(info));
+    }),
+    wide('28-delete-off-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'list', 140)], 0);
+      const info: DeleteInfo = { mode: 'off', days: 0, can_purge: true, items: [] };
+      app.chooseDelete(deleteTitle(['a', 'b', 'c']), deletePlan(info));
     }),
   ];
 }

@@ -6,6 +6,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { api, errText, itemsOf } from '../core/Api';
 import { i18nState, t } from '../core/I18n';
+import { DeletePlan } from '../core/DeleteChoice';
 import { masterKey } from '../core/MasterKey';
 import { DriverInfo, Info, Remote, StorageInfo } from '../core/Types';
 import { ACCENT_SYSTEM, theme } from '../theme/Theme';
@@ -89,6 +90,8 @@ export class DialogReq {
   placeholder: string = '';
   okText: string = '';
   danger: boolean = false;
+  /** 删除确认（非空时按它显示「移到回收站」/「彻底删除」，结果是 DeleteAction 的值） */
+  del: DeletePlan | null = null;
   resolve: (v: string | null) => void = () => {};
 }
 
@@ -545,6 +548,17 @@ export class AppModel {
       d.choiceLabels = [t('conflict.replace'), t('conflict.keep'), t('conflict.skip')];
       d.checkLabel = multi ? t('conflict.applyAll') : '';
       d.resolve = (v: string | null) => resolve(v === null ? null : new ConflictChoice(v, d.checked));
+      this.dialog = d;
+    });
+  }
+
+  /** 删除确认：返回 DeleteAction.TRASH / DeleteAction.PURGE，取消返回 null。 */
+  chooseDelete(title: string, plan: DeletePlan): Promise<string | null> {
+    return new Promise<string | null>((resolve) => {
+      const d = new DialogReq();
+      d.title = title;
+      d.del = plan;
+      d.resolve = resolve;
       this.dialog = d;
     });
   }
