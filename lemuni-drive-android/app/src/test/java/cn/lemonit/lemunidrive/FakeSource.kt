@@ -1,5 +1,7 @@
 package cn.lemonit.lemunidrive
 
+import cn.lemonit.lemunidrive.core.DeleteInfo
+import cn.lemonit.lemunidrive.core.DeleteInfoItem
 import cn.lemonit.lemunidrive.core.Entry
 import cn.lemonit.lemunidrive.core.Page
 import cn.lemonit.lemunidrive.core.Quota
@@ -98,9 +100,20 @@ class FakeSource(zh: Boolean = true, empty: Boolean = false) : DirSource {
     }
 
     override suspend fun rename(path: String, name: String) {}
-    override suspend fun remove(path: String) {
+    /** 记录每次删除：(路径, 是否彻底删除)。 */
+    val removed = mutableListOf<Pair<String, Boolean>>()
+
+    /** delete-info 的返回；为 null 时模拟接口失败。 */
+    var deleteInfo: DeleteInfo? = DeleteInfo("native", 30, true, emptyList())
+
+    override suspend fun remove(path: String, permanent: Boolean) {
+        removed += path to permanent
         tree[Paths.parent(path)]?.removeAll { it.path == path }
     }
+
+    override suspend fun deleteInfo(paths: List<String>): DeleteInfo =
+        deleteInfo?.let { d -> d.copy(items = paths.map { DeleteInfoItem(it, d.mode, d.days, d.canPurge) }) }
+            ?: throw IllegalStateException("delete-info failed")
 
     override suspend fun transfer(move: Boolean, src: String, dst: String, conflict: String): Task? {
         transfers += Triple(src, dst, conflict)

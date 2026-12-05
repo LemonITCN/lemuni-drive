@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cn.lemonit.lemunidrive.core.DeleteInfo
 import cn.lemonit.lemunidrive.core.Entry
+import cn.lemonit.lemunidrive.core.deleteInfo
 import cn.lemonit.lemunidrive.core.Page
 import cn.lemonit.lemunidrive.core.Quota
 import cn.lemonit.lemunidrive.core.Task
@@ -46,7 +48,10 @@ interface DirSource {
     suspend fun quota(path: String): Quota
     suspend fun mkdir(path: String)
     suspend fun rename(path: String, name: String)
-    suspend fun remove(path: String)
+    /** 删除：permanent 为 true 时彻底删除，不进回收站。 */
+    suspend fun remove(path: String, permanent: Boolean)
+    /** 删除确认说明（docs/spec.md §8.3）。 */
+    suspend fun deleteInfo(paths: List<String>): DeleteInfo
     /** 复制 / 移动；转成内核传输任务时返回任务。 */
     suspend fun transfer(move: Boolean, src: String, dst: String, conflict: String): Task?
 }
@@ -58,7 +63,8 @@ object KernelSource : DirSource {
     override suspend fun quota(path: String) = io { quota(path) }
     override suspend fun mkdir(path: String) { io { mkdir(path) } }
     override suspend fun rename(path: String, name: String) { io { rename(path, name) } }
-    override suspend fun remove(path: String) { io { remove(path) } }
+    override suspend fun remove(path: String, permanent: Boolean) { io { remove(path, permanent) } }
+    override suspend fun deleteInfo(paths: List<String>) = io { deleteInfo(paths) }
     override suspend fun transfer(move: Boolean, src: String, dst: String, conflict: String) = io { transfer(move, src, dst, conflict) }
 }
 
@@ -478,8 +484,11 @@ class Workspace(
         onDirChanged(Paths.parent(e.path))
     }
 
-    suspend fun delete(paths: List<String>) {
-        for (x in paths) source.remove(x)
+    suspend fun deleteInfo(paths: List<String>): DeleteInfo = source.deleteInfo(paths)
+
+    /** 逐个删除；permanent 为 true 时彻底删除，不进回收站。 */
+    suspend fun delete(paths: List<String>, permanent: Boolean = false) {
+        for (x in paths) source.remove(x, permanent)
         panes.forEach { it.selected.removeAll(paths) }
         paths.map { Paths.parent(it) }.toSet().forEach { onDirChanged(it) }
     }

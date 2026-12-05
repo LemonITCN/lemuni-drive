@@ -302,3 +302,43 @@ data class Quota(val total: Long, val used: Long, val free: Long) {
         fun from(j: JsonElement?) = Quota(j["total"].long, j["used"].long, j["free"].long)
     }
 }
+
+/**
+ * 删除确认说明（POST /fs/delete-info，docs/spec.md §8.3）：「移到回收站」进网盘自带回收站（native）
+ * 还是 LemuniDrive 模拟的回收站（emulated，存储里的隐藏目录 .lemuni-trash），回收站已关闭（off），或多个条目不同（mixed）。
+ */
+data class DeleteInfo(
+    val mode: String,
+    val days: Int,
+    val canPurge: Boolean,
+    val items: List<DeleteInfoItem>,
+) {
+    val trashOff get() = mode == "off"
+
+    /** 有条目走模拟回收站：「移到回收站」旁显示说明图标 i。 */
+    val hasEmulated get() = mode == "emulated" || items.any { it.mode == "emulated" }
+
+    /** 走模拟回收站的存储名（去重、按出现顺序）。 */
+    val emulatedStorages get() = items.filter { it.mode == "emulated" }.map { it.storage }.filter { it.isNotEmpty() }.distinct()
+
+    /** 模拟回收站的保留天数：取这些条目里最长的，没有时用整体天数。 */
+    val emulatedDays get() = items.filter { it.mode == "emulated" }.maxOfOrNull { it.days }?.takeIf { it > 0 } ?: days
+
+    companion object {
+        fun from(j: JsonElement?) = DeleteInfo(
+            mode = j["mode"].str,
+            days = j["days"].int,
+            canPurge = j["can_purge"].bool,
+            items = j["items"].arr.map(DeleteInfoItem::from),
+        )
+    }
+}
+
+data class DeleteInfoItem(val path: String, val mode: String, val days: Int, val canPurge: Boolean) {
+    /** 条目所在存储名：统一路径的第一段。 */
+    val storage get() = path.trim('/').substringBefore('/')
+
+    companion object {
+        fun from(j: JsonElement?) = DeleteInfoItem(j["path"].str, j["mode"].str, j["days"].int, j["can_purge"].bool)
+    }
+}
