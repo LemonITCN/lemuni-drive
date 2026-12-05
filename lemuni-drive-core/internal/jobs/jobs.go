@@ -186,8 +186,9 @@ func (s *Service) Start(ctx context.Context) error {
 			s.wg.Add(1)
 			go func(j *store.Job, r *store.JobRun) {
 				defer s.wg.Done()
-				defer s.clearRunning(j.ID)
-				s.finishRun(s.ctx, j, r, nil)
+				if !s.finishRun(s.ctx, j, r, nil) {
+					s.clearRunning(j.ID)
+				}
 			}(j, r)
 		}
 	}
@@ -776,21 +777,24 @@ func (s *Service) start(id int64, trig string) (*store.JobRun, error) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer s.clearRunning(id)
-		s.finishRun(s.ctx, j, run, &sd)
+		// finishRun 在写结果之前自己清标记；这里兜底处理提前返回的情况
+		if !s.finishRun(s.ctx, j, run, &sd) {
+			s.clearRunning(id)
+		}
 	}()
 	return &out, nil
 }
 
 // finishRun 等传输任务结束后写运行结果；backup 成功后按保留策略清理旧备份。
-func (s *Service) finishRun(ctx context.Context, j *store.Job, run *store.JobRun, sd *stored) {
+// 返回 true 表示已清除运行中标记并写入结果。
+func (s *Service) finishRun(ctx context.Context, j *store.Job, run *store.JobRun, sd *stored) bool {
 	sys := &engine.Principal{LocalOwner: true, Source: engine.SourceSystem}
 	var task engine.Task
 	for {
 		t, err := s.tr.Wait(ctx, sys, run.TaskID, runWaitInterval)
 		if err != nil {
 			if ctx.Err() != nil {
-				return
+				return false
 			}
 			run.State, run.Error = transfer.StateFailed, errText(err)
 			break
@@ -801,7 +805,7 @@ func (s *Service) finishRun(ctx context.Context, j *store.Job, run *store.JobRun
 			break
 		}
 		if ctx.Err() != nil {
-			return // 守护进程退出：记录保持 running，下次启动接着等
+			return false // 守护进程退出：记录保持 running，下次启动接着等
 		}
 	}
 	run.Files, run.Bytes, run.FilesFailed = task.FilesDone, task.BytesDone, task.FilesFail
@@ -822,10 +826,13 @@ func (s *Service) finishRun(ctx context.Context, j *store.Job, run *store.JobRun
 		}
 	}
 	run.Finished = time.Now()
+	// 先清运行中标记再写结果：调用方看到「已结束」时必须已经可以开始下一次运行
+	s.clearRunning(j.ID)
 	if err := s.st.FinishJobRun(context.WithoutCancel(ctx), run); err != nil {
 		s.log.Warn("写定时任务运行记录失败", "job", j.ID, "error", err)
 	}
 	_ = s.st.SetJobRunInfo(context.WithoutCancel(ctx), j.ID, run.Started, s.nextRun(j.ID), run.State)
+	return true
 }
 
 // pruneBackups 按保留策略删除旧的时间戳备份目录（进回收站），返回失败列表。
