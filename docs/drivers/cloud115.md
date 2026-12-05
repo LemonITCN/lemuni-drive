@@ -32,7 +32,7 @@
 7. **上传回调**：合并分片时带 `x-oss-callback` / `x-oss-callback-var`（init 返回的 JSON 原样 Base64），OSS 把 115 回调的结果（含 `file_id`、`pick_code`）作为合并请求的响应返回。
 8. **下载地址与 User-Agent 绑定**：取地址与下载必须用同一个 User-Agent（驱动固定一个并在直链里返回这个请求头）。
 9. **回收站**：开放平台的删除进 115 回收站（115 按自己的规则清理）；回收站的列表 / 恢复接口字段没有查证清楚，所以没有实现原生回收站（`Trash` 返回不支持，引擎改用自己的回收站：移动到 `/.lemuni-trash`）。`Remove` 之后条目会在 115 回收站里留一段时间。
-10. **分享**：开放平台没有查到分享接口，`CreateShare` 等返回不支持。
+10. **分享**：开放平台没有查到分享接口，`CreateShare` 等返回不支持。打开别人的分享与转存走网页版接口，见文末「分享链接」。
 
 ## 配置
 
@@ -43,6 +43,7 @@
 | `root_folder_id` | text，高级 | 作为存储根的目录 cid，默认 `0` |
 | `refresh_token` | password，Secret，FromAuth | 登录后自动填写，续期后自动更新 |
 | `access_token` / `token_expiry` | FromAuth，高级 | 当前访问令牌（Secret）与到期时间 |
+| `web_cookie` | password，Secret，高级，可选 | 网页版 Cookie，只用于分享浏览与转存（见文末「分享链接」） |
 | `user_id` / `user_name` | text，FromAuth | 登录后自动填写（两种方式都经用户信息接口）。`user_name` 是 `AccountField`，界面显示「已登录：<账号>」 |
 
 表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
@@ -63,3 +64,17 @@
 
 - `cloud115_test.go` + `mock_test.go`（httptest 模拟开放平台与 OSS：独立重算 OSS V1 签名、校验分片 ETag 与回调、refresh_token 轮换、不存在目录回退根目录、秒传二次校验、PKCE 校验）：`vfstest.Run` 全部通过，另测续期、扫码、粘贴令牌。
 - 真实账号：`scripts/manual/cloud115.sh login`（扫码图片 `.secrets/cloud115-qr.png`）与 `test`。
+
+## 分享链接（打开别人的分享、转存，2026-12-05）
+
+契约见 docs/drivers.md §5、`internal/vfs/share.go`；实现在 `internal/drivers/cloud115/share.go`（`sharetree.go` 是路径映射与转存预检）。
+
+- **识别**：域名 `115.com`、`115cdn.com`、`anxia.com`（含子域名）；形态 `/s/<分享码>`（可带结尾 `/`、`#`）、旧形态 `/?share_code=&receive_code=`；访问码取地址参数 `password`（115 复制链接自带）/ `pwd` / `receive_code`，也认 `#?password=`；地址里的优先于引擎从附近文字识别的。规范化为 `https://115.com/s/<分享码>`。
+- **接口**：网页版 `webapi.115.com/share/snap`（`share_code`、`receive_code`、`offset`、`limit`、`cid`，根目录 `cid` 为空）列出；`share/receive`（POST 表单 `user_id`、`share_code`、`receive_code`、`file_id` 逗号分隔、`cid` 目标目录）转存，同步完成。开放平台没有分享接口。
+- **凭据**：115 存储只有开放平台登录方式，所以新增可选的高级字段 `web_cookie`（Secret）：网页版登录后的 Cookie（UID / CID / SEID / KID），只用于分享浏览与转存。第一次使用时调 `my.115.com/?ct=ajax&ac=nav` 核对它与本存储的 `user_id` 是同一账号，不一致报 `invalid_config`，失效报 `auth_expired`。没填时 `OpenShare` / `SaveShare` 返回 `not_supported` 并说明去哪里填。
+- **匿名打开**：实现了（不带 Cookie 调 `share/snap`）；若 115 要求登录，返回 `not_supported`（说明添加 115 存储并填写网页 Cookie）。**是否允许匿名查看没有实测**。
+- **会话**：115 每次请求都带分享码与访问码，没有分享令牌，不存在令牌过期。目录条目没有 `fid`（ID 用 `cid`），文件用 `fid`；同目录重名第二个起加 ` (2)`；名字去控制字符、`/` 换成 `_`。
+- **转存**：每批 100 个 ID；同一次选了目录和它下面的条目时只提交目录。冲突策略：先列目标目录预检，`skip` 跳过已存在的、`error` 报 `already_exists`；`overwrite` 不支持（返回 `not_supported`，引擎退回 rename）；`rename` 直接提交，115 允许同名，结果里注明可能出现同名的两份。转存后对目标目录做一次 `Refresh` 列表，让路径缓存失效。
+- **错误映射**：消息含「访问码 / 提取码 / 接收码」→ `share_password_required`；errno `911` 或「验证 / 风控 / 安全」→ `verification_required`（不重试）；errno `990001` 或「登录」→ 匿名时 `not_supported`、带 Cookie 时 `auth_expired`；「取消 / 过期 / 失效 / 不存在 / 删除 / 违规 / 屏蔽 / 审核」→ `share_unavailable`；「上限 / 超过 / 空间不足 / 会员」→ `quota_exceeded`；「频繁」→ `rate_limited`。返回非 JSON 的 403 按风控处理。
+- **不确定点**（需要真实链接手测）：匿名能否查看；用假分享码请求时 115 返回「参数错误」（errno 990002，2026-12-05 实测），现在按普通错误（`unavailable`）处理，拿真实链接确认后再细分；`share/receive` 一次能带多少个 `file_id`、非会员上限的报错文字；各 errno 的确切含义。
+- **手测**：`LEMUNI_MANUAL_SHARE_URL=<链接> [LEMUNI_MANUAL_SHARE_PWD=<访问码>] [LEMUNI_CLOUD115_CONFIG=<配置>] go test -run TestManualShare -v ./internal/drivers/cloud115`：列出根目录与第一个子目录；有配置（且填了 `web_cookie`）时把最小的文件转存到 `/lemuni-share-test/`，核对大小后删除该目录。

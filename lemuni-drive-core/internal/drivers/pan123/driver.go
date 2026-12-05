@@ -107,6 +107,13 @@ func (driver) Info() vfs.DriverInfo {
 			{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "0", Advanced: true,
 				Help:   "只使用某个文件夹时填它的 fileId（文件夹的数字 ID，网页版打开该文件夹后可在地址栏里找到）。默认 0 表示整个网盘。",
 				HelpEN: "To use only one folder, enter its fileId (the folder's numeric ID, visible in the web address bar when the folder is open). The default 0 means the whole drive."},
+			{Key: "web_token", Label: "网页登录令牌（分享转存）", LabelEN: "Web sign-in token (share saving)", Type: "password", Secret: true, Advanced: true,
+				Help: "可选。只用于把别人分享的 123 云盘链接转存到本账号：开放平台没有转存接口，要走网页版。" +
+					"在浏览器登录 www.123pan.com 后，从开发者工具「应用 → 本地存储」里复制 authorToken 的值（或请求头 Authorization 里 Bearer 后面的部分）粘贴到这里，加密保存。" +
+					"必须是与本存储同一个 123 云盘账号，否则转存时报错；令牌失效后重新复制。不填时仍可浏览分享，只是不能直接转存。",
+				HelpEN: "Optional. Only used to save other people's 123Pan share links to this account, because the open platform has no save API. " +
+					"Sign in at www.123pan.com in a browser and copy the authorToken value from local storage (or the Bearer value of the Authorization header); it is stored encrypted. " +
+					"It must belong to the same 123Pan account as this storage. Without it shares can still be browsed but not saved directly."},
 			{Key: "access_token", Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true,
 				Help:   "登录后自动填写并加密保存；开发者密钥方式会自动换取与续期。粘贴令牌方式在登录步骤里粘贴。",
 				HelpEN: "Filled in automatically and stored encrypted; renewed automatically with developer credentials. With paste access_token, paste it in the sign-in step."},
@@ -188,6 +195,11 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	}
 	c := newClient(currentEndpoints(), deps, cfg, mode)
 	b := &backend{c: c, root: root}
-	return netdisk.New(b, netdisk.Options{Name: name, ListLimit: 100, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
-		Log: deps.Log, AccountRoot: root == "0"}), nil
+	ns := netdisk.New(b, netdisk.Options{Name: name, ListLimit: 100, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
+		Log: deps.Log, AccountRoot: root == "0"})
+	cs, ok := ns.(*netdisk.CopyStorage)
+	if !ok {
+		return ns, nil
+	}
+	return &storage{CopyStorage: cs, hc: deps.HTTPClient, token: normalizeToken(cfg.Raw("web_token")), uid: cfg.String("uid")}, nil
 }

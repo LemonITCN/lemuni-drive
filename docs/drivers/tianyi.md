@@ -58,3 +58,20 @@
 
 - `tianyi_test.go` + `mock_test.go`（HTTPS httptest 模拟网页版：Cookie 会话、`noCache`、`fileListAO` 分页、批量任务轮询、下载 302 到 CDN、上传接口**真实地用 RSA 私钥解出密钥并校验 HMAC 签名与 AES 参数**、分片 MD5、`sliceMd5`、扫码登录全流程与重定向 Cookie）：`vfstest.Run` 全部通过，另测秒传、回收站、分享、搜索、扫码、内嵌登录页与粘贴 Cookie。
 - 真实账号：`scripts/manual/tianyi.sh login`（扫码图片 `.secrets/tianyi-qr.png`）与 `test`。
+
+## 分享链接（打开别人的分享、转存，2026-12-05）
+
+契约见 docs/drivers.md §5、`internal/vfs/share.go`；实现在 `internal/drivers/tianyi/share.go`（`sharetree.go` 是路径映射与转存预检）。
+
+- **识别**：域名 `cloud.189.cn` 及其子域名（`h5.cloud.189.cn`、`m.cloud.189.cn`）；形态 `/t/<分享码>`、`/web/share?code=<分享码>`、`/share.html#/t/<分享码>`；访问码取参数 `accessCode` / `pwd`，也认连在地址后面的「（访问码：xxxx）」。规范化为 `https://cloud.189.cn/t/<分享码>`。
+- **接口**（网页版，请求带 `Accept: application/json` 与 `noCache`）：
+  - `GET /api/open/share/getShareInfoByCodeV2.action?shareCode=`：`shareId`、`shareMode`、`isFolder`、`fileId`（分享根）、`fileName`、`fileSize`、`needAccessCode`、`creator.nickName`、`shareDate`、`expireType`（1 为永久）/ `expireTime`。2026-12-05 不登录实测可用（假分享码返回 `res_code: ShareInfoNotFound`）。
+  - 有访问码时 `GET /api/open/share/checkAccessCode.action?shareCode=&accessCode=` 换 `shareId`；没给访问码而 `needAccessCode=1` 时报 `share_password_required`。
+  - `GET /api/open/share/listShareDir.action`（`fileId` 当前目录、`shareDirFileId` 分享根、`shareId`、`shareMode`、`accessCode`、`pageNum` / `pageSize`、`isFolder=true`）分页列出，返回与 `listFiles` 相同的 `fileListAO`。单文件分享不调用，直接由分享信息给出那一个文件。
+  - 转存：`POST /api/open/batch/createBatchTask.action`（`type=SHARE_SAVE`、`taskInfos=[{fileId,fileName,isFolder}]`、`targetFolderId`、`shareId`），轮询 `checkBatchTask.action`：`taskStatus` 4 完成（`failedCount` 大于 0 按失败）、2 有同名冲突；冲突时 `getConflictTaskInfo.action` 取冲突条目，给每项加 `dealWay`（1 跳过、2 保留两者、3 覆盖）后 `manageBatchTask.action` 提交，再继续轮询。
+- **凭据**：三种登录方式都是网页登录，存储实例直接用自己的 Cookie 实现 `ShareOpener` / `ShareSaver`。匿名也能打开（若天翼要求登录，返回 `not_supported` 并说明先添加天翼云盘存储）。
+- **会话**：每次列出都带 `shareId` 与访问码，没有会过期的分享令牌；分享被取消后按 `share_unavailable` 处理。同目录重名第二个起加 ` (2)`。
+- **转存**：每个任务 100 个条目；选了目录和它下面的条目时只提交目录。冲突策略：`error` 预检后报 `already_exists`，`skip` 预检后跳过；`rename` / `overwrite` 交给网盘（dealWay 2 / 3）。转存后刷新目标目录的路径缓存。
+- **错误映射**：含 `AccessCode` /「访问码」→ `share_password_required`；`VerifyCode` / `captcha` /「验证」→ `verification_required`（不重试）；`InvalidSessionKey` / 未登录 → 匿名时 `not_supported`、登录时 `auth_expired`；`ShareNotFound` / `ShareInfoNotFound` / `ShareExpired*` / `ShareAudit*` / `FileNotFound` /「失效、过期、取消、不存在、审核」→ `share_unavailable`；`InsufficientStorageSpace` / `*Overload` / `*Limit` /「空间不足、上限」→ `quota_exceeded`；`TooMany*` /「频繁」→ `rate_limited`。
+- **不确定点**（需要真实链接手测）：`listShareDir` 列子目录时 `shareDirFileId` 应传分享根还是当前目录（现在传分享根）；`dealWay` 取值与 `getConflictTaskInfo` 的返回字段；非会员单次转存上限的错误码；私密分享的 `shareMode` 取值。
+- **手测**：`LEMUNI_MANUAL_SHARE_URL=<链接> [LEMUNI_MANUAL_SHARE_PWD=<访问码>] [LEMUNI_TIANYI_CONFIG=<配置>] go test -run TestManualShare -v ./internal/drivers/tianyi`：列出根目录与第一个子目录；有配置时把最小的文件转存到 `/lemuni-share-test/`，核对大小后删除该目录。
