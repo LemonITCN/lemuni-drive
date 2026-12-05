@@ -347,6 +347,17 @@ export interface ShareSaveInput {
   via_storage?: string
 }
 
+/** 删除前的回收站方式：native 网盘自带 / emulated LemuniDrive 模拟（.lemuni-trash）/ off 已关闭 / mixed 多个条目不同。 */
+export type TrashMode = 'native' | 'emulated' | 'off' | 'mixed'
+
+/** POST /fs/delete-info 的结果（docs/spec.md §8.3）。 */
+export interface DeleteInfo {
+  mode: TrashMode
+  days: number
+  can_purge: boolean
+  items: { path: string; mode: TrashMode; days: number; can_purge: boolean }[]
+}
+
 export interface TrashItem {
   id: string
   path: string

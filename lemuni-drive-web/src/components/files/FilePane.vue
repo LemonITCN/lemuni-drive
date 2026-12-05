@@ -31,7 +31,7 @@ import CardGrid from './CardGrid.vue'
 import ListTable from './ListTable.vue'
 import { Api } from '@/api/endpoints'
 import { downloadURL } from '@/api/client'
-import type { Conflict, Entry, OpResult, Quota } from '@/api/types'
+import type { Conflict, DeleteInfo, Entry, OpResult, Quota } from '@/api/types'
 import type { Pane } from '@/lib/tabs'
 import { baseName, isWithin, joinPath, parentPath, topName, validName } from '@/lib/path'
 import { fileIcon } from '@/lib/filetype'
@@ -39,7 +39,7 @@ import { formatSize, percent } from '@/lib/format'
 import { permAllows } from '@/lib/perms'
 import { filesFromDrop, filesFromInput } from '@/lib/uploader'
 import { promptDialog } from '@/lib/prompt'
-import { confirmDialog } from '@/lib/confirm'
+import { deleteDialog } from '@/lib/deleteConfirm'
 import { copyText } from '@/lib/clipboard'
 import { getCached, invalidate, putCached } from '@/lib/dirCache'
 import { getDirView, setDirView, type DirView, type SortKey } from '@/lib/viewState'
@@ -364,25 +364,32 @@ async function rename(e: Entry) {
   }
 }
 
-async function remove(list: Entry[]) {
+/** 删除：先问内核回收站方式（失败时照样给两个按钮），再弹确认框；purgeFirst 为 Shift+Delete，默认焦点在「彻底删除」。 */
+async function remove(list: Entry[], purgeFirst = false) {
   if (!list.length) return
-  const ok = await confirmDialog({
-    title: t('files.deleteTitle', { n: list.length }),
-    message: list.length === 1 ? t('files.deleteOne', { name: list[0].name }) : t('files.deleteMany', { n: list.length }),
-    danger: true,
-    okText: t('files.moveToTrash'),
+  let info: DeleteInfo | null = null
+  try {
+    info = await Api.deleteInfo(list.map((e) => e.path))
+  } catch {
+    info = null
+  }
+  const choice = await deleteDialog({
+    title: list.length === 1 ? t('files.deleteTitleOne', { name: list[0].name }) : t('files.deleteTitleMany', { n: list.length }),
+    info,
+    preferPurge: purgeFirst,
   })
-  if (!ok) return
+  if (!choice) return
+  const permanent = choice === 'purge'
   let failed = 0
   for (const e of list) {
     try {
-      await Api.remove(e.path)
+      await Api.remove(e.path, permanent)
     } catch (err) {
       failed++
       toast.error(`${e.name}：${errorText(err)}`)
     }
   }
-  if (failed < list.length) toast.success(t('files.deleted', { n: list.length - failed }))
+  if (failed < list.length) toast.success(t(permanent ? 'files.deletedPurge' : 'files.deletedTrash', { n: list.length - failed }))
   selected.value = []
   for (const d of new Set(list.map((e) => parentPath(e.path)))) changed(d)
 }
@@ -707,7 +714,7 @@ function onKey(ev: KeyboardEvent) {
     else selected.value = []
   } else if ((ev.key === 'Delete' || (ev.key === 'Backspace' && ev.metaKey)) && list.length && !isRoot.value) {
     ev.preventDefault()
-    void remove(list)
+    void remove(list, ev.shiftKey)
   } else if (ev.key === 'F2' && list.length === 1 && !isRoot.value) {
     ev.preventDefault()
     void rename(list[0])

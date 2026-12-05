@@ -1,7 +1,7 @@
 // 每个接口一个函数（docs/spec.md §15.1）。页面只调用这里，不直接拼地址。
 import { api, apiURL, itemsOf, request } from './client'
 import type {
-  AuditEntry, AuthStep, Conflict, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount, OAuthInfo, OAuthRequest,
+  AuditEntry, AuthStep, Conflict, DeleteInfo, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount, OAuthInfo, OAuthRequest,
   OpResult, Page, PathGrant, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, ShareInspect, ShareInspectQuery, ShareLinkRef, ShareSaveInput,
   StorageInfo, StorageInput, Task,
   TaskSpec, TokenCreated, TokenScope, TotpSetup, TrashItem, UpdateInfo, User,
@@ -106,6 +106,8 @@ export const Api = {
   move: (src: string, dst: string, conflict: Conflict) => api.post<OpResult>('/fs/move', { src, dst, conflict }),
   copy: (src: string, dst: string, conflict: Conflict) => api.post<OpResult>('/fs/copy', { src, dst, conflict }),
   remove: (path: string, permanent = false) => api.post('/fs/delete', { path, permanent }),
+  /** 删除确认框用：每个条目进哪种回收站、能否彻底删除（只读）。 */
+  deleteInfo: (paths: string[]) => api.post<DeleteInfo>('/fs/delete-info', { paths }),
   link: (path: string, expires_seconds: number, download = true) => api.post<Link>('/fs/link', { path, expires_seconds, download }),
   hash: (path: string, algo: string) => api.get<{ hash: string; algo: string }>('/fs/hash', { path, algo }),
   quota: (path: string) => api.get<Quota>('/quota', { path }),
