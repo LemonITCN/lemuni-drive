@@ -230,7 +230,7 @@ export interface UploadSession {
 
 // ---- 传输任务 ----
 
-export type TaskKind = 'copy' | 'move' | 'upload' | 'download' | 'fetch_url' | 'delete' | 'sync'
+export type TaskKind = 'share_save' | 'copy' | 'move' | 'upload' | 'download' | 'fetch_url' | 'delete' | 'sync'
 export type TaskState = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
 
 export interface TaskSpec {
@@ -263,6 +263,88 @@ export interface Task {
   user_id: number
   source: string
   job_id?: number
+}
+
+// ---- 打开别人的分享链接（docs/spec.md §8.4，internal/vfs/share.go） ----
+
+/** /shares/parse 识别出的一个链接（只解析文本，不联网）。 */
+export interface ShareLinkRef {
+  /** 驱动 ID（baidu、aliyundrive、quark、uc、cloud115、pan123、tianyi……；不支持的网盘也有 ID）。 */
+  provider: string
+  provider_name: string
+  /** false：识别出是哪个网盘，但暂不支持打开。 */
+  supported: boolean
+  /** 规范化地址（不含提取码）。 */
+  url: string
+  id: string
+  /** 地址参数或附近文本里带了提取码。 */
+  has_password: boolean
+  sub_path?: string
+}
+
+export interface ShareInfo {
+  title?: string
+  owner?: string
+  created?: string | null
+  expires?: string | null
+  /** 网盘直接给出的统计，没有时为 -1。 */
+  file_count: number
+  total_size: number
+}
+
+/** 分享里的一个条目：path 是分享内路径（以 / 开头）。 */
+export interface ShareEntry {
+  path: string
+  name: string
+  is_dir: boolean
+  /** 目录为 -1（未知）。 */
+  size: number
+  mod_time?: string
+  hashes?: Record<string, string>
+  id: string
+  thumb?: string
+}
+
+export interface ShareInspectQuery {
+  text: string
+  password?: string
+  index?: number
+  path?: string
+  cursor?: string
+  depth?: number
+  max_entries?: number
+  via_storage?: string
+}
+
+export interface ShareInspect {
+  provider: string
+  provider_name: string
+  link: string
+  info: ShareInfo
+  path: string
+  entries: ShareEntry[]
+  next_cursor?: string
+  truncated?: boolean
+  stats?: { files: number; dirs: number; size: number }
+  /** 打开所用的存储名，或 anonymous。 */
+  opened_via: string
+  /** 调用者有写权限、能直接（网盘服务端）转存的同网盘存储名。 */
+  can_save_to: string[]
+}
+
+export interface ShareSaveInput {
+  text: string
+  password?: string
+  index?: number
+  paths?: string[]
+  all?: boolean
+  include?: string[]
+  exclude?: string[]
+  /** 统一路径 /<存储>/<目录>，不存在时创建。 */
+  target: string
+  conflict?: Conflict
+  /** 跨网盘时的中转存储（同网盘可写存储）。 */
+  via_storage?: string
 }
 
 export interface TrashItem {

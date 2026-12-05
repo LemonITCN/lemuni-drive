@@ -2,7 +2,8 @@
 import { api, apiURL, itemsOf, request } from './client'
 import type {
   AuditEntry, AuthStep, Conflict, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount, OAuthInfo, OAuthRequest,
-  OpResult, Page, PathGrant, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, StorageInfo, StorageInput, Task,
+  OpResult, Page, PathGrant, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, ShareInspect, ShareInspectQuery, ShareLinkRef, ShareSaveInput,
+  StorageInfo, StorageInput, Task,
   TaskSpec, TokenCreated, TokenScope, TotpSetup, TrashItem, UpdateInfo, User,
 } from './types'
 import { normalizeGrant, normalizeScope } from '@/lib/perms'
@@ -123,6 +124,22 @@ export const Api = {
   shares: async (storage?: string) => itemsOf<Share>(await api.get('/shares', { storage })),
   createShare: (b: { paths: string[]; expires_seconds: number; password?: string }) => api.post<Share>('/shares', b),
   cancelShare: (id: string, storage?: string) => api.del(`/shares/${encodeURIComponent(id)}`, undefined, { query: { storage } }),
+
+  // ---- 打开别人的分享链接（§8.4） ----
+  /** 只解析文本里的分享链接，不联网。 */
+  parseShare: async (text: string, signal?: AbortSignal) => {
+    const r = await api.post<{ links?: ShareLinkRef[] }>('/shares/parse', { text }, { signal })
+    return Array.isArray(r?.links) ? r.links : []
+  },
+  inspectShare: async (q: ShareInspectQuery, signal?: AbortSignal): Promise<ShareInspect> => {
+    const r = await api.post<ShareInspect>('/shares/inspect', q, { signal })
+    return { ...r, entries: Array.isArray(r?.entries) ? r.entries : [], can_save_to: Array.isArray(r?.can_save_to) ? r.can_save_to : [] }
+  },
+  /** 转存一律是传输任务（kind=share_save），进度经 /tasks 与事件流。 */
+  saveShare: async (b: ShareSaveInput): Promise<Task> => {
+    const r = await api.post<any>('/shares/save', b)
+    return (r && r.task) || r
+  },
 
   // ---- 传输任务 ----
   tasks: (q: { state?: string; limit?: number; cursor?: string } = {}) => api.get('/tasks', q).then((r) => page<Task>(r)),

@@ -20,6 +20,8 @@
   --radius-l: 12px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --ui-size: 14px;
+  /* 弹窗、菜单、提示条按视口计算尺寸时除以它（界面整体缩放用）；不定义时 calc 无效，弹窗会掉到页面底部看不见 */
+  --app-zoom: 1;
   --content-size: 16px;
   /* 密度：舒适 */
   --row-h: 36px;

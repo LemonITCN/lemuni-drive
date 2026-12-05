@@ -263,8 +263,12 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => off?.())
 function handleQuery() {
-  if (route.query.add) openAdd()
-  else if (typeof route.query.edit === 'string') {
+  if (route.query.add) {
+    openAdd()
+    // ?driver=baidu：直接进该驱动的表单（「打开分享链接」引导添加同网盘存储时用）；不认识的驱动停在选择页
+    const d = typeof route.query.driver === 'string' ? addable.value.find((x) => x.id === route.query.driver) : undefined
+    if (d) chooseDriver(d)
+  } else if (typeof route.query.edit === 'string') {
     const s = st.byName.get(route.query.edit.toLowerCase())
     if (s) openEdit(s)
   }

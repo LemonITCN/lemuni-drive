@@ -30,6 +30,8 @@ export const useTransfers = defineStore('transfers', () => {
   const tasks = ref<Task[]>([])
   const uploads = ref<UploadItem[]>([])
   const listeners = new Set<(dir: string) => void>()
+  /** 本页面发起、要在右下角浮层里跟进进度的服务端任务（如分享转存）。 */
+  const followed = ref<string[]>([])
   let wired = false
 
   const activeUploads = computed(() => uploads.value.filter((u) => u.state === 'queued' || u.state === 'uploading'))
@@ -50,6 +52,16 @@ export const useTransfers = defineStore('transfers', () => {
     ev.on('task.progress', (d) => upsertTask(d))
     ev.on('task.done', (d) => upsertTask(d))
   }
+
+  /** 记下一个刚创建的服务端任务，让右下角浮层显示它的进度。 */
+  function follow(t: Task) {
+    if (!t?.id) return
+    wire()
+    upsertTask(t)
+    if (!followed.value.includes(t.id)) followed.value.unshift(t.id)
+  }
+  const followedTasks = computed(() => followed.value.map((id) => tasks.value.find((t) => t.id === id)).filter((t): t is Task => !!t))
+  const activeFollowed = computed(() => followedTasks.value.filter((t) => t.state === 'queued' || t.state === 'running'))
 
   async function refreshTasks() {
     wire()
@@ -142,7 +154,11 @@ export const useTransfers = defineStore('transfers', () => {
 
   function clearFinished() {
     uploads.value = uploads.value.filter((u) => u.state === 'queued' || u.state === 'uploading')
+    followed.value = activeFollowed.value.map((t) => t.id)
   }
 
-  return { tasks, uploads, activeUploads, activeTasks, activeCount, upsertTask, refreshTasks, enqueue, cancelUpload, retryUpload, clearFinished, onUploaded, wire }
+  return {
+    tasks, uploads, activeUploads, activeTasks, activeCount, followedTasks, activeFollowed,
+    upsertTask, follow, refreshTasks, enqueue, cancelUpload, retryUpload, clearFinished, onUploaded, wire,
+  }
 })

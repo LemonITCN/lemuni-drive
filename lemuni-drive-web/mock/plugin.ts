@@ -2,9 +2,11 @@
 // 只在 vite dev 中生效（apply: 'serve'），vite.config.ts 只在 LEMUNI_MOCK=1 时加载，不会进入构建产物。
 // 数据全部在内存里，重启 dev server 即复原。两步验证码任意 6 位数字都通过；初始化令牌为 mock-setup-token。
 // LEMUNI_MOCK_OWNER=1 时模拟本机所有者（免登录，便于离屏截图自测）。「nas-webdav/照片」故意慢 1.5 秒，用来看加载骨架。
+// 打开分享链接（/shares/*）的固定数据在 mock/shares.ts。
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
+import { handleShares } from './shares'
 
 type Json = Record<string, any>
 
@@ -105,6 +107,10 @@ const drivers: Json[] = [
     id: 'aliyundrive', name: '阿里云盘', name_en: 'Aliyun Drive', group: 'netdisk', network: true, icon: 'aliyundrive', auth: { modes: ['web_qrcode'] },
     fields: [{ key: 'refresh_token', label: 'refresh_token', label_en: 'refresh_token', type: 'password', secret: true, from_auth: true }, { key: 'drive', label: '空间', label_en: 'Drive', type: 'select', default: 'resource', options: [{ value: 'resource', label: '资源库', label_en: 'Resources' }, { value: 'backup', label: '备份盘', label_en: 'Backup' }] }],
   },
+  {
+    id: 'quark', name: '夸克网盘', name_en: 'Quark Drive', group: 'netdisk', network: true, icon: 'quark', account_field: 'nickname', auth: { modes: ['web_qrcode'] },
+    fields: [{ key: 'cookie', label: 'Cookie', label_en: 'Cookie', type: 'password', secret: true, from_auth: true }, { key: 'nickname', label: '夸克账号', label_en: 'Account', type: 'text', from_auth: true }],
+  },
   { id: 'cos_account', name: '腾讯云账号', name_en: 'Tencent Cloud account', group: 'object', network: true, icon: 'cos', fields: [
     { key: 'secret_id', label: 'SecretId', label_en: 'SecretId', type: 'text', required: true },
     { key: 'secret_key', label: 'SecretKey', label_en: 'SecretKey', type: 'password', secret: true, required: true },
@@ -134,6 +140,8 @@ function seed() {
   state.storages = [
     { id: 1, name: 'oss-prod', driver: 'oss', config: { region: 'cn-hangzhou', bucket: 'prod-releases', access_key_id: 'LTAI5t...', access_key_secret: { set: true }, internal: false }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
     { id: 2, name: '百度网盘', driver: 'baidu', config: { login_mode: 'web_qrcode', cookie: { set: true }, root: '/' }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'auth_expired', status_message: 'Cookie 已失效', my_perm: 'manage', created: now(), updated: now() },
+    { id: 5, name: '百度网盘-工作', driver: 'baidu', config: { login_mode: 'web_qrcode', cookie: { set: true }, username: 'lin_work', root: '/' }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
+    { id: 6, name: '夸克', driver: 'quark', config: { cookie: { set: true }, nickname: '夸克用户_me' }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
     { id: 4, name: '腾讯云', driver: 'cos_account', config: { secret_id: 'AKID...', secret_key: { set: true } }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
     { id: 3, name: 'nas-webdav', driver: 'webdav', config: { url: 'http://192.168.1.10:5005/', username: 'me', password: { set: true } }, owner_id: 1, read_only: true, hidden_from_ai: true, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
   ]
@@ -154,6 +162,14 @@ function seed() {
   add('/腾讯云/site-static-1250000000/index.html', false, 0, '<!doctype html><title>demo</title>', 'text/html')
   add('/百度网盘', true)
   add('/百度网盘/我的资源', true)
+  add('/百度网盘-工作', true)
+  add('/百度网盘-工作/我的资源', true)
+  add('/百度网盘-工作/我的资源/课程', true)
+  add('/百度网盘-工作/我的资源/课程/往期课程.zip', false, 1_240_000_000)
+  add('/百度网盘-工作/工作文档', true)
+  add('/夸克', true)
+  add('/夸克/来自：分享', true)
+  add('/夸克/影视', true)
   add('/nas-webdav', true)
   add('/nas-webdav/照片', true)
   add('/nas-webdav/文档', true)
@@ -305,6 +321,9 @@ function audit(action: string, path = '') {
   state.audit.unshift({ id: state.audit.length + 1, time: now(), user: state.user?.username || '', source: 'web', ip: '127.0.0.1', action, path, result: 'ok' })
 }
 
+/** 分享转存任务完成时要放进目标目录的条目（任务 ID → 顶层条目），不随任务返回给界面。 */
+const shareItems = new Map<string, { name: string; is_dir: boolean; size: number }[]>()
+
 // 进行中的模拟任务每秒推进一次并推送事件（只在 dev server 启动后运行）
 function tick() {
   for (const t of state.tasks) {
@@ -315,6 +334,19 @@ function tick() {
       t.state = 'done'
       t.speed = 0
       t.finished = now()
+      t.files_done = t.files_total
+      // 分享转存：把转存的条目放进目标目录
+      const items = shareItems.get(t.id)
+      if (items && t.spec.dst) {
+        shareItems.delete(t.id)
+        mkdirp(t.spec.dst)
+        for (const it of items) {
+          const p = norm(t.spec.dst + '/' + it.name)
+          if (getNode(p)) continue
+          if (it.is_dir) mkdirp(p)
+          else state.files.set(p.toLowerCase(), { path: p, name: it.name, is_dir: false, size: it.size, mod_time: now() })
+        }
+      }
       if (t.spec.dst) {
         mkdirp(t.spec.dst)
         emit('fs.changed', { dir: parent(t.spec.dst) })
@@ -592,6 +624,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const b = await json(req)
     if (!String(b.paths?.[0] || '').startsWith('/百度网盘')) return fail(res, 400, 'not_supported', '该存储不支持原生分享')
     return send(res, 200, { id: id(), url: 'https://pan.baidu.com/s/1mock', password: b.password || 'ab12', paths: b.paths })
+  }
+
+  // ---- 打开别人的分享链接（mock/shares.ts） ----
+  if (p.startsWith('/shares/') && m === 'POST') {
+    const body = await json(req)
+    const handled = await handleShares(p, m, body, {
+      storages: () => state.storages,
+      send: (b) => send(res, 200, b),
+      fail: (status, code, message) => fail(res, status, code, message),
+      createTask: ({ mock_items, ...x }) => {
+        const t = { id: 't-' + id(), state: 'running', files_done: 0, files_skipped: 0, files_failed: 0, bytes_done: 0, created: now(), started: now(), user_id: 1, source: 'web', ...x }
+        if (Array.isArray(mock_items)) shareItems.set(t.id, mock_items)
+        state.tasks.unshift(t)
+        audit('share.save', x.spec?.dst || '')
+        return t
+      },
+    })
+    if (handled) return
   }
 
   // ---- 断点续传上传 ----
