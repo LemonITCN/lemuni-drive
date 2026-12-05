@@ -93,11 +93,39 @@
 - 数据比声明短 / 长报 `ErrSizeMismatch`，读源出错或取消时放弃；合并前文件不可见，失败后删除本次的待上传记录。
 - `Overwrite=false` 时先查同名，存在报 `ErrExist`，创建时再用 `refuse` 防并发；`Overwrite=true` 用 `overwrite`。
 
+## 分享链接（打开别人的分享、转存，docs/drivers.md §5）
+
+实现：`share.go`；模拟接口 `share_fake_test.go`，单测 `share_test.go`。接口来源（2026-12-05 查证）：阿里云 PDS 官方文档（阿里云盘底层是 PDS）的「文件分享相关操作」「GetAsyncTask」「Batch」三页，以及 OpenList `aliyundrive_share` 的接口行为（地址、字段、错误码，**未复制代码**）。
+
+- **识别**：`Hosts` = `.alipan.com`、`.aliyundrive.com`（含 www、无 www 与子域）。`Parse` 认 `/s/<share_id>`、`/s/<share_id>/folder/<file_id>`（子目录）、`/s/<share_id>/preview/<file_id>`（按整个分享打开），也认放在 `#` 后的同样路径；规范地址统一为 `https://www.alipan.com/s/<share_id>[/folder/<file_id>]`；地址参数 `pwd` / `password` / `passcode` / `share_pwd` / `code` 里的提取码优先于引擎从文本识别出的。首页、`/drive/...`（自己的网盘）、快传 `/t/...` 不认。
+- **子目录链接**：链接只给出目录的 file_id，`Parse` 是纯函数拿不到路径，所以 `SubPath` 先给占位 `/:folder/<file_id>`（阿里云盘文件名不允许冒号，不会与真实路径冲突）；打开会话时用 `/adrive/v2/file/get_by_share` 沿父目录链走到分享顶层条目，换成真实分享内路径（如 `/资料/子目录`），`Ref().SubPath` 返回真实路径，`List` 也接受占位路径。链接指向文件时从它的上级目录开始；目录不在分享里报 `ErrNotExist`。
+- **匿名打开**：`POST /adrive/v3/share_link/get_share_by_anonymous?share_id=`（标题、分享者、过期时间、顶层条目）→ `POST /v2/share_link/get_share_token`（`share_id`、`share_pwd`）换分享令牌 → `POST /adrive/v3/file/list`（`share_id`、`parent_file_id`，根为 `root`，每页 100，按名称升序，`marker` 即续读游标），请求头 `X-Share-Token` 与 `X-Canary: client=web,app=share,...`，不带登录凭据。网盘不给整个分享的文件数与总大小，`FileCount` / `TotalSize` 为 -1，由引擎递归统计。
+- **本账号打开**（`ShareOpener`）：网页登录三种模式可用，先确认登录有效（登录失效尽早报 `auth_expired`），浏览走与匿名相同的接口。开放平台模式返回 `ErrNotSupported`，说明改用网页登录（开放平台没有分享转存接口，见下「不确定点」）。
+- **会话**：内部维护「分享内路径 → file_id」与「目录 → file_id → 路径」；同目录重名的第二个起加 ` (2)`、` (3)`，同一 file_id 在会话里始终得到同一路径（并发列出也一致）。`ShareEntry.Name` 是真实名字。分享令牌约 2 小时有效，过期前 1 分钟、或服务端报 `ShareLinkTokenInvalid` / `ShareLinkToken.*` 时用提取码自动重新换取（只重试一次）。浏览请求网络错误、429、5xx 退避重试。
+- **转存**（`ShareSaver`，只在网页登录模式）：`/v3/batch`，`resource=file`，子请求 `POST /file/copy`，body `file_id`、`share_id`、`auto_rename: true`、`to_parent_file_id`（目标目录）、`to_drive_id`（存储配置的备份盘 / 资源库），外层请求带登录凭据、设备签名与 `X-Share-Token`。每批 50 条（接口上限 100）。子响应带 `async_task_id`（目录转存）时轮询 `POST /v2/async_task/get` 到 `Succeed` / `PartialSucceed` / `Failed`（间隔 1 秒起，最长 30 分钟）。转存不是幂等的：网络错误与 5xx 不重试（这次顺带把存储通用请求里非幂等请求的 5xx 重试也去掉了，复制同理），分享令牌失效的条目换新令牌后只重试一次。匿名会话也能用来转存（分享令牌与账号无关）。
+- **冲突策略**：`rename`（默认，阿里云盘自动改名为 `名称(1)`，结果 `Note` 里说明）；`skip` / `error` 由驱动先列目标目录比对同名（`error` 遇到同名直接报 `ErrExist`，一项都不转存）；`overwrite` 返回 `ErrNotSupported`（引擎退回 rename）。
+- **结果**：`Saved` 为 `目标目录/真实名字`（自动改名后的名字网盘不返回，以网盘为准）；单项普通错误记在 `Failed`；异步任务部分成功写进 `Note`。容量不足、超过单次转存上限、要求人工验证、限流、登录失效、分享失效属于「其余条目也不会成功」的错误：记完本批已返回的各项结果后停止，返回错误与已完成的部分结果。
+- **缓存**：转存结束后清掉驱动自己对目标目录的「路径 → file_id」缓存。`vfs.Deps` 目前没有目录缓存失效的回调（drivers.md §5 第 5 条提到的），引擎需要在 `SaveShare` 返回后自己让目标目录的列表缓存失效。
+- **错误**：`InvalidResource.SharePwd`（含其他带 `SharePwd` 的码）→ `ErrSharePassword`（没给提取码说「需要提取码」，给了说「提取码不正确」）；`ShareLink.Expired` / `Cancelled` / `Forbidden` / `NotFound.ShareLink` / `InvalidParameter.ShareId` / 其他 `ShareLink.*` → `ErrShareUnavailable`；错误码含 captcha / verif / slider / risk / punish，或返回 HTML 滑块 / 验证码拦截页 → `ErrVerificationRequired`（不重试、不绕过，提示到浏览器里打开链接完成验证）；`ParamFlowException` / `TooManyRequests` / 429 → `ErrRateLimited`；`QuotaExhausted.*`、含 `Exceed` / `OverLimit` / `LimitReached` / `TooManyFiles` 的码 → `ErrQuotaExceeded`。说明里不含令牌、提取码。
+- **只用账号自身权益**：不绕过单次转存上限、限速与风控；服务端拒绝就如实返回。
+
+### 分享相关的不确定点（需真实链接手测）
+
+1. **转存接口**：PDS 文档写的是单独的 `/v2/file/copy`（带 `share_id`，同时要登录令牌与分享令牌）；网页端常见用法是 `/v3/batch` 子请求 `/file/copy`。我们用后者（与本驱动已实测的复制同一个批量接口），没实测过带 `share_id` 的转存。
+2. **异步任务查询**：用 PDS 标准的 `/v2/async_task/get`；网页端是否另有 `/adrive/...` 前缀的版本未查证。状态字段先读 `state`，没有时读旧的 `status`。
+3. **非会员单次转存上限**：没查到阿里云盘的具体错误码，按含 `Exceed` / `OverLimit` 等关键词归为 `quota_exceeded`；如手测报出别的码，需要补进映射。
+4. **风控**：没查到阿里云盘分享接口的验证码错误码，按关键词与 HTML 拦截页识别。
+5. **`get_share_by_anonymous` 字段**：`file_count` 只是顶层条目数，所以不填 `ShareInfo.FileCount`；创建时间字段可能没有。
+6. **开放平台**：没查到开放平台提供分享浏览 / 转存接口，按不支持处理；开放平台模式的存储打开分享时引擎会退回匿名浏览，转存需要另添加一个网页登录的存储。
+
+手测：`LEMUNI_ALIYUNDRIVE_CONFIG=<网页登录的配置文件> LEMUNI_MANUAL_SHARE_URL=<分享地址> LEMUNI_MANUAL_SHARE_PWD=<提取码，可省> go test ./internal/drivers/aliyundrive -run TestManualShare -v`：匿名与本账号各列一次，选一项（优先最小的文件）转存到 `/lemuni-share-test/`，核对类型与大小后删除该目录（永久删除）。
+
 ## 错误归类
 
-`NotFound.*` → `ErrNotExist`；`AlreadyExist.*` → `ErrExist`；`QuotaExhausted.*` → `ErrQuotaExceeded`；`TooManyRequests` / 429 → `ErrRateLimited`（带 `Retry`）；`Forbidden*` / 403 → `ErrPermission`；令牌类错误 / 401 → `ErrAuthExpired`；5xx → `ErrUnavailable`；其他 4xx → `ErrConflict`。错误说明只保留服务端的 code / message（截掉 `http` 之后的内容并限长），不包含请求地址（下载、上传地址带签名）与任何令牌。
+`NotFound.*` → `ErrNotExist`；`AlreadyExist.*` → `ErrExist`；`QuotaExhausted.*` → `ErrQuotaExceeded`；`TooManyRequests` / 429 → `ErrRateLimited`（带 `Retry`）；`Forbidden*` / 403 → `ErrPermission`；令牌类错误 / 401 → `ErrAuthExpired`；5xx → `ErrUnavailable`；其他 4xx → `ErrConflict`；错误码像验证码 / 风控，或返回 HTML 拦截页 → `ErrVerificationRequired`（不重试）。错误说明只保留服务端的 code / message（截掉 `http` 之后的内容并限长），不包含请求地址（下载、上传地址带签名）与任何令牌。
 
 ## 测试
 
 - `aliyundrive_test.go` + `fake_test.go`：httptest 模拟两套接口（含 refresh_token 轮换、secp256k1 验签、分片顺序与 Content-Type 校验、秒传 proof_code 校验、回收站、分享、搜索），对网页端、开放平台、开放平台子目录根三种配置各跑一遍 `vfstest.Run`；另有扫码状态机（两种方式）、令牌先保存后使用、保存失败暂存、会话重建、外部改名失效、分片 503 重试、secp256k1 测试向量等单测。
-- 真实账号：`scripts/manual/aliyundrive.sh login|test`（凭据只在 `.secrets/`）。
+- `share_test.go` + `share_fake_test.go`：分享链接解析表、匿名浏览（重名、嵌套、分页、重复列出路径不变、并发）、提取码、失效 / 风控、令牌过期重取、子目录链接、转存（异步任务、分批 50/50/20、冲突策略、上限、单项失败、任务失败、容量不足、令牌过期、匿名会话转存）、开放平台不支持。
+- 真实账号：`scripts/manual/aliyundrive.sh login|test`（凭据只在 `.secrets/`）；分享链接手测见上「分享链接」。
