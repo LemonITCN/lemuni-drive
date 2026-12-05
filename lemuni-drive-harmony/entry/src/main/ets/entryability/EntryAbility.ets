@@ -14,7 +14,8 @@ export default class EntryAbility extends UIAbility {
     } catch (e) {
       Density.value = 2;
     }
-    theme.dark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    theme.systemDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    app.handleWant(want);
     app.init(this.context);
   }
 
@@ -54,12 +55,19 @@ export default class EntryAbility extends UIAbility {
   }
 
   onConfigurationUpdate(config: Configuration): void {
-    const dark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
-    if (dark !== theme.dark) {
-      theme.dark = dark;
-      app.applySystemBars();
+    // 应用固定了浅色 / 深色时，这里收到的是应用的颜色模式；只有跟随系统时才代表系统
+    if (theme.mode === 'system') {
+      theme.systemDark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     }
+    if (theme.accent === 'system') {
+      app.readSystemAccent();
+    }
+    app.applySystemBars();
     i18nState.systemChanged();
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    app.handleWant(want);
   }
 
   onDestroy(): void {

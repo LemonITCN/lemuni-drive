@@ -1,8 +1,8 @@
 import { app, MenuItem, PageId } from '../model/AppModel';
-import { files } from '../model/FilesModel';
+import { browser } from '../model/Browser';
 import { transfers } from '../model/Transfers';
 import { t } from '../core/I18n';
-import { Remote, StorageInfo } from '../core/Types';
+import { StorageInfo } from '../core/Types';
 import { theme, Type, Metrics } from '../theme/Theme';
 import { Icons } from '../theme/Icons';
 import { Icon } from '../components/Icon';
@@ -11,7 +11,9 @@ import { FilesView } from './files/FilesView';
 import { TransfersView } from './TransfersView';
 import { TrashView } from './TrashView';
 import { StoragesView } from './storages/StoragesView';
-import { StorageRequestHost, storageMenuItems } from './storages/StorageRequests';
+import { StorageRequestHost } from './storages/StorageRequests';
+import { AddStorageButton, PlaceItem, placeItems, SideStorageCard } from './files/StorageCards';
+import { AppearanceView } from './AppearanceView';
 import { RemotesView } from './RemotesView';
 import { TokensView } from './TokensView';
 import { ServerView } from './ServerView';
@@ -53,6 +55,8 @@ export struct Shell {
         ServerView()
       } else if (app.section === PageId.SETTINGS) {
         SettingsView()
+      } else if (app.section === PageId.APPEARANCE) {
+        AppearanceView()
       } else if (app.section === PageId.ABOUT) {
         AboutView()
       } else {
@@ -91,70 +95,50 @@ export struct Shell {
   groupTitle(text: string) {
     Text(text)
       .fontSize(Type.caption)
+      .fontWeight(FontWeight.Medium)
       .fontColor(theme.c.text3)
-      .padding({ left: 12, top: 14, bottom: 4 })
+      .padding({ left: 8, top: 16, bottom: 6 })
       .width('100%')
   }
 
-  private localStorages(): StorageInfo[] {
-    return app.storages.filter((s: StorageInfo) => (s.remote_id ?? 0) === 0);
-  }
-
-  /** 文件页当前所在的存储或远程服务器（侧栏高亮）；在根目录时为空。 */
+  /** 文件页有焦点的窗格所在的存储或远程服务器（侧栏高亮）；在根目录时为空。 */
   private currentTop(): string {
     if (app.section !== PageId.FILES) {
       return '';
     }
-    const p = files.path;
-    if (p === '/' || p.length === 0) {
-      return '';
-    }
-    const i = p.indexOf('/', 1);
-    return i < 0 ? p.substring(1) : p.substring(1, i);
+    return browser.pane.top;
   }
 
+  /**
+   * 主侧栏（§2）：「存储」分组——每个存储一张小卡片（品牌色方块、名称、容量条或「N 个存储桶」、状态徽标）与「添加存储」；
+   * 「活动」分组：传输（进行中数量）、回收站；底部身份与齿轮。没有「全部文件」。
+   */
   @Builder
   mainSidebar() {
     Column() {
       Row({ space: 10 }) {
-        Image($r('app.media.app_icon')).width(28).height(28).borderRadius(7)
+        Image($r('app.media.app_icon')).width(28).height(28).borderRadius(8)
         Text('LemuniDrive').fontSize(Type.headline).fontWeight(FontWeight.Bold).fontColor(theme.c.text)
       }
       .width('100%')
-      .padding({ left: 10, top: 14, bottom: 12 })
+      .padding({ left: 8, top: 14, bottom: 8 })
       this.managingBanner()
       Scroll() {
-        Column() {
-          this.groupTitle(t('nav.groupPlaces'))
-          SideItem({
-            icon: Icons.home, label: t('nav.allFiles'),
-            selected: app.section === PageId.FILES && this.currentTop().length === 0,
-            onTap: () => app.openFiles('/')
-          })
-          ForEach(this.localStorages(), (s: StorageInfo) => {
-            SideItem({
-              icon: Icons.drive, label: s.name, status: s.status ?? 'ok',
-              selected: this.currentTop() === s.name,
-              onTap: () => app.openFiles('/' + s.name),
-              onMore: () => app.showMenu(s.name, storageMenuItems(s))
+        Column({ space: 2 }) {
+          this.groupTitle(t('nav.groupStorages'))
+          ForEach(placeItems(), (it: PlaceItem) => {
+            SideStorageCard({
+              item: it,
+              selected: this.currentTop() === it.name,
+              onOpen: (newTab: boolean) => {
+                app.go(PageId.FILES);
+                browser.init();
+                browser.openStorage(it.name, newTab);
+              }
             })
-          }, (s: StorageInfo) => s.id + ':' + s.name + ':' + (s.status ?? ''))
-          ForEach(app.remotes, (r: Remote) => {
-            SideItem({
-              icon: Icons.server, label: r.name, status: r.status ?? 'ok',
-              selected: this.currentTop() === r.name,
-              onTap: () => app.openFiles('/' + r.name),
-              onMore: () => app.showMenu(r.name, [
-                new MenuItem(t('files.open'), Icons.folder, () => app.openFiles('/' + r.name)),
-                new MenuItem(t('storages.manageInSettings'), Icons.settings, () => app.openSettings(PageId.REMOTES)),
-              ])
-            })
-          }, (r: Remote) => 'r' + r.id + ':' + r.name + ':' + (r.status ?? ''))
-          SideItem({
-            icon: Icons.plus, label: t('nav.addStorage'), muted: true,
-            onTap: () => app.requestStorage('add')
-          })
-          this.groupTitle(t('nav.groupFiles'))
+          }, (it: PlaceItem) => (it.remote ? 'r:' : 's:') + it.name + ':' + it.status + ':' + it.driver)
+          AddStorageButton().margin({ top: 6 })
+          this.groupTitle(t('nav.groupActivity'))
           SideItem({
             icon: Icons.transfer, label: t('nav.transfers'), badge: transfers.activeCount,
             selected: app.section === PageId.TRANSFERS, onTap: () => app.go(PageId.TRANSFERS)
@@ -168,9 +152,15 @@ export struct Shell {
       .layoutWeight(1)
       .scrollBar(BarState.Off)
       .align(Alignment.Top)
-      Divider().strokeWidth(0.5).color(theme.c.border)
+      Divider().strokeWidth(1).color(theme.c.border)
       Row({ space: 4 }) {
-        Icon({ d: app.managing === null ? Icons.user : Icons.server, iconSize: 17, color: theme.c.text3 })
+        Stack() {
+          Icon({ d: app.managing === null ? Icons.user : Icons.server, iconSize: 15, color: theme.c.accentInk })
+        }
+        .width(28)
+        .height(28)
+        .borderRadius(14)
+        .backgroundColor(theme.c.accentSoft)
         Text(app.managing === null ? t('shell.localOwner') : t('shell.remoteOwner', app.managing.username ?? ''))
           .fontSize(Type.footnote)
           .fontColor(theme.c.text2)
@@ -181,12 +171,12 @@ export struct Shell {
         IconBtn({ icon: Icons.settings, label: t('nav.settings'), onTap: () => app.openSettings(PageId.SETTINGS) })
       }
       .width('100%')
-      .padding({ left: 12, top: 6 })
+      .padding({ left: 6, top: 8 })
     }
     .width(app.bp === 'lg' ? Metrics.sidebarWidth : 216)
     .height('100%')
-    .padding({ left: 8, right: 8, bottom: 8 })
-    .backgroundColor(theme.c.surface)
+    .padding({ left: 10, right: 10, bottom: 10 })
+    .backgroundColor(theme.c.side)
   }
 
   @Builder
@@ -214,7 +204,7 @@ export struct Shell {
     .width(app.bp === 'lg' ? Metrics.sidebarWidth : 216)
     .height('100%')
     .padding({ left: 8, right: 8, bottom: 8 })
-    .backgroundColor(theme.c.surface)
+    .backgroundColor(theme.c.side)
   }
 
   @Builder
@@ -228,7 +218,7 @@ export struct Shell {
     .width('100%')
     .height(Metrics.tabBarHeight)
     .backgroundColor(theme.c.surface)
-    .border({ width: { top: 0.5 }, color: theme.c.border })
+    .border({ width: { top: 1 }, color: theme.c.border })
   }
 
   build() {
@@ -240,7 +230,7 @@ export struct Shell {
           } else {
             this.mainSidebar()
           }
-          Divider().vertical(true).strokeWidth(0.5).color(theme.c.border)
+          Divider().vertical(true).strokeWidth(1).color(theme.c.border)
           Column() {
             this.content()
           }
@@ -268,7 +258,7 @@ export struct Shell {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(theme.c.background)
+    .backgroundColor(app.wide ? theme.c.win : theme.c.background)
   }
 }
 
@@ -299,7 +289,7 @@ struct SideItem {
       Text(this.label)
         .fontSize(Type.callout)
         .fontWeight(this.selected ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.selected ? theme.c.accent : (this.muted ? theme.c.text2 : theme.c.text))
+        .fontColor(this.selected ? theme.c.accentInk : (this.muted ? theme.c.text2 : theme.c.text))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
@@ -318,9 +308,9 @@ struct SideItem {
       }
     }
     .width('100%')
-    .height(40)
-    .padding({ left: 12, right: 10 })
-    .borderRadius(9)
+    .height(theme.compact ? 34 : 40)
+    .padding({ left: 10, right: 10 })
+    .borderRadius(8)
     .backgroundColor(this.selected ? theme.c.selected : Color.Transparent)
     .onClick(() => this.onTap())
     .gesture(LongPressGesture().onAction(() => {

@@ -299,11 +299,26 @@ export function currentMode(auth: DriverAuth | null | undefined, fields: Field[]
 }
 
 /**
- * 登录按钮的动作种类（决定按钮文字）：webview 打开官方登录页、qrcode 扫码登录、cookie 粘贴 Cookie、
- * token 粘贴令牌、device 设备码授权、authorize 授权（授权码等其他方式）。
- * 按登录方式的值判断（各驱动的方式名是约定的：*qrcode*、paste_cookie、paste_token、*device*）。
+ * 登录按钮的动作种类（决定按钮文字与图标）：webview 打开官方登录页、qrcode 扫码登录、cookie 粘贴 Cookie、
+ * token 粘贴令牌、device 设备码授权、authorize 授权（授权码等其他方式）、none 不需要登录按钮。
+ * 内核给了 AuthInfo.mode_actions 时以它为准；没有该键时按登录方式的值推断
+ * （各驱动的方式名是约定的：*qrcode*、paste_cookie、paste_token、*device*）。
  */
 export function loginAction(auth: DriverAuth | null | undefined, mode: string): string {
+  const declared = auth !== null && auth !== undefined && auth.mode_actions !== undefined && auth.mode_actions !== null ?
+    auth.mode_actions[mode] : undefined;
+  if (declared !== undefined && declared !== null && declared.length > 0) {
+    const a = declared.toLowerCase();
+    if (a === 'paste_cookie') {
+      return 'cookie';
+    }
+    if (a === 'paste_token') {
+      return 'token';
+    }
+    if (a === 'qrcode' || a === 'webview' || a === 'device' || a === 'authorize' || a === 'none') {
+      return a;
+    }
+  }
   if (isWebViewMode(auth, mode)) {
     return 'webview';
   }

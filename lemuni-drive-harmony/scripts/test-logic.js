@@ -65,11 +65,13 @@ function compile(rel) {
   fs.writeFileSync(dst, out.outputText);
 }
 ['core/DriverForm.ets', 'core/WebLogin.ets', 'core/Format.ets', 'core/I18n.ets', 'core/Strings.ets', 'core/Types.ets',
-  'theme/Icons.ets'].forEach(compile);
+  'core/Browse.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
 const req = (rel) => require(path.join(OUT, rel));
 const DF = req('core/DriverForm.js');
 const WL = req('core/WebLogin.js');
 const FM = req('core/Format.js');
+const BR = req('core/Browse.js');
+const TH = req('theme/Theme.js');
 
 // ---- 用例 ----
 let passed = 0;
@@ -276,6 +278,135 @@ test('Format：大小、轮询间隔、预览方式', () => {
   assert.equal(FM.previewKind({ name: 'a.html', path: '/a.html', is_dir: false }), 'text', 'HTML 按文本显示');
   assert.equal(FM.previewKind({ name: 'a.docx', path: '/a.docx', is_dir: false }), 'system');
   assert.equal(FM.previewKind({ name: 'd', path: '/d', is_dir: true }), 'none');
+});
+
+test('登录按钮：内核给了 mode_actions 时以它为准，没有该键时按方式名推断', () => {
+  const auth = { modes: ['a', 'b', 'c', 'd', 'e', 'web_qrcode'], mode_field: 'login_mode', webview_modes: ['b'],
+    mode_actions: { a: 'qrcode', b: 'webview', c: 'paste_cookie', d: 'paste_token', e: 'none', f: 'device', g: 'authorize' } };
+  assert.equal(DF.loginAction(auth, 'a'), 'qrcode');
+  assert.equal(DF.loginAction(auth, 'b'), 'webview');
+  assert.equal(DF.loginAction(auth, 'c'), 'cookie');
+  assert.equal(DF.loginAction(auth, 'd'), 'token');
+  assert.equal(DF.loginAction(auth, 'e'), 'none');
+  assert.equal(DF.loginAction(auth, 'f'), 'device');
+  assert.equal(DF.loginAction(auth, 'g'), 'authorize');
+  assert.equal(DF.loginAction(auth, 'web_qrcode'), 'qrcode', '没有该键时按名称推断');
+  assert.equal(DF.loginAction({ modes: ['x'], mode_actions: { x: 'something_new' } }, 'x_cookie'), 'cookie', '不认识的动作按名称推断');
+});
+
+test('Browse：卡片大小范围与列数', () => {
+  assert.equal(BR.clampCardSize(10), 96);
+  assert.equal(BR.clampCardSize(999), 240);
+  assert.equal(BR.clampCardSize(NaN), BR.CARD_DEFAULT);
+  assert.equal(BR.gridColumnCount(1000, 140, 12), 6);
+  assert.equal(BR.gridColumnCount(100, 240, 12), 1, '至少一列');
+  assert.equal(BR.gridColumnCount(352, 96, 12), 3);
+});
+
+test('Browse：排序目录在前、自然顺序、种类与地域', () => {
+  const list = [
+    { name: 'b10.txt', path: '/s/b10.txt', is_dir: false, size: 5, mod_time: '2026-01-02T00:00:00Z' },
+    { name: 'b2.txt', path: '/s/b2.txt', is_dir: false, size: 50, mod_time: '2026-01-01T00:00:00Z' },
+    { name: 'Z', path: '/s/Z', is_dir: true },
+    { name: 'a.pdf', path: '/s/a.pdf', is_dir: false, size: 1 },
+  ];
+  assert.deepEqual(BR.sortEntries(list, 'name', false).map((e) => e.name), ['Z', 'a.pdf', 'b2.txt', 'b10.txt']);
+  assert.deepEqual(BR.sortEntries(list, 'size', true).map((e) => e.name), ['Z', 'b2.txt', 'b10.txt', 'a.pdf']);
+  assert.deepEqual(BR.sortEntries(list, 'kind', false).map((e) => e.name), ['Z', 'a.pdf', 'b2.txt', 'b10.txt']);
+  const buckets = [
+    { name: 'x', path: '/c/x', is_dir: true, extra: { region: 'ap-shanghai' } },
+    { name: 'y', path: '/c/y', is_dir: true, extra: { region: 'ap-beijing' } },
+  ];
+  assert.deepEqual(BR.sortEntries(buckets, 'region', false).map((e) => e.name), ['y', 'x']);
+  assert.equal(BR.extraText(buckets[0], 'region'), 'ap-shanghai');
+  assert.equal(BR.extraText(buckets[0], 'storage_class'), '');
+});
+
+test('Browse：隐藏文件与扩展名', () => {
+  const list = [{ name: '.env', path: '/a/.env', is_dir: false }, { name: 'a.txt', path: '/a/a.txt', is_dir: false }];
+  assert.equal(BR.visibleEntries(list, false).length, 1);
+  assert.equal(BR.visibleEntries(list, true).length, 2);
+  assert.equal(BR.displayName('报告.final.pdf', false, false), '报告.final');
+  assert.equal(BR.displayName('报告.pdf', false, true), '报告.pdf');
+  assert.equal(BR.displayName('dir.v2', true, false), 'dir.v2', '目录不去扩展名');
+  assert.equal(BR.displayName('.env', false, false), '.env', '点开头的不去');
+});
+
+test('Browse：每个目录的视图记忆（自己 → 上级 → 默认），条数上限', () => {
+  const def = BR.newViewState('grid', 'name', false, 140);
+  let saved = {};
+  saved = BR.rememberView(saved, '/网盘/a', BR.newViewState('list', 'time', true, 200), 3);
+  assert.equal(BR.viewStateFor('/网盘/a', saved, def).view, 'list');
+  assert.equal(BR.viewStateFor('/网盘/a/b/c', saved, def).sortKey, 'time', '没记过的子目录跟最近的上级');
+  assert.equal(BR.viewStateFor('/网盘/b', saved, def).view, 'grid', '其他目录用默认');
+  assert.equal(BR.viewStateFor('/网盘/a', saved, def).cardSize, 200);
+  saved = BR.rememberView(saved, '/1', def, 3);
+  saved = BR.rememberView(saved, '/2', def, 3);
+  saved = BR.rememberView(saved, '/3', def, 3);
+  assert.deepEqual(Object.keys(saved), ['/1', '/2', '/3'], '超出上限去掉最早的');
+});
+
+test('Browse：路径、标签标题、缩写、品牌色、账号型存储', () => {
+  assert.equal(BR.topOf('/网盘/a/b'), '网盘');
+  assert.equal(BR.topOf('/'), '');
+  assert.equal(BR.depthOf('/网盘/a'), 2);
+  assert.equal(BR.tabTitle('/', '存储'), '存储');
+  assert.equal(BR.tabTitle('/网盘', '存储'), '网盘');
+  assert.equal(BR.tabTitle('/网盘/项目/设计', '存储'), '网盘 · 设计');
+  assert.equal(BR.abbreviation('百度网盘'), '百');
+  assert.equal(BR.abbreviation('my backup'), 'MB');
+  assert.equal(BR.abbreviation('nas'), 'Na');
+  assert.equal(BR.brandColor('baidu', 'x'), '#2F6BE0');
+  assert.match(BR.brandColor('unknown', 'x'), /^#[0-9A-F]{6}$/);
+  assert.equal(BR.isAccountDriver('cos_account'), true);
+  assert.equal(BR.isAccountDriver('cos'), false);
+  assert.equal(BR.fileKind({ name: 'a.PDF', path: '/a.PDF', is_dir: false }), 'pdf');
+  assert.equal(BR.fileKind({ name: 'a.xlsx', path: '/a.xlsx', is_dir: false }), 'sheet');
+  assert.equal(BR.kindLabel({ name: 'a.docx', path: '/a.docx', is_dir: false }), 'DOCX');
+  assert.equal(BR.kindLabel({ name: 'Makefile', path: '/Makefile', is_dir: false }), '');
+});
+
+test('Browse：剪贴板路径解析与保留两者的改名', () => {
+  assert.deepEqual(BR.parsePathList('/a/b\n  /c/d/  \nhello\n//x\n/a/b'), ['/a/b', '/c/d']);
+  assert.deepEqual(BR.parsePathList(''), []);
+  assert.equal(BR.uniqueName('a.txt', ['b.txt']), 'a.txt');
+  assert.equal(BR.uniqueName('a.txt', ['a.txt', 'a (2).txt']), 'a (3).txt');
+  assert.equal(BR.uniqueName('dir', ['dir']), 'dir (2)');
+});
+
+test('Browse：标签页保存格式容错与拖动排序', () => {
+  const ok = BR.parseTabs(JSON.stringify({ tabs: [{ paths: ['/a', '/b'], focus: 1 }, { paths: ['/c'], focus: 3 }], active: 1 }));
+  assert.equal(ok.tabs.length, 2);
+  assert.equal(ok.tabs[0].focus, 1);
+  assert.equal(ok.tabs[1].focus, 0, '单窗格的焦点只能是 0');
+  assert.equal(ok.active, 1);
+  const bad = BR.parseTabs('{oops');
+  assert.equal(bad.tabs.length, 1);
+  assert.equal(bad.tabs[0].paths[0], '/');
+  const trimmed = BR.parseTabs(JSON.stringify({ tabs: [{ paths: ['/a', '/b', '/c', 'x'] }], active: 9 }));
+  assert.deepEqual(trimmed.tabs[0].paths, ['/a', '/b'], '最多两个窗格');
+  assert.equal(trimmed.active, 0);
+  assert.deepEqual(BR.moveIndex(3, 0, 0, 2), [1, 2, 0, 2]);
+});
+
+test('Theme：五种强调色与跟随系统在深浅色下都可读', () => {
+  for (const dark of [false, true]) {
+    for (const a of TH.ACCENTS) {
+      const c = TH.buildColors(dark, a.key, '');
+      assert.ok(TH.contrast(c.accentInk, c.accentSoft) >= 4.5, a.key + (dark ? ' 深色' : ' 浅色') + ' 选中文字对比度不足');
+      assert.ok(TH.contrast(c.accent, c.surface) >= 2.4, a.key + (dark ? ' 深色' : ' 浅色') + ' 强调色与底色对比度不足');
+      assert.ok(TH.contrast(c.onAccent, c.accent) >= 3, a.key + (dark ? ' 深色' : ' 浅色') + ' 按钮文字对比度不足');
+    }
+    for (const sys of ['#007DFF', '#F7CE00', '#111111']) {
+      const c = TH.buildColors(dark, 'system', sys);
+      assert.ok(TH.contrast(c.accentInk, c.accentSoft) >= 4.5, '系统强调色 ' + sys + (dark ? ' 深色' : ' 浅色'));
+    }
+  }
+  const def = TH.buildColors(false, 'lemon', '');
+  assert.equal(def.accent, '#2F9E57', '默认柠檬绿（design §1）');
+  assert.equal(def.background, '#EEF1EE');
+  assert.equal(TH.buildColors(true, 'lemon', '').surface, '#1C221E');
+  assert.equal(TH.buildColors(false, 'system', '').accent, '#2F9E57', '读不到系统强调色时退回柠檬绿');
 });
 
 if (failed.length > 0) {

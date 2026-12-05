@@ -129,14 +129,15 @@ export struct StorageEditor {
   }
 
   private needAuth(): boolean {
-    return this.driver !== null && needsInteractiveAuth(this.driver.auth, this.fields(), this.values);
+    return this.driver !== null && needsInteractiveAuth(this.driver.auth, this.fields(), this.values) &&
+      loginAction(this.driver.auth, this.mode()) !== 'none';
   }
 
   private mode(): string {
     return this.driver !== null ? currentMode(this.driver.auth, this.fields(), this.values) : '';
   }
 
-  /** 编辑时改了登录方式（重新登录用的是已保存的配置，所以要先保存） */
+  /** 编辑时改了登录方式：login/start 带上表单里的配置直接登录，不必先保存 */
   private modeChanged(): boolean {
     const d = this.driver;
     const s = this.editing;
@@ -147,7 +148,7 @@ export struct StorageEditor {
     return before !== this.mode();
   }
 
-  /** none 未登录 / ok 已登录 / expired 需要重新登录 / save 改了登录方式，保存后再登录 */
+  /** none 未登录（含编辑时换了登录方式）/ ok 已登录 / expired 需要重新登录 */
   private loginState(): string {
     if (this.loginDone) {
       return 'ok';
@@ -157,7 +158,7 @@ export struct StorageEditor {
       return 'none';
     }
     if (this.modeChanged()) {
-      return 'save';
+      return 'none';
     }
     return s.status === 'auth_expired' ? 'expired' : 'ok';
   }
@@ -180,9 +181,6 @@ export struct StorageEditor {
     }
     if (st === 'expired') {
       return t('storages.needRelogin');
-    }
-    if (st === 'save') {
-      return t('storages.saveThenLogin');
     }
     return t('storages.notLoggedIn');
   }
@@ -212,6 +210,9 @@ export struct StorageEditor {
     }
     if (a === 'cookie' || a === 'token') {
       return Icons.paste;
+    }
+    if (a === 'device') {
+      return Icons.phone;
     }
     return Icons.key;
   }
@@ -409,7 +410,6 @@ export struct StorageEditor {
         label: t('login.action.' + this.action()),
         icon: this.actionIcon(),
         kind: this.loginState() === 'ok' ? BtnKind.SECONDARY : BtnKind.PRIMARY,
-        disabled: this.loginState() === 'save',
         onTap: () => {
           this.loginOpen = true;
         }
@@ -479,6 +479,7 @@ export struct StorageEditor {
           storageId: this.editing !== null ? this.editing.id : 0,
           driverId: this.driver.id,
           config: authPrefill(this.fields(), this.values),
+          sendConfig: this.editing !== null && this.modeChanged(),
           title: this.editing !== null ? t('storages.reloginTitle', this.editing.name) :
             t('storages.loginTitle', pick(this.driver.name, this.driver.name_en)),
           onClose: () => {

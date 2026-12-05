@@ -26,6 +26,15 @@ class StartNewBody {
 class EmptyBody {
 }
 
+/** 编辑已有存储时带上表单里尚未保存的改动（例如换了登录方式），不必先保存再登录。 */
+class EditStartBody {
+  config: Record<string, Object>;
+
+  constructor(config: Record<string, Object>) {
+    this.config = config;
+  }
+}
+
 class InputPoll {
   session: string;
   inputs: Record<string, string>;
@@ -52,6 +61,8 @@ export struct LoginSheet {
   @Param driverId: string = '';
   @Param config: Record<string, Object> = {};
   @Param title: string = '';
+  /** 编辑已有存储时把 config（表单里尚未保存的登录相关改动）随 login/start 一起提交 */
+  @Param sendConfig: boolean = false;
   @Event onClose: () => void = () => {};
   /** 登录成功：会话 ID 与账号显示名（AuthStep.account，驱动给不出时为空） */
   @Event onDone: (session: string, account: string) => void = () => {};
@@ -101,7 +112,10 @@ export struct LoginSheet {
     this.pending = null;
     this.webOpen = false;
     try {
-      const body: Object = this.storageId > 0 ? new EmptyBody() : new StartNewBody(this.driverId, this.config);
+      let body: Object = new StartNewBody(this.driverId, this.config);
+      if (this.storageId > 0) {
+        body = this.sendConfig ? new EditStartBody(this.config) : new EmptyBody();
+      }
       const r = await api.post<LoginStart>(this.base() + '/start', body);
       if (gen !== this.gen) {
         return;

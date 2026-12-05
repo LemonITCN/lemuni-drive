@@ -79,7 +79,7 @@ export struct DirPicker {
             if (i > 0) {
               Icon({ d: Icons.chevronRight, iconSize: 13, color: theme.c.text3, weight: 2 })
             }
-            Text(i === 0 ? t('files.root') : c.name)
+            Text(i === 0 ? t('files.storages') : c.name)
               .fontSize(Type.footnote)
               .fontColor(c.path === this.path ? theme.c.text : theme.c.accent)
               .padding({ left: 6, right: 6, top: 4, bottom: 4 })
