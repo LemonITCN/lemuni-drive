@@ -139,8 +139,14 @@ impl ShareDialog {
         link.set_hexpand(true);
         link.set_width_chars(36);
         link.set_input_purpose(gtk::InputPurpose::Url);
-        // 长文本从开头显示（链接在前面）
-        link.set_position(0);
+        // 长文本从开头显示（链接在前面）：显示出来之后再移光标，之前设置会被聚焦时的全选覆盖
+        link.connect_map(|e| {
+            let e = e.clone();
+            gtk::glib::idle_add_local_once(move || {
+                e.select_region(0, 0);
+                e.set_position(0);
+            });
+        });
         let pwd = ui::entry("", &tr("shareopen.pwd_ph"));
         pwd.set_width_chars(10);
         pwd.set_max_width_chars(10);
@@ -527,7 +533,7 @@ impl ShareDialog {
         if !l.b("supported") {
             let name = if l.s("provider_name").is_empty() { tr("shareopen.this_service") } else { l.s("provider_name") };
             self.show_state(
-                "action-unavailable-symbolic",
+                "dialog-question-symbolic",
                 "",
                 &tr_args("shareopen.err_unsupported_title", &[("provider", name.clone())]),
                 &tr_args("shareopen.err_unsupported", &[("provider", name)]),
@@ -735,7 +741,7 @@ impl ShareDialog {
             }
             "unavailable" => {
                 let detail = if msg.is_empty() { tr("shareopen.err_unavailable") } else { msg };
-                self.show_state("action-unavailable-symbolic", "danger", &tr("shareopen.err_unavailable_title"), &detail, Vec::new());
+                self.show_state("dialog-error-symbolic", "danger", &tr("shareopen.err_unavailable_title"), &detail, Vec::new());
             }
             "verification" => {
                 let url = self.current_link().s("url");
