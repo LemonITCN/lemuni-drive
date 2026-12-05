@@ -36,6 +36,20 @@ struct InfoButton: View {
 }
 
 extension View {
+    /// 删除确认框的 sheet 尺寸：手机为中号，iPad（iOS 18 起）按内容收成小窗。
+    @ViewBuilder func deleteSheetSizing() -> some View {
+        if #available(iOS 18, *) {
+            self.frame(idealWidth: 420)
+                .fixedSize(horizontal: false, vertical: true)
+                .presentationDetents([.medium, .large])
+                .presentationSizing(.fitted)
+                .presentationDragIndicator(.visible)
+        } else {
+            self.presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
     /// iOS 16.4 起气泡在手机上也保持气泡样式。
     @ViewBuilder func presentationCompactAdaptationIfAvailable() -> some View {
         if #available(iOS 16.4, *) {
