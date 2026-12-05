@@ -125,6 +125,10 @@ type signer struct {
 }
 
 func (s *signer) canonicalURI(key string) string {
+	if s.bucket == "" {
+		// 服务级请求（ListBuckets）：规范 URI 不含存储桶
+		return "/" + uriEncode(key, true)
+	}
 	if key == "" {
 		return "/" + s.bucket + "/"
 	}

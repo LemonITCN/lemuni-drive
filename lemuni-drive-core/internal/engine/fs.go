@@ -41,13 +41,13 @@ func (e *Engine) list(ctx context.Context, a *access, path string, opt vfs.ListO
 	switch {
 	case r.root:
 		items, err := e.listRoot(ctx, a)
-		return ListResult{Items: items}, err
+		return ListResult{Items: items, ListedAt: time.Now()}, err
 	case r.remote != nil:
 		if !a.remoteVisible(r.path) {
 			return ListResult{}, vfs.Errorf("list", r.path, vfs.ErrNotExist, "路径不存在")
 		}
 		items, err := e.listRemote(ctx, a, r.remote)
-		return ListResult{Items: items}, err
+		return ListResult{Items: items, ListedAt: time.Now()}, err
 	}
 	l := r.loc
 	if vfs.IsInternal(l.inner) {
@@ -66,17 +66,12 @@ func (e *Engine) list(ctx context.Context, a *access, path string, opt vfs.ListO
 	if err != nil {
 		return ListResult{}, err
 	}
-	out := ListResult{Items: make([]Entry, 0, len(page.Entries)), NextCursor: page.Next}
-	for _, ve := range page.Entries {
-		if vfs.IsInternal(ve.Path) {
-			continue
-		}
-		ent := l.toEntry(ve)
-		if !full && !a.traverse(l.inst, ent.Path) {
-			continue
-		}
-		out.Items = append(out.Items, ent)
+	now := time.Now()
+	if opt.Cursor == "" {
+		l.inst.dirs.put(l.inner, opt.Limit, page, now) // 见 listcache.go
 	}
+	out := filterPage(a, l, page, full)
+	out.ListedAt = now
 	return out, nil
 }
 

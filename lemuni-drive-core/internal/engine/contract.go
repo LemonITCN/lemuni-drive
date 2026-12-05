@@ -128,6 +128,8 @@ type Entry struct {
 type ListResult struct {
 	Items      []Entry `json:"items"`
 	NextCursor string  `json:"next_cursor,omitempty"`
+	// ListedAt 是这页内容从存储读出的时间（ListCached 返回缓存时是当时的时间）；零值表示未知。
+	ListedAt time.Time `json:"listed_at,omitzero"`
 }
 
 // StorageInfo 是一个存储实例的对外信息（不含任何密钥明文）。

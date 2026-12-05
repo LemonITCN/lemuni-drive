@@ -403,6 +403,9 @@ type instance struct {
 	remote     *store.Remote
 	remoteName string // 服务器上的存储名
 	remotePerm Perm
+
+	// dirs 是目录列表缓存（listcache.go），随实例重建而丢弃。
+	dirs dirCache
 }
 
 func newInstance(e *Engine, r *store.Storage, drv vfs.Driver, fp string) *instance {

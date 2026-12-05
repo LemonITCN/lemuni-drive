@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +35,9 @@ type loginSession struct {
 	info      vfs.DriverInfo
 	sess      vfs.AuthSession
 	expires   time.Time
+	// writeBack 是对已保存存储登录时随 /login/start 提交的配置补丁（含要清掉的旧密钥，值为 nil / ""），
+	// 登录成功后与授权结果一起写回；为空表示没有补丁。
+	writeBack map[string]any
 }
 
 type loginManager struct {
@@ -105,6 +109,7 @@ func (lm *loginManager) start(ctx context.Context, s *storagesAPI, p *Principal,
 	var info vfs.DriverInfo
 	var drv vfs.Driver
 	var owner int64
+	var writeBack map[string]any
 	name := ""
 	if id > 0 {
 		rec, in, err := s.manageable(ctx, a, id)
@@ -122,6 +127,15 @@ func (lm *loginManager) start(ctx context.Context, s *storagesAPI, p *Principal,
 		}
 		for k, v := range fresh.Secrets {
 			full[k] = v
+		}
+		if len(cfg) > 0 {
+			// 已保存的存储带补丁登录：规则与 Update 一致——改了 Endpoint 字段必须重新输入全部（非登录填写的）密钥，
+			// 旧密钥一律不带去新地址；登录成功后把补丁写回。
+			full, writeBack, err = loginPatch(info, fresh.Config, fresh.Secrets, cfg)
+			if err != nil {
+				return "", vfs.AuthStep{}, err
+			}
+			cfg = nil
 		}
 	} else {
 		var ok bool
@@ -178,7 +192,7 @@ func (lm *loginManager) start(ctx context.Context, s *storagesAPI, p *Principal,
 		return "", vfs.AuthStep{}, err
 	}
 	ls := &loginSession{id: randomID(), userID: p.UserID, tokenID: p.TokenID, storageID: id, driver: info.ID, info: info, sess: sess,
-		expires: time.Now().Add(loginTTL)}
+		expires: time.Now().Add(loginTTL), writeBack: writeBack}
 	step := sess.Current()
 	if !step.ExpiresAt.IsZero() && step.ExpiresAt.Add(5*time.Minute).After(ls.expires) {
 		ls.expires = step.ExpiresAt.Add(5 * time.Minute)
@@ -288,7 +302,13 @@ func (lm *loginManager) applyResult(ctx context.Context, p *Principal, ls *login
 	for _, k := range ls.info.SecretKeys() {
 		secretKeys[k] = true
 	}
-	changed := filterResult(ls.info, result)
+	changed := map[string]any{}
+	for k, v := range ls.writeBack {
+		changed[k] = v
+	}
+	for k, v := range filterResult(ls.info, result) {
+		changed[k] = v
+	}
 	err := e.st.MergeStorageConfig(ctx, ls.storageID, changed, secretKeys)
 	if err == nil {
 		err = e.st.SetStorageStatus(ctx, ls.storageID, "ok", "")
@@ -322,4 +342,79 @@ func (lm *loginManager) completed(ctx context.Context, p *Principal, sid, driver
 		return nil, vfs.Errorf("login", "", vfs.ErrConflict, "登录尚未完成")
 	}
 	return pa, nil
+}
+
+// loginPatch 按「已保存配置 + 补丁」算出登录用的完整配置，以及登录成功后要写回的改动（非密钥字段值为 nil 表示删除，
+// 密钥字段值为 "" 表示清除）。改了 Endpoint 字段时与 Update 同样要求重新输入全部非登录填写的密钥，
+// 并且不把任何旧密钥（包括登录填写的 Cookie、令牌）带进新地址的登录，写回时清掉没有重新给出的旧密钥。
+func loginPatch(info vfs.DriverInfo, oldCfg map[string]any, oldSec map[string]string, in map[string]any) (vfs.Config, map[string]any, error) {
+	pt, err := parsePatch(info, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	fm := fieldMap(info)
+	newCfg := map[string]any{}
+	for k, v := range oldCfg {
+		newCfg[k] = v
+	}
+	writeBack := map[string]any{}
+	endpointChanged := false
+	for k, v := range pt.set {
+		old := vfs.Config(oldCfg).String(k)
+		if v == nil {
+			delete(newCfg, k)
+		} else {
+			newCfg[k] = v
+		}
+		writeBack[k] = v
+		if fm[k].Endpoint && vfs.Config(newCfg).String(k) != old {
+			endpointChanged = true
+		}
+	}
+	newSec := map[string]string{}
+	if endpointChanged {
+		var missing []string
+		for _, f := range info.Fields {
+			if !f.Secret {
+				continue
+			}
+			if v := pt.secrets[f.Key]; v != "" {
+				newSec[f.Key] = v
+				continue
+			}
+			if oldSec[f.Key] != "" {
+				if !f.FromAuth {
+					missing = append(missing, f.Label)
+				}
+				writeBack[f.Key] = ""
+			}
+		}
+		if len(missing) > 0 {
+			return nil, nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "修改了连接地址，必须重新输入：%s", strings.Join(missing, "、"))
+		}
+	} else {
+		for k, v := range oldSec {
+			newSec[k] = v
+		}
+		for k, v := range pt.secrets {
+			if v == "" {
+				delete(newSec, k)
+			} else {
+				newSec[k] = v
+			}
+		}
+	}
+	for k, v := range pt.secrets {
+		if _, done := writeBack[k]; !done || v != "" {
+			writeBack[k] = v
+		}
+	}
+	full := vfs.Config{}
+	for k, v := range newCfg {
+		full[k] = v
+	}
+	for k, v := range newSec {
+		full[k] = v
+	}
+	return full, writeBack, nil
 }

@@ -7,6 +7,7 @@ package vfs_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -99,7 +100,8 @@ func checkDriverForm(t *testing.T, d vfs.Driver, info vfs.DriverInfo) {
 		if f.FromAuth && f.Required {
 			errf("%s 由登录流程填写（from_auth），不能是必填", where)
 		}
-		if f.FromAuth && info.Auth == nil {
+		// 没有交互登录的账号型驱动（BucketRoot）可以把账号 ID 字段标为 from_auth：由驱动列出存储桶后经 SaveConfig 回写。
+		if f.FromAuth && info.Auth == nil && !(info.BucketRoot && f.Key == info.AccountField) {
 			errf("%s 标记了 from_auth，但驱动没有交互登录，没有人会填写它", where)
 		}
 		for k, want := range f.ShowIf {
@@ -180,6 +182,34 @@ func checkDriverForm(t *testing.T, d vfs.Driver, info vfs.DriverInfo) {
 	for _, m := range a.WebViewModes {
 		if !modes[m] {
 			errf("WebViewModes 里的 %s 不在 Auth.Modes 里", m)
+		}
+	}
+	// 界面动作（mode_actions）：每种登录方式都要声明，取值合法；内嵌登录页方式必须是 webview，反之亦然。
+	acts := map[string]bool{}
+	for _, v := range vfs.ModeActionValues {
+		acts[v] = true
+	}
+	for _, m := range a.Modes {
+		v, ok := a.ModeActions[m]
+		switch {
+		case !ok:
+			errf("登录方式 %s 没有声明 mode_actions", m)
+		case !acts[v]:
+			errf("登录方式 %s 的 mode_actions %q 不认识", m, v)
+		case v == vfs.ModeActionNone:
+			errf("交互登录方式 %s 的 mode_actions 不能是 none", m)
+		case (v == vfs.ModeActionWebView) != a.IsWebViewMode(m):
+			errf("登录方式 %s 的 mode_actions=%s 与 WebViewModes 不一致", m, v)
+		}
+	}
+	for _, m := range nonInteractiveModes[info.ID] {
+		if a.ModeActions[m] != vfs.ModeActionNone {
+			errf("不需要交互登录的方式 %s 的 mode_actions 必须是 none", m)
+		}
+	}
+	for m := range a.ModeActions {
+		if !modes[m] && !slices.Contains(nonInteractiveModes[info.ID], m) {
+			errf("mode_actions 里的 %s 不是登录方式", m)
 		}
 	}
 	if a.ModeField == "" {

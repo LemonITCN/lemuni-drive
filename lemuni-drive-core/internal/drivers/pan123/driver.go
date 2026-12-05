@@ -78,7 +78,8 @@ func (driver) Info() vfs.DriverInfo {
 		Network: true,
 		Icon:    "pan123",
 		Auth: &vfs.AuthInfo{Modes: []string{modeOAuth, modeToken}, ModeField: "login_mode",
-			WebViewModes: []string{modeOAuth}},
+			WebViewModes: []string{modeOAuth},
+			ModeActions:  map[string]string{modeOAuth: vfs.ModeActionWebView, modeToken: vfs.ModeActionPasteToken, modeOpenAPI: vfs.ModeActionNone}},
 		// 两种交互登录都经 fillUser 查用户信息填写昵称；开发者密钥方式不需要登录，没有「已登录」状态。
 		AccountField: "nickname",
 		Fields: []vfs.Field{

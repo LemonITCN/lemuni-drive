@@ -80,7 +80,8 @@ func (driver) Info() vfs.DriverInfo {
 		Group:   "netdisk",
 		Network: true,
 		Icon:    "tianyi",
-		Auth:    &vfs.AuthInfo{Modes: []string{modeQR, modeLogin, modeCookie}, ModeField: "login_mode", WebViewModes: []string{modeLogin}},
+		Auth: &vfs.AuthInfo{Modes: []string{modeQR, modeLogin, modeCookie}, ModeField: "login_mode", WebViewModes: []string{modeLogin},
+			ModeActions: map[string]string{modeQR: vfs.ModeActionQRCode, modeLogin: vfs.ModeActionWebView, modeCookie: vfs.ModeActionPasteCookie}},
 		// 三种方式最后都经 verifyCookie 查 getUserBriefInfo，填写账号（网盘返回的脱敏手机号或昵称）。
 		AccountField: "account",
 		Fields: []vfs.Field{

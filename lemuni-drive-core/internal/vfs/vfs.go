@@ -17,6 +17,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -346,6 +347,59 @@ type AuthInfo struct {
 	// 没有内嵌浏览器的界面（Web 界面、交互菜单、命令行、MCP）必须隐藏这些方式；
 	// 服务器只在请求声明了客户端能力 webview（请求头 X-Lemuni-Client-Caps）时才允许开始这些方式的登录。
 	WebViewModes []string `json:"webview_modes,omitempty"`
+	// ModeActions 是每种登录方式在界面上的动作（docs/drivers.md §3.4），键为登录方式（含 ModeField 下拉里
+	// 不需要交互登录的选项），值为 ModeAction* 常量之一。界面据此决定登录按钮的文字与图标；
+	// 缺少某个键时界面按登录方式名推断（InferModeAction）。注册表测试要求每个选项都有值。
+	ModeActions map[string]string `json:"mode_actions,omitempty"`
+}
+
+// 登录方式的界面动作（AuthInfo.ModeActions 的值）。
+const (
+	ModeActionQRCode      = "qrcode"       // 扫码登录：显示二维码（Kind=qrcode）
+	ModeActionWebView     = "webview"      // 打开官方登录页：客户端内嵌浏览器（Kind=webview）
+	ModeActionPasteCookie = "paste_cookie" // 粘贴 Cookie（Kind=input）
+	ModeActionPasteToken  = "paste_token"  // 粘贴令牌（Kind=input）
+	ModeActionDevice      = "device"       // 设备码授权：打开验证页输入代码（Kind=url + user_code）
+	ModeActionAuthorize   = "authorize"    // 授权：打开授权页同意后粘贴授权码（OAuth 授权码，Kind=input + url）
+	ModeActionNone        = "none"         // 不需要交互登录：填好表单保存即可（如开放平台开发者密钥）
+)
+
+// ModeActionValues 是全部合法的界面动作。
+var ModeActionValues = []string{ModeActionQRCode, ModeActionWebView, ModeActionPasteCookie, ModeActionPasteToken,
+	ModeActionDevice, ModeActionAuthorize, ModeActionNone}
+
+// ModeAction 返回登录方式 mode 的界面动作：优先取 ModeActions，没有时按名字推断。
+func (a *AuthInfo) ModeAction(mode string) string {
+	if a == nil {
+		return ModeActionNone
+	}
+	if v, ok := a.ModeActions[mode]; ok && v != "" {
+		return v
+	}
+	if a.IsWebViewMode(mode) {
+		return ModeActionWebView
+	}
+	return InferModeAction(mode)
+}
+
+// InferModeAction 按登录方式名推断界面动作（老版本内核没有 mode_actions 时界面也用同样的规则）。
+func InferModeAction(mode string) string {
+	m := strings.ToLower(mode)
+	switch {
+	case strings.Contains(m, "cookie"):
+		return ModeActionPasteCookie
+	case strings.Contains(m, "token"):
+		return ModeActionPasteToken
+	case strings.Contains(m, "qr"):
+		return ModeActionQRCode
+	case strings.Contains(m, "device"):
+		return ModeActionDevice
+	case strings.Contains(m, "login") || strings.Contains(m, "webview"):
+		return ModeActionWebView
+	case strings.Contains(m, "auth") || strings.Contains(m, "oauth") || strings.Contains(m, "code"):
+		return ModeActionAuthorize
+	}
+	return ModeActionQRCode
 }
 
 // IsWebViewMode 判断登录方式 mode 是否需要内嵌浏览器。
@@ -378,8 +432,12 @@ type DriverInfo struct {
 	// Hidden 不出现在「添加存储」列表里（如 lemuni 由「添加服务器」产生）。
 	Hidden bool `json:"hidden,omitempty"`
 	// AccountField 是存放账号显示名的配置键（标记 FromAuth 的非密钥字段，如百度 username、阿里云盘 nickname）。
+	// 没有交互登录的账号型驱动（cos_account 等）由驱动在第一次列出存储桶后经 Deps.SaveConfig 回写账号 ID。
 	// 所有界面都不把 FromAuth 字段画成输入框，而是在登录按钮旁边显示「已登录：<账号>」（docs/drivers.md §3.3）。
 	AccountField string `json:"account_field,omitempty"`
+	// BucketRoot 表示账号型对象存储（cos_account / oss_account / s3_account）：根目录第一层是存储桶，
+	// 根目录下不能放文件；桶条目的 Extra 带 region、storage_class、created（docs/spec.md §6.2）。
+	BucketRoot bool `json:"bucket_root,omitempty"`
 }
 
 // Config 是一个存储实例的配置（已解密），值为 JSON 解出的 string / float64 / bool。

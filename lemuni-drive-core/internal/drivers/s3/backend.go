@@ -86,6 +86,13 @@ func NewBackend(o BackendOptions) (*Backend, error) {
 	return &Backend{o: o, cli: cli, core: minio.Core{Client: cli}}, nil
 }
 
+// Classify 把 minio-go 或服务端返回的错误（minio.ErrorResponse）归类为 vfs 错误，说明里不含密钥与请求地址
+// （账号型驱动列存储桶、建存储桶时用）。
+func (b *Backend) Classify(ctx context.Context, err error) error { return b.err(ctx, err) }
+
+// Client 返回底层 minio-go 客户端（账号型驱动查地域、建存储桶用）。
+func (b *Backend) Client() *minio.Client { return b.cli }
+
 // ---------------- 错误 ----------------
 
 func (b *Backend) err(ctx context.Context, err error) error {
