@@ -23,5 +23,6 @@
     <Compile Include="..\LemuniDrive\Core\Events.cs" Link="Src\Events.cs" />
     <Compile Include="..\LemuniDrive\Core\Browse.cs" Link="Src\Browse.cs" />
     <Compile Include="..\LemuniDrive\Core\ShareLogic.cs" Link="Src\ShareLogic.cs" />
+    <Compile Include="..\LemuniDrive\Core\DeleteLogic.cs" Link="Src\DeleteLogic.cs" />
   </ItemGroup>
 </Project>
