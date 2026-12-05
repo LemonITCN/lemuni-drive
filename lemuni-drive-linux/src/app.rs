@@ -69,8 +69,11 @@ pub fn after_boot(w: &Rc<MainWindow>, r: BootResult) {
         BootResult::Ready => {
             state::with_mut(|s| s.connected = true);
             state::start_events();
-            w.enter_main();
-            ui::spawn(async {
+            let w = w.clone();
+            ui::spawn(async move {
+                // 先取到存储列表再进主界面：标签页要按它恢复上次的位置
+                state::refresh_root().await;
+                w.enter_main();
                 state::refresh_summary().await;
                 // 第一次调用 /fp/roots 让守护进程开始后台比对（Linux 没有系统级占位，这里不调用）
             });
@@ -168,7 +171,8 @@ pub fn start_managing(remote: Value) {
         if let Some(w) = window::main() {
             w.refresh_sidebar();
             w.refresh_banners();
-            w.show("files", Some("/".into()));
+            w.reset_files();
+            w.show("files", None);
         }
         crate::settings_window::reset();
     });
@@ -185,7 +189,8 @@ pub fn stop_managing() {
         if let Some(w) = window::main() {
             w.refresh_sidebar();
             w.refresh_banners();
-            w.show("files", Some("/".into()));
+            w.reset_files();
+            w.show("files", None);
         }
         crate::settings_window::reset();
     });

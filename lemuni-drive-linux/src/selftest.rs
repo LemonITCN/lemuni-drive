@@ -305,6 +305,10 @@ fn seed(c: &Client, data: &Path) -> Result<(), String> {
     write(&ws, "Code/main.go", b"package main\n\nfunc main() {}\n")?;
     write(&ws, "Code/build.sh", b"#!/bin/sh\necho build\n")?;
     write(&ws, "Installer.zip", &vec![0x5A; 2_400_000])?;
+    write(&ws, "Contract.pdf", &vec![0x25; 340_000])?;
+    write(&ws, "Proposal.docx", &vec![0x50; 96_000])?;
+    write(&ws, ".hidden-settings", b"hidden\n")?;
+    std::fs::create_dir_all(ws.join("Empty")).map_err(|e| e.to_string())?;
     write(&ws, "Presentation.odp", &vec![0x11; 860_000])?;
     write(&ar, "2025/summary.pdf", &vec![0x25; 120_000])?;
     c.patch("/settings", json!({"local_allowed_roots": [data.join("sample").display().to_string()]})).map_err(e)?;
@@ -333,11 +337,11 @@ async fn settings_shot(id: &str, name: &str) -> Option<Rc<dyn Page>> {
     sw.window.set_default_size(1000, 680);
     let p = sw.page(id);
     let p2 = p.clone();
-    if !wait_until(20, move || p2.base().ready()).await {
+    if !wait_until(20, move || p2.is_ready()).await {
         fail(name, "timeout");
         return None;
     }
-    let err = p.base().state().is_error().then(|| p.base().state().error_text());
+    let err = p.error_text();
     shot(name, &sw.window, err).await;
     Some(p)
 }
@@ -346,11 +350,11 @@ async fn page_shot(w: &Rc<MainWindow>, id: &str, path: Option<&str>, name: &str)
     w.show(id, path.map(String::from));
     let p = w.page(id);
     let p2 = p.clone();
-    if !wait_until(20, move || p2.base().ready()).await {
+    if !wait_until(20, move || p2.is_ready()).await {
         fail(name, "timeout");
         return None;
     }
-    let err = p.base().state().is_error().then(|| p.base().state().error_text());
+    let err = p.error_text();
     shot(name, &w.window, err).await;
     Some(p)
 }
@@ -380,27 +384,7 @@ async fn pages(app: &gtk::Application) {
     w.enter_main();
     settle(w.window.upcast_ref(), 400).await;
 
-    page_shot(&w, "files", Some("/"), "01-files-root").await;
-    if let Some(p) = page_shot(&w, "files", Some("/Workspace"), "02-files-list").await {
-        if let Some(f) = p.clone().as_files() {
-            f.set_view_mode("icons");
-            settle(w.window.upcast_ref(), 300).await;
-            shot("03-files-icons", &w.window, None).await;
-            f.set_view_mode("list");
-            f.navigate_to("/Workspace/Photos", true);
-            let f2 = f.clone();
-            wait_until(15, move || f2.base().ready()).await;
-            w.search.set_text("o");
-            let f2 = f.clone();
-            glib::timeout_future(Duration::from_millis(400)).await;
-            wait_until(15, move || f2.base().ready()).await;
-            shot("04-files-search", &w.window, None).await;
-            w.search.set_text("");
-            f.navigate_to("/Workspace", true);
-            let f2 = f.clone();
-            wait_until(15, move || f2.base().ready()).await;
-        }
-    }
+    files_shots(&w).await;
     match state::api::lget("/fs/stat", vec![("path", Some("/Workspace/Documents/Q4 Report.md".into()))]).await {
         Ok(e) => {
             let s = crate::pages::files::info_sheet(e);
@@ -438,6 +422,19 @@ async fn pages(app: &gtk::Application) {
 
     // 设置窗口（docs/desktop.md §6.1）：管理功能都在这里
     settings_shot("general", "15-settings-general").await;
+    settings_shot("appearance", "15g-settings-appearance").await;
+    // 换一种强调色与紧凑密度再画一次外观页（检查强调色、密度确实生效）
+    crate::theme::set_pref("accent", json!("indigo"));
+    crate::theme::set_pref("density", json!("compact"));
+    if let Some(sw) = crate::settings_window::get() {
+        sw.page("appearance").reload();
+    }
+    settings_shot("appearance", "15h-settings-appearance-indigo").await;
+    crate::theme::set_pref("accent", json!("lemon"));
+    crate::theme::set_pref("density", json!("comfortable"));
+    if let Some(sw) = crate::settings_window::get() {
+        sw.page("appearance").reload();
+    }
     settings_shot("storages", "09-storages").await;
     match state::driver("s3") {
         Some(d) => {
@@ -548,4 +545,141 @@ async fn pages(app: &gtk::Application) {
     state::with_mut(|s| s.managing = None);
     w.refresh_banners();
     w.refresh_sidebar();
+}
+
+/// 等文件页焦点窗格加载完（最多 secs 秒）。
+async fn pane_ready(w: &Rc<MainWindow>, secs: u64) -> Option<Rc<crate::pages::pane::Pane>> {
+    let f = w.files()?;
+    let f2 = f.clone();
+    glib::timeout_future(Duration::from_millis(60)).await;
+    wait_until(secs, move || f2.focused_pane().is_some_and(|p| p.ready())).await;
+    f.focused_pane()
+}
+
+/// 文件页（docs/design.md §2–§8）：卡片视图、列表视图、大卡片与缩略图、搜索、分屏、多标签、加载骨架、
+/// 空目录、读取失败、账号型存储的桶列表、换强调色后的卡片。
+async fn files_shots(w: &Rc<MainWindow>) {
+    let lang = lang();
+    let _ = lang;
+    w.show("files", Some("/Workspace".into()));
+    let Some(p) = pane_ready(w, 20).await else {
+        fail("01-files-cards", "no pane");
+        return;
+    };
+    p.set_view("cards");
+    p.set_card_size(148);
+    settle(w.window.upcast_ref(), 300).await;
+    shot("01-files-cards", &w.window, p.error_text()).await;
+    p.set_view("list");
+    settle(w.window.upcast_ref(), 300).await;
+    shot("02-files-list", &w.window, p.error_text()).await;
+    // 大卡片 + 图片缩略图
+    p.navigate_to("/Workspace/Photos", true);
+    let p = pane_ready(w, 15).await.unwrap_or(p);
+    p.set_view("cards");
+    p.set_card_size(224);
+    glib::timeout_future(Duration::from_millis(900)).await;
+    shot("03-files-cards-large", &w.window, p.error_text()).await;
+    p.set_card_size(100);
+    settle(w.window.upcast_ref(), 300).await;
+    shot("03b-files-cards-small", &w.window, p.error_text()).await;
+    p.set_card_size(148);
+    // 搜索（列表视图显示位置列）
+    p.navigate_to("/Workspace", true);
+    let p = pane_ready(w, 15).await.unwrap_or(p);
+    p.set_view("list");
+    p.search.set_text("o");
+    glib::timeout_future(Duration::from_millis(500)).await;
+    let p = pane_ready(w, 15).await.unwrap_or(p);
+    shot("04-files-search", &w.window, p.error_text()).await;
+    p.search.set_text("");
+    glib::timeout_future(Duration::from_millis(400)).await;
+    let p = pane_ready(w, 15).await.unwrap_or(p);
+    p.set_view("cards");
+    // 分屏：右边是 Archive 的列表视图
+    if let Some(f) = w.files() {
+        f.toggle_split();
+        glib::timeout_future(Duration::from_millis(200)).await;
+        if let Some(right) = f.focused_pane() {
+            right.navigate_to("/Archive", true);
+            let r2 = right.clone();
+            wait_until(15, move || r2.ready()).await;
+            right.set_view("list");
+        }
+        settle(w.window.upcast_ref(), 400).await;
+        shot("05a-files-split", &w.window, None).await;
+        f.toggle_split();
+        // 多个标签
+        f.add_tab(vec!["/Archive/2025".into()], 0, 0.5, false);
+        f.add_tab(vec!["/Workspace/Documents".into()], 0, 0.5, true);
+        let _ = pane_ready(w, 15).await;
+        settle(w.window.upcast_ref(), 400).await;
+        shot("05b-files-tabs", &w.window, None).await;
+        // 加载骨架（卡片 / 列表，后者带「网盘响应较慢」）
+        if let Some(cur) = f.focused_pane() {
+            cur.set_view("cards");
+            cur.show_loading_fixture(false);
+            settle(w.window.upcast_ref(), 300).await;
+            shot("05c-files-loading-cards", &w.window, None).await;
+            cur.set_view("list");
+            cur.show_loading_fixture(true);
+            settle(w.window.upcast_ref(), 300).await;
+            shot("05d-files-loading-list-slow", &w.window, None).await;
+            // 空目录
+            cur.navigate_to("/Workspace/Empty", true);
+            let c2 = cur.clone();
+            wait_until(15, move || c2.ready()).await;
+            settle(w.window.upcast_ref(), 300).await;
+            shot("05e-files-empty", &w.window, None).await;
+            // 读取失败（不存在的目录）：内容区内显示原因与「重试」
+            cur.navigate_to("/Workspace/Missing Folder", true);
+            let c2 = cur.clone();
+            wait_until(15, move || c2.ready()).await;
+            settle(w.window.upcast_ref(), 300).await;
+            let ok = cur.error_text().is_some();
+            shot("05f-files-error", &w.window, if ok { None } else { Some("expected an error state".into()) }).await;
+            // 账号型存储：第一层是存储桶（内核示例里没有云账号，用固定数据画）
+            let acct = if lemuni_kit::strings::is_zh() { "腾讯云账号" } else { "Tencent Cloud" };
+            state::with_mut(|s| {
+                s.root_entries.push(json!({"name": acct, "path": format!("/{acct}"), "kind": "storage", "driver": "cos_account", "status": "ok", "is_dir": true}));
+                s.buckets.insert(acct.to_string(), (3, lemuni_kit::fmt::now()));
+            });
+            w.refresh_sidebar();
+            let buckets: Vec<Value> = [("photos-2026", "ap-shanghai", "STANDARD", "2026-03-02T08:00:00Z"), ("backup-archive", "ap-guangzhou", "ARCHIVE", "2025-11-18T08:00:00Z"), ("web-assets", "ap-beijing", "STANDARD_IA", "2024-06-30T08:00:00Z")]
+                .iter()
+                .map(|(n, r, c, t)| json!({"name": n, "path": format!("/{acct}/{n}"), "is_dir": true, "size": 0, "mod_time": t, "extra": {"region": r, "storage_class": c, "created": t}}))
+                .collect();
+            cur.show_fixture(&format!("/{acct}"), buckets.clone(), true);
+            cur.set_view("cards");
+            settle(w.window.upcast_ref(), 400).await;
+            shot("06a-buckets-cards", &w.window, None).await;
+            cur.set_view("list");
+            cur.show_fixture(&format!("/{acct}"), buckets, true);
+            settle(w.window.upcast_ref(), 400).await;
+            shot("06b-buckets-list", &w.window, None).await;
+            state::with_mut(|s| s.root_entries.retain(|e| e.s("name") != acct));
+            w.refresh_sidebar();
+            // 换强调色（珊瑚橙）+ 紧凑密度后的卡片视图
+            crate::theme::set_pref("accent", json!("coral"));
+            crate::theme::set_pref("density", json!("compact"));
+            cur.navigate_to("/Workspace", true);
+            let c2 = cur.clone();
+            wait_until(15, move || c2.ready()).await;
+            cur.set_view("cards");
+            settle(w.window.upcast_ref(), 400).await;
+            shot("06c-files-coral-compact", &w.window, None).await;
+            crate::theme::set_pref("accent", json!("lemon"));
+            crate::theme::set_pref("density", json!("comfortable"));
+        }
+        // 只留一个标签，回到 Workspace 的卡片视图
+        while f.tab_count() > 1 {
+            f.close_current_tab();
+        }
+        if let Some(cur) = f.focused_pane() {
+            cur.navigate_to("/Workspace", true);
+            let c2 = cur.clone();
+            wait_until(15, move || c2.ready()).await;
+            cur.set_view("cards");
+        }
+    }
 }

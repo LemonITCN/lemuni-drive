@@ -1,838 +1,513 @@
-//! 文件浏览（desktop.md §6.2「文件浏览」，对照 Web views/files）：路径栏、列表 / 图标视图、排序、多选、
-//! 拖进上传（文件与文件夹，大文件断点续传）、下载到本机、新建文件夹、改名、复制 / 移动（跨存储自动转任务）、
-//! 删除进回收站、搜索（/fs/find）、属性（哈希、直链）、分享、内置预览。
-//! 根目录列出存储与远程服务器及其状态（需要重新登录的醒目标记）。
+//! 文件浏览（docs/design.md §2、§4；desktop.md §6.2）：标签页 + 每个标签一个或两个浏览窗格（分屏）+ 右下角传输浮层。
+//!
+//! 标签用 GtkNotebook（GTK 4.6 自带，可拖动排序，不引入 libadwaita）：Ctrl+T 新标签（打开当前位置的副本）、
+//! Ctrl+W 关闭、Ctrl+Shift+[ / ]（或 Ctrl+PageUp / PageDown）切换；标签标题「存储名 · 当前目录名」。
+//! 每个标签有自己的位置、前进后退历史、选择与滚动位置；分屏（Ctrl+\）用 GtkPaned，每个窗格独立位置，
+//! 有焦点的窗格顶部一条强调色线。关闭窗口或退出后重开恢复全部标签（偏好 session）。
+//! 浏览、加载、视图与文件操作在 pane.rs，属性、分享、选择目录对话框在本文件后半部分。
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::glib;
+use lemuni_kit::browse::{self, Session, TabState};
 use lemuni_kit::{fmt, paths, prefs, tr, tr_args, JsonExt};
 use serde_json::{json, Value};
 
-use super::{icons, Page, PageBase};
+use super::icons;
+use super::pane::{Pane, PaneEvent};
+use super::{Page, PageBase};
 use crate::state::{self, api};
-use crate::ui::{self, Col, MenuItem, Sheet, Table};
+use crate::ui::{self, Sheet};
+
+pub struct Tab {
+    pub paned: gtk::Paned,
+    pub panes: RefCell<Vec<Rc<Pane>>>,
+    focus: Cell<usize>,
+    label: gtk::Label,
+    head: gtk::Box,
+}
+
+impl Tab {
+    pub fn focused(&self) -> Rc<Pane> {
+        let ps = self.panes.borrow();
+        ps[self.focus.get().min(ps.len() - 1)].clone()
+    }
+    pub fn is_split(&self) -> bool {
+        self.panes.borrow().len() > 1
+    }
+}
 
 pub struct FilesPage {
-    /// 只盖住列表的状态区（空目录、出错）；路径栏一直在。
     base: PageBase,
-    outer: gtk::Box,
-    path: RefCell<String>,
-    back: RefCell<Vec<String>>,
-    forward: RefCell<Vec<String>>,
-    entries: RefCell<Vec<Value>>,
-    query: RefCell<String>,
-    truncated: Cell<bool>,
-    quota: RefCell<Value>,
-    table: Rc<Table>,
-    grid: gtk::FlowBox,
-    views: gtk::Stack,
-    crumbs: gtk::Box,
-    footer: gtk::Label,
-    footer_right: gtk::Label,
-    spinner: gtk::Spinner,
-    flash_gen: Cell<u64>,
-    me: RefCell<std::rc::Weak<FilesPage>>,
+    outer: gtk::Overlay,
+    notebook: gtk::Notebook,
+    tabs: RefCell<Vec<Rc<Tab>>>,
+    float: gtk::Box,
+    float_label: gtk::Label,
+    float_bar: gtk::ProgressBar,
+    save_gen: Cell<u64>,
+    me: RefCell<Weak<FilesPage>>,
 }
 
-fn kind_text(e: &Value) -> String {
-    if e.at("kind").is_null() {
-        return icons::kind(e);
-    }
-    match e.s("status").as_str() {
-        "auth_expired" | "needs_login" => tr("files.needs_login"),
-        "error" => tr("files.status_error"),
-        "disabled" => tr("files.status_disabled"),
-        _ => {
-            if e.s("kind") == "remote" {
-                return tr("files.kind_remote");
-            }
-            state::driver(&e.s("driver")).map(|d| lemuni_kit::bi(&d, "name", "name_en")).unwrap_or_else(|| e.s("driver"))
-        }
-    }
+thread_local! {
+    static PAGE: RefCell<Weak<FilesPage>> = const { RefCell::new(Weak::new()) };
 }
 
-fn status_tint(e: &Value) -> Option<&'static str> {
-    match e.s("status").as_str() {
-        "auth_expired" | "needs_login" => Some("warning"),
-        "error" => Some("error"),
-        _ => None,
+/// 在新标签打开某个位置（右键「在新标签页中打开」、Ctrl+点侧栏）。
+pub fn open_in_new_tab(path: &str) {
+    if let Some(p) = PAGE.with(|p| p.borrow().upgrade()) {
+        p.add_tab(vec![path.to_string()], 0, 0.5, true);
     }
 }
 
 impl FilesPage {
     pub fn new() -> Rc<FilesPage> {
-        let table = Table::new(vec![
-            Col::icon_text("name", &tr("files.col_name"), 0, icons::file, |e| e.s("name")).expand().sort_str(|e| e.s("name")),
-            Col::text("location", &tr("files.col_location"), 220, |e| paths::parent(&e.s("path"))).secondary().sort_str(|e| e.s("path")),
-            Col::text("modified", &tr("files.col_modified"), 160, |e| if e.at("kind").is_null() { fmt::date(&e.s("mod_time")) } else { "—".into() })
-                .secondary()
-                .sort_num(|e| fmt::parse_time(&e.s("mod_time")).unwrap_or(0) as f64),
-            Col::text("size", &tr("files.col_size"), 96, |e| if e.b("is_dir") { "—".into() } else { fmt::bytes(e.i("size")) })
-                .secondary()
-                .right()
-                .sort_num(|e| if e.b("is_dir") { -1.0 } else { e.f("size") }),
-            Col::text("kind", &tr("files.col_kind"), 150, kind_text).secondary().tint(status_tint).sort_str(icons::kind),
-        ]);
-        table.set_key(|e| e.s("path"));
-        table.set_pin_first(|e| e.b("is_dir"));
-        table.set_column_visible("location", false);
+        let notebook = gtk::Notebook::new();
+        notebook.add_css_class("lmd-tabs");
+        notebook.set_scrollable(true);
+        notebook.set_show_border(false);
+        notebook.set_group_name(Some("lemuni-drive-tabs"));
+        notebook.set_vexpand(true);
+        notebook.set_hexpand(true);
+        let add = ui::icon_button("list-add-symbolic", &format!("{} (Ctrl+T)", tr("browse.new_tab")), || {});
+        add.set_valign(gtk::Align::Center);
+        add.set_margin_end(4);
+        notebook.set_action_widget(&add, gtk::PackType::End);
 
-        let grid = gtk::FlowBox::new();
-        grid.set_selection_mode(gtk::SelectionMode::Multiple);
-        grid.set_activate_on_single_click(false);
-        grid.set_homogeneous(true);
-        grid.set_max_children_per_line(30);
-        grid.set_row_spacing(6);
-        grid.set_column_spacing(6);
-        grid.set_valign(gtk::Align::Start);
-        ui::margin(&grid, 12);
-        let grid_scroll = gtk::ScrolledWindow::builder().child(&grid).vexpand(true).hexpand(true).build();
-        let views = gtk::Stack::new();
-        views.add_named(&table.scroll, Some("list"));
-        views.add_named(&grid_scroll, Some("icons"));
-        views.set_vexpand(true);
+        // 传输浮层（右下角）
+        let float = ui::vbox(6);
+        float.add_css_class("lmd-float");
+        float.set_halign(gtk::Align::End);
+        float.set_valign(gtk::Align::End);
+        float.set_size_request(260, -1);
+        let row = ui::hbox(8);
+        let ic = ui::icon("network-transmit-receive-symbolic", 16);
+        ic.add_css_class("accent");
+        row.append(&ic);
+        let float_label = ui::label("");
+        float_label.add_css_class("lmd-num");
+        float_label.set_hexpand(true);
+        ui::ellipsize(&float_label);
+        row.append(&float_label);
+        let open = gtk::Button::with_label(&tr("browse.view_transfers"));
+        open.add_css_class("flat");
+        open.connect_clicked(|_| crate::app::show_page("transfers", None));
+        row.append(&open);
+        float.append(&row);
+        let float_bar = gtk::ProgressBar::new();
+        float.append(&float_bar);
+        float.set_visible(false);
 
-        let crumbs = ui::hbox(0);
-        let crumb_scroll = gtk::ScrolledWindow::builder().vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).child(&crumbs).hexpand(true).build();
-        let spinner = gtk::Spinner::new();
-        let footer = ui::small("");
-        let footer_right = ui::small("");
-        let bottom = ui::hbox(10);
-        bottom.add_css_class("lmd-footer");
-        bottom.append(&crumb_scroll);
-        bottom.append(&spinner);
-        bottom.append(&footer);
-        bottom.append(&footer_right);
-
-        let base = PageBase::new(&views);
-        let outer = ui::vbox(0);
-        outer.append(&base.root());
-        outer.append(&bottom);
+        let outer = gtk::Overlay::new();
+        outer.set_child(Some(&notebook));
+        outer.add_overlay(&float);
+        let base = PageBase::new(&gtk::Box::new(gtk::Orientation::Vertical, 0));
         let page = Rc::new(FilesPage {
             base,
             outer,
-            path: RefCell::new("/".into()),
-            back: RefCell::new(Vec::new()),
-            forward: RefCell::new(Vec::new()),
-            entries: RefCell::new(Vec::new()),
-            query: RefCell::new(String::new()),
-            truncated: Cell::new(false),
-            quota: RefCell::new(Value::Null),
-            table,
-            grid,
-            views,
-            crumbs,
-            footer,
-            footer_right,
-            spinner,
-            flash_gen: Cell::new(0),
-            me: RefCell::new(std::rc::Weak::new()),
+            notebook,
+            tabs: RefCell::new(Vec::new()),
+            float,
+            float_label,
+            float_bar,
+            save_gen: Cell::new(0),
+            me: RefCell::new(Weak::new()),
         });
         *page.me.borrow_mut() = Rc::downgrade(&page);
-        page.wire();
-        page.apply_view_mode();
+        PAGE.with(|p| *p.borrow_mut() = Rc::downgrade(&page));
+        let w = Rc::downgrade(&page);
+        add.connect_clicked(move |_| {
+            if let Some(p) = w.upgrade() {
+                p.new_tab();
+            }
+        });
+        let w = Rc::downgrade(&page);
+        page.notebook.connect_switch_page(move |_, _, _| {
+            let Some(p) = w.upgrade() else { return };
+            let p2 = p.clone();
+            // switch-page 发出时当前页还没换：等它换完
+            glib::idle_add_local_once(move || {
+                p2.after_tab_change();
+            });
+        });
+        let w = Rc::downgrade(&page);
+        page.notebook.connect_page_reordered(move |_, _, _| {
+            if let Some(p) = w.upgrade() {
+                p.sync_order();
+                p.save_session_soon();
+            }
+        });
+        let w = Rc::downgrade(&page);
+        state::on_changed(move || {
+            let Some(p) = w.upgrade() else { return false };
+            p.update_float();
+            true
+        });
+        let w = Rc::downgrade(&page);
+        crate::transfers::on_change(move || {
+            let Some(p) = w.upgrade() else { return false };
+            p.update_float();
+            true
+        });
         page
     }
 
-    fn me(&self) -> Rc<FilesPage> {
-        self.me.borrow().upgrade().expect("files page alive")
+    // ---------- 标签 ----------
+
+    /// 第一次进入：恢复上次的标签（已经不存在的存储换成第一个存储），没有时开一个标签。
+    pub fn ensure_tabs(self: &Rc<Self>, first: Option<String>) {
+        if !self.tabs.borrow().is_empty() {
+            return;
+        }
+        let names = state::root_names();
+        let fallback = names.first().map(|n| state::last_dir(n));
+        let restored = if state::selftest() { None } else { prefs::get("session").and_then(|v| Session::from_json(&v)) };
+        if let (Some(s), None) = (restored, first.as_ref()) {
+            for t in &s.tabs {
+                let ps: Vec<String> = t.panes.iter().filter_map(|p| browse::sanitize_path(p, &names, fallback.as_deref())).collect();
+                if ps.is_empty() {
+                    continue;
+                }
+                self.add_tab(ps, t.focus, t.ratio, false);
+            }
+            if !self.tabs.borrow().is_empty() {
+                let i = s.active.min(self.tabs.borrow().len() - 1);
+                self.notebook.set_current_page(Some(i as u32));
+                self.after_tab_change();
+                return;
+            }
+        }
+        let start = first.or(fallback).unwrap_or_else(|| "/".into());
+        self.add_tab(vec![start], 0, 0.5, true);
     }
 
-    fn wire(self: &Rc<Self>) {
+    pub fn add_tab(self: &Rc<Self>, paths_: Vec<String>, focus: usize, ratio: f64, select: bool) -> Rc<Tab> {
+        let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+        paned.set_wide_handle(false);
+        paned.set_shrink_start_child(false);
+        paned.set_shrink_end_child(false);
+        paned.set_resize_start_child(true);
+        paned.set_resize_end_child(true);
+        let head = ui::hbox(6);
+        let label = gtk::Label::new(None);
+        label.set_single_line_mode(true);
+        head.append(&label);
+        let close = gtk::Button::from_icon_name("window-close-symbolic");
+        close.add_css_class("flat");
+        close.add_css_class("lmd-tab-close");
+        close.set_tooltip_text(Some(&format!("{} (Ctrl+W)", tr("browse.close_tab"))));
+        head.append(&close);
+        let tab = Rc::new(Tab { paned, panes: RefCell::new(Vec::new()), focus: Cell::new(0), label, head });
+        for p in paths_.iter().take(2) {
+            let pane = Pane::new(p);
+            self.hook_pane(&tab, &pane);
+            tab.panes.borrow_mut().push(pane);
+        }
+        tab.focus.set(focus.min(tab.panes.borrow().len().saturating_sub(1)));
+        self.layout_tab(&tab, ratio);
         let w = Rc::downgrade(self);
-        *self.table.on_activate.borrow_mut() = Some(Rc::new(move |e| {
-            if let Some(p) = w.upgrade() {
-                p.open(&e);
-            }
-        }));
-        let w = Rc::downgrade(self);
-        *self.table.on_menu.borrow_mut() = Some(Rc::new(move |sel| w.upgrade().map(|p| p.context_menu(sel)).unwrap_or_default()));
-        let w = Rc::downgrade(self);
-        *self.table.on_delete.borrow_mut() = Some(Rc::new(move |sel| {
-            if let Some(p) = w.upgrade() {
-                p.delete(sel);
-            }
-        }));
-        let w = Rc::downgrade(self);
-        *self.table.on_select.borrow_mut() = Some(Rc::new(move || {
-            if let Some(p) = w.upgrade() {
-                p.update_footer();
-            }
-        }));
-        let w = Rc::downgrade(self);
-        self.grid.connect_child_activated(move |_, child| {
-            if let Some(p) = w.upgrade() {
-                if let Some(e) = p.table.rows().get(child.index() as usize).cloned() {
-                    p.open(&e);
-                }
-            }
-        });
-        let w = Rc::downgrade(self);
-        self.grid.connect_selected_children_changed(move |_| {
-            if let Some(p) = w.upgrade() {
-                p.update_footer();
+        let tw = Rc::downgrade(&tab);
+        close.connect_clicked(move |_| {
+            if let (Some(p), Some(t)) = (w.upgrade(), tw.upgrade()) {
+                p.close_tab(&t);
             }
         });
-        // 图标视图右键
+        // 中键关闭标签
         let g = gtk::GestureClick::new();
-        g.set_button(gdk::BUTTON_SECONDARY);
+        g.set_button(2);
         let w = Rc::downgrade(self);
-        g.connect_pressed(move |_, _, x, y| {
-            let Some(p) = w.upgrade() else { return };
-            if let Some(child) = p.grid.child_at_pos(x as i32, y as i32) {
-                if !child.is_selected() {
-                    p.grid.unselect_all();
-                    p.grid.select_child(&child);
+        let tw = Rc::downgrade(&tab);
+        g.connect_pressed(move |_, _, _, _| {
+            if let (Some(p), Some(t)) = (w.upgrade(), tw.upgrade()) {
+                p.close_tab(&t);
+            }
+        });
+        tab.head.add_controller(g);
+        let idx = self.notebook.current_page().map(|i| i + 1);
+        let n = self.notebook.insert_page(&tab.paned, Some(&tab.head), idx);
+        self.notebook.set_tab_reorderable(&tab.paned, true);
+        self.tabs.borrow_mut().insert(n as usize, tab.clone());
+        self.update_tab_label(&tab);
+        self.update_close_buttons();
+        if select {
+            self.notebook.set_current_page(Some(n));
+            let t = tab.clone();
+            glib::idle_add_local_once(move || t.focused().focus_content());
+        }
+        self.save_session_soon();
+        tab
+    }
+
+    fn layout_tab(&self, tab: &Rc<Tab>, ratio: f64) {
+        let ps = tab.panes.borrow();
+        let want_start: Option<gtk::Widget> = ps.first().map(|p| p.root.clone().upcast());
+        let want_end: Option<gtk::Widget> = ps.get(1).map(|p| p.root.clone().upcast());
+        // 取消分屏时留下的可能是右边那个窗格：先把两边都摘下来再放，避免同一个控件有两个父控件
+        if tab.paned.start_child() != want_start || tab.paned.end_child() != want_end {
+            tab.paned.set_start_child(None::<&gtk::Widget>);
+            tab.paned.set_end_child(None::<&gtk::Widget>);
+            tab.paned.set_start_child(want_start.as_ref());
+            tab.paned.set_end_child(want_end.as_ref());
+        }
+        let split = ps.len() > 1;
+        for (i, p) in ps.iter().enumerate() {
+            p.set_split_active(split);
+            p.set_focused(split && i == tab.focus.get());
+        }
+        if split {
+            let paned = tab.paned.clone();
+            let r = ratio.clamp(0.2, 0.8);
+            // 等新窗格排好版（宽度有了）再按比例放分隔条，最多等 1 秒
+            let tries = Cell::new(0);
+            glib::timeout_add_local(Duration::from_millis(50), move || {
+                let w = paned.width();
+                tries.set(tries.get() + 1);
+                if w > 0 && paned.end_child().is_some_and(|c| c.width() > 0) {
+                    paned.set_position((w as f64 * r) as i32);
+                    return glib::ControlFlow::Break;
                 }
-            } else {
-                p.grid.unselect_all();
-            }
-            let items = p.context_menu(p.selection());
-            ui::popup_menu(&p.grid, x, y, items);
-        });
-        self.grid.add_controller(g);
-        // 拖进上传（文件与文件夹）
-        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-        let w = Rc::downgrade(self);
-        drop.connect_drop(move |_, value, _, _| {
-            let Some(p) = w.upgrade() else { return false };
-            let Ok(list) = value.get::<gdk::FileList>() else { return false };
-            let files: Vec<PathBuf> = list.files().iter().filter_map(|f| f.path()).collect();
-            if files.is_empty() || p.is_root() || !p.query.borrow().is_empty() {
-                p.flash(&tr("files.pick_storage_first"));
-                return false;
-            }
-            let dir = p.path();
-            ui::spawn(async move { p.start_upload(files, dir).await });
-            true
-        });
-        self.views.add_controller(drop);
-        let w = Rc::downgrade(self);
-        state::on_event(move |t, d| {
-            let Some(p) = w.upgrade() else { return false };
-            if t == "fs.changed" && p.query.borrow().is_empty() && crate::window::affects(&p.path(), d) {
-                p.refresh_quietly();
-            }
-            if t == "storage.status" && p.is_root() {
-                p.refresh_quietly();
-            }
-            true
-        });
-    }
-
-    pub fn path(&self) -> String {
-        self.path.borrow().clone()
-    }
-
-    fn is_root(&self) -> bool {
-        self.path() == "/" && self.query.borrow().is_empty()
-    }
-
-    pub fn nav_buttons(self: &Rc<Self>) -> Vec<gtk::Widget> {
-        let w = Rc::downgrade(self);
-        let back = ui::icon_button("go-previous-symbolic", &tr("files.back"), move || {
-            if let Some(p) = w.upgrade() {
-                p.go_back();
-            }
-        });
-        back.set_sensitive(!self.back.borrow().is_empty());
-        let w = Rc::downgrade(self);
-        let fwd = ui::icon_button("go-next-symbolic", &tr("files.forward"), move || {
-            if let Some(p) = w.upgrade() {
-                p.go_forward();
-            }
-        });
-        fwd.set_sensitive(!self.forward.borrow().is_empty());
-        let w = Rc::downgrade(self);
-        let up = ui::icon_button("go-up-symbolic", &tr("files.up"), move || {
-            if let Some(p) = w.upgrade() {
-                p.go_up();
-            }
-        });
-        up.set_sensitive(self.path() != "/");
-        vec![back.upcast(), fwd.upcast(), up.upcast()]
-    }
-
-    // ---------- 视图 ----------
-
-    fn view_mode(&self) -> String {
-        prefs::get_str("file_view", "list")
-    }
-
-    pub fn set_view_mode(&self, m: &str) {
-        if !state::selftest() {
-            prefs::set("file_view", json!(m));
+                if tries.get() > 20 {
+                    return glib::ControlFlow::Break;
+                }
+                glib::ControlFlow::Continue
+            });
         }
-        VIEW_OVERRIDE.with(|v| *v.borrow_mut() = Some(m.to_string()));
-        self.apply_view_mode();
     }
 
-    fn apply_view_mode(&self) {
-        let m = VIEW_OVERRIDE.with(|v| v.borrow().clone()).unwrap_or_else(|| self.view_mode());
-        if m == "icons" {
-            self.fill_grid();
-            self.views.set_visible_child_name("icons");
+    fn hook_pane(self: &Rc<Self>, tab: &Rc<Tab>, pane: &Rc<Pane>) {
+        let w = Rc::downgrade(self);
+        let tw = Rc::downgrade(tab);
+        let pw = Rc::downgrade(pane);
+        pane.set_hook(move |e| {
+            let (Some(p), Some(t), Some(pane)) = (w.upgrade(), tw.upgrade(), pw.upgrade()) else { return };
+            match e {
+                PaneEvent::Focus => {
+                    let i = t.panes.borrow().iter().position(|x| Rc::ptr_eq(x, &pane)).unwrap_or(0);
+                    if t.focus.get() != i {
+                        t.focus.set(i);
+                        for (j, x) in t.panes.borrow().iter().enumerate() {
+                            x.set_focused(t.is_split() && j == i);
+                        }
+                        p.update_tab_label(&t);
+                        p.notify_window();
+                        p.save_session_soon();
+                    }
+                }
+                PaneEvent::Navigated => {
+                    p.update_tab_label(&t);
+                    if p.current_tab().is_some_and(|c| Rc::ptr_eq(&c, &t)) && Rc::ptr_eq(&t.focused(), &pane) {
+                        p.notify_window();
+                    }
+                    p.save_session_soon();
+                }
+                PaneEvent::ToggleSplit => {
+                    let i = t.panes.borrow().iter().position(|x| Rc::ptr_eq(x, &pane)).unwrap_or(0);
+                    t.focus.set(i);
+                    p.toggle_split_of(&t);
+                }
+            }
+        });
+    }
+
+    fn update_tab_label(&self, tab: &Rc<Tab>) {
+        let titles: Vec<String> = tab.panes.borrow().iter().map(|p| p.title()).collect();
+        let text = if titles.len() > 1 { format!("{} | {}", titles[0], titles[1]) } else { titles.first().cloned().unwrap_or_default() };
+        // 标签宽度按文字走，过长时截断（不用省略号省略方式：GtkNotebook 会把可省略的标签压到最小宽度）
+        let short: String = if text.chars().count() > 28 { text.chars().take(27).chain(std::iter::once('…')).collect() } else { text };
+        tab.label.set_text(&short);
+        tab.head.set_tooltip_text(Some(&tab.panes.borrow().iter().map(|p| p.path()).collect::<Vec<_>>().join("\n")));
+    }
+
+    fn update_close_buttons(&self) {
+        let one = self.tabs.borrow().len() <= 1;
+        for t in self.tabs.borrow().iter() {
+            if let Some(b) = t.head.last_child() {
+                b.set_visible(!one);
+            }
+        }
+        self.notebook.set_show_tabs(true);
+    }
+
+    /// 拖动排序后，按 GtkNotebook 的顺序重排。
+    fn sync_order(&self) {
+        let mut tabs = self.tabs.borrow_mut();
+        let mut ordered = Vec::new();
+        for i in 0..self.notebook.n_pages() {
+            if let Some(w) = self.notebook.nth_page(Some(i)) {
+                if let Some(t) = tabs.iter().find(|t| t.paned.upcast_ref::<gtk::Widget>() == &w) {
+                    ordered.push(t.clone());
+                }
+            }
+        }
+        if ordered.len() == tabs.len() {
+            *tabs = ordered;
+        }
+    }
+
+    pub fn current_tab(&self) -> Option<Rc<Tab>> {
+        let i = self.notebook.current_page()? as usize;
+        self.tabs.borrow().get(i).cloned()
+    }
+
+    pub fn focused_pane(&self) -> Option<Rc<Pane>> {
+        self.current_tab().map(|t| t.focused())
+    }
+
+    pub fn tab_count(&self) -> usize {
+        self.tabs.borrow().len()
+    }
+
+    /// Ctrl+T：新标签，打开当前位置的副本。
+    pub fn new_tab(self: &Rc<Self>) {
+        let path = self.focused_pane().map(|p| p.path()).unwrap_or_else(|| "/".into());
+        self.add_tab(vec![path], 0, 0.5, true);
+    }
+
+    pub fn close_current_tab(self: &Rc<Self>) {
+        if let Some(t) = self.current_tab() {
+            self.close_tab(&t);
+        }
+    }
+
+    fn close_tab(self: &Rc<Self>, tab: &Rc<Tab>) {
+        if self.tabs.borrow().len() <= 1 {
+            return;
+        }
+        if let Some(i) = self.notebook.page_num(&tab.paned) {
+            self.notebook.remove_page(Some(i));
+        }
+        self.tabs.borrow_mut().retain(|t| !Rc::ptr_eq(t, tab));
+        self.update_close_buttons();
+        self.after_tab_change();
+        self.save_session_soon();
+    }
+
+    pub fn cycle_tab(&self, delta: i32) {
+        let n = self.notebook.n_pages() as i32;
+        if n <= 1 {
+            return;
+        }
+        let cur = self.notebook.current_page().unwrap_or(0) as i32;
+        self.notebook.set_current_page(Some(((cur + delta).rem_euclid(n)) as u32));
+    }
+
+    /// Ctrl+\：当前标签分屏 / 取消分屏。
+    pub fn toggle_split(self: &Rc<Self>) {
+        if let Some(t) = self.current_tab() {
+            self.toggle_split_of(&t);
+        }
+    }
+
+    fn toggle_split_of(self: &Rc<Self>, tab: &Rc<Tab>) {
+        if tab.is_split() {
+            // 关掉没有焦点的那个窗格
+            let keep = tab.focused();
+            tab.panes.borrow_mut().retain(|p| Rc::ptr_eq(p, &keep));
+            tab.focus.set(0);
+            self.layout_tab(tab, 0.5);
+            keep.focus_content();
         } else {
-            self.views.set_visible_child_name("list");
+            let cur = tab.focused();
+            let pane = Pane::new(&cur.path());
+            self.hook_pane(tab, &pane);
+            tab.panes.borrow_mut().push(pane.clone());
+            tab.focus.set(1);
+            self.layout_tab(tab, 0.5);
+            glib::idle_add_local_once(move || pane.focus_content());
         }
+        self.update_tab_label(tab);
+        self.notify_window();
+        self.save_session_soon();
     }
 
-    fn icons_mode(&self) -> bool {
-        self.views.visible_child_name().as_deref() == Some("icons")
+    fn after_tab_change(self: &Rc<Self>) {
+        if let Some(t) = self.current_tab() {
+            self.update_tab_label(&t);
+        }
+        self.notify_window();
+        self.save_session_soon();
     }
 
-    fn fill_grid(&self) {
-        while let Some(c) = self.grid.first_child() {
-            self.grid.remove(&c);
-        }
-        for e in self.table.rows().iter().take(3000) {
-            let v = ui::vbox(4);
-            v.add_css_class("lmd-grid-item");
-            v.set_size_request(104, -1);
-            let i = ui::icon(&icons::file(e), 48);
-            if !e.at("kind").is_null() {
-                i.add_css_class("accent");
-            }
-            v.append(&i);
-            let l = gtk::Label::new(Some(&e.s("name")));
-            l.set_wrap(true);
-            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-            l.set_lines(2);
-            l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-            l.set_justify(gtk::Justification::Center);
-            l.set_max_width_chars(14);
-            if status_tint(e).is_some() {
-                l.add_css_class("warning");
-            }
-            v.append(&l);
-            v.set_tooltip_text(Some(&e.s("name")));
-            self.grid.insert(&v, -1);
-        }
-    }
-
-    pub fn selection(&self) -> Vec<Value> {
-        if self.icons_mode() {
-            let rows = self.table.rows();
-            let mut idx: Vec<usize> = self.grid.selected_children().iter().map(|c| c.index() as usize).collect();
-            idx.sort();
-            return idx.into_iter().filter_map(|i| rows.get(i).cloned()).collect();
-        }
-        self.table.selected()
-    }
-
-    // ---------- 导航与加载 ----------
-
-    pub fn navigate_to(self: &Rc<Self>, p: &str, record: bool) {
-        let np = if p.is_empty() { "/".to_string() } else { p.to_string() };
-        let cur = self.path();
-        if record && np != cur {
-            self.back.borrow_mut().push(cur);
-            self.forward.borrow_mut().clear();
-        }
-        *self.path.borrow_mut() = np.clone();
-        self.query.borrow_mut().clear();
+    /// 标题栏、侧栏选中项跟着当前标签的焦点窗格走。
+    fn notify_window(&self) {
         if let Some(w) = crate::window::main() {
-            if !w.search.text().is_empty() {
-                w.search.set_text("");
-            }
-            w.files_navigated(&np);
-        }
-        self.clone().reload();
-    }
-
-    pub fn go_back(self: &Rc<Self>) {
-        let p = self.back.borrow_mut().pop();
-        if let Some(p) = p {
-            self.forward.borrow_mut().push(self.path());
-            self.navigate_to(&p, false);
+            let p = self.focused_pane().map(|p| p.path()).unwrap_or_default();
+            w.files_navigated(&p);
         }
     }
 
-    pub fn go_forward(self: &Rc<Self>) {
-        let p = self.forward.borrow_mut().pop();
-        if let Some(p) = p {
-            self.back.borrow_mut().push(self.path());
-            self.navigate_to(&p, false);
-        }
+    // ---------- 会话 ----------
+
+    pub fn session(&self) -> Session {
+        let tabs: Vec<TabState> = self
+            .tabs
+            .borrow()
+            .iter()
+            .map(|t| {
+                let w = t.paned.width();
+                let ratio = if t.is_split() && w > 0 { t.paned.position() as f64 / w as f64 } else { 0.5 };
+                TabState { panes: t.panes.borrow().iter().map(|p| p.path()).collect(), focus: t.focus.get(), ratio }
+            })
+            .collect();
+        Session { tabs, active: self.notebook.current_page().unwrap_or(0) as usize }
     }
 
-    pub fn go_up(self: &Rc<Self>) {
-        let p = self.path();
-        if p != "/" {
-            self.navigate_to(&paths::parent(&p), true);
+    pub fn save_session(&self) {
+        if state::selftest() || self.tabs.borrow().is_empty() {
+            return;
         }
+        prefs::set("session", self.session().to_json());
     }
 
-    fn refresh_quietly(self: &Rc<Self>) {
-        let p = self.path();
-        let me = self.clone();
-        ui::spawn(async move {
-            let Ok(r) = api::get_t("/fs/list", vec![("path", Some(p.clone())), ("limit", Some("1000".into()))], 60).await else { return };
-            if p == me.path() && me.query.borrow().is_empty() && r.s("next_cursor").is_empty() {
-                *me.entries.borrow_mut() = r.items();
-                me.show_entries();
-            }
-        });
-    }
-
-    fn show_entries(&self) {
-        let q = self.query.borrow().clone();
-        self.table.set_column_visible("location", !q.is_empty());
-        let entries = self.entries.borrow().clone();
-        self.table.set_rows(entries.clone());
-        if self.icons_mode() {
-            self.fill_grid();
-        }
-        let inner = self.base.clone();
-        if entries.is_empty() {
-            if !q.is_empty() {
-                inner.show_empty(&[], "system-search-symbolic", &tr("files.no_results"), "", None);
-            } else if self.path() == "/" {
-                inner.show_empty(&[], "drive-harddisk-symbolic", &tr("files.no_storages"), &tr("files.no_storages_detail"), Some((tr("storages.add"), Rc::new(crate::pages::storages::add_storage_dialog))));
-            } else {
-                inner.show_empty(&[], "folder-symbolic", &tr("files.empty_folder"), &tr("files.drop_hint"), None);
-            }
-        } else {
-            inner.hide_state();
-        }
-        self.rebuild_crumbs();
-        self.update_footer();
-    }
-
-    fn rebuild_crumbs(&self) {
-        while let Some(c) = self.crumbs.first_child() {
-            self.crumbs.remove(&c);
-        }
-        let me = self.me();
-        let add = |text: &str, icon: &str, target: String| {
-            let b = gtk::Button::new();
-            b.add_css_class("flat");
-            let h = ui::hbox(4);
-            if !icon.is_empty() {
-                h.append(&ui::icon(icon, 14));
-            }
-            let l = gtk::Label::new(Some(text));
-            l.add_css_class("lmd-small");
-            h.append(&l);
-            b.set_child(Some(&h));
-            let w = Rc::downgrade(&me);
-            b.connect_clicked(move |_| {
-                if let Some(p) = w.upgrade() {
-                    p.navigate_to(&target, true);
-                }
-            });
-            self.crumbs.append(&b);
-        };
-        add(&tr("side.all_files"), "view-grid-symbolic", "/".into());
-        let mut p = String::new();
-        let roots = state::with(|s| s.root_entries.clone());
-        for (i, c) in paths::components(&self.path()).iter().enumerate() {
-            p = format!("{p}/{c}");
-            let sep = ui::small("\u{203A}");
-            self.crumbs.append(&sep);
-            let icon = if i == 0 { roots.iter().find(|e| e.s("name") == *c).map(icons::file).unwrap_or_else(|| "folder-symbolic".into()) } else { "folder-symbolic".into() };
-            add(c, &icon, p.clone());
-        }
-    }
-
-    fn update_footer(&self) {
-        let n = self.entries.borrow().len();
-        let s = self.selection().len();
-        let mut t = if s > 0 { tr_args("files.count_selected", &[("n", n.to_string()), ("s", s.to_string())]) } else { tr_args("files.count", &[("n", n.to_string())]) };
-        if self.truncated.get() {
-            t.push_str(" · ");
-            t.push_str(&tr("files.truncated"));
-        }
-        self.footer.set_text(&t);
-        let q = self.quota.borrow();
-        if q.i("total") > 0 {
-            self.footer_right.set_text(&tr_args("files.quota", &[("used", fmt::bytes(q.i("used"))), ("total", fmt::bytes(q.i("total")))]));
-        } else {
-            self.footer_right.set_text("");
-        }
-    }
-
-    /// 文字提示（复制路径、转为传输任务等），几秒后恢复。
-    pub fn flash(&self, text: &str) {
-        self.footer.set_text(text);
-        let g = self.flash_gen.get() + 1;
-        self.flash_gen.set(g);
+    fn save_session_soon(&self) {
+        let g = self.save_gen.get() + 1;
+        self.save_gen.set(g);
         let w = self.me.borrow().clone();
-        glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+        glib::timeout_add_local_once(Duration::from_millis(600), move || {
             if let Some(p) = w.upgrade() {
-                if p.flash_gen.get() == g {
-                    p.update_footer();
+                if p.save_gen.get() == g {
+                    p.save_session();
                 }
             }
         });
     }
 
-    // ---------- 打开与操作 ----------
+    // ---------- 传输浮层 ----------
 
-    pub fn open(self: &Rc<Self>, e: &Value) {
-        if e.b("is_dir") {
-            if matches!(e.s("status").as_str(), "auth_expired" | "needs_login") {
-                // 需要重新登录的存储：直接打开它的登录对话框
-                if e.s("kind") == "storage" {
-                    crate::pages::storages::relogin_by_name(e.s("name"));
-                } else {
-                    crate::app::show_page("remotes", None);
-                }
-                return;
+    fn update_float(&self) {
+        let (running, mut done, mut total) = state::with(|s| {
+            let mut d = 0i64;
+            let mut t = 0i64;
+            for v in s.running.values() {
+                d += v.i("bytes_done").max(0);
+                t += v.i("bytes_total").max(0);
             }
-            self.navigate_to(&e.s("path"), true);
+            (s.running.len(), d, t)
+        });
+        let mut n = running;
+        for j in crate::transfers::jobs() {
+            if j.state == "running" {
+                n += 1;
+                done += j.done.max(0);
+                total += j.total.max(0);
+            }
+        }
+        self.float.set_visible(n > 0);
+        if n == 0 {
+            return;
+        }
+        let mut text = tr_args("browse.transfers_active", &[("n", n.to_string())]);
+        if total > 0 {
+            text.push_str(&format!(" · {} / {}", fmt::bytes(done), fmt::bytes(total)));
+            self.float_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
         } else {
-            crate::preview::open(e.clone());
+            self.float_bar.pulse();
         }
+        self.float_label.set_text(&text);
     }
-
-    pub fn new_folder(self: &Rc<Self>) {
-        if self.is_root() {
-            crate::pages::storages::add_storage_dialog();
-            return;
-        }
-        let me = self.clone();
-        ui::spawn(async move {
-            let Some(name) = ui::prompt(&tr("files.new_folder"), "", &tr("files.untitled_folder"), &tr("common.create"), false).await else { return };
-            let name = name.trim().to_string();
-            if name.is_empty() {
-                return;
-            }
-            let p = paths::join(&me.path(), &name);
-            let m2 = me.clone();
-            super::run_op(async move { api::post("/fs/mkdir", json!({"path": p})).await.map(|_| ()) }, move || m2.refresh_quietly());
-        });
-    }
-
-    pub fn rename_selection(self: &Rc<Self>) {
-        let sel = self.selection();
-        let Some(e) = sel.first().cloned() else { return };
-        if sel.len() != 1 || !e.at("kind").is_null() {
-            return;
-        }
-        let me = self.clone();
-        ui::spawn(async move {
-            let Some(name) = ui::prompt(&tr("files.rename"), "", &e.s("name"), &tr("files.rename"), false).await else { return };
-            if name.is_empty() || name == e.s("name") {
-                return;
-            }
-            let m2 = me.clone();
-            super::run_op(async move { api::post("/fs/rename", json!({"path": e.s("path"), "new_name": name})).await.map(|_| ()) }, move || m2.refresh_quietly());
-        });
-    }
-
-    pub fn delete_selection(self: &Rc<Self>) {
-        self.delete(self.selection());
-    }
-
-    fn delete(self: &Rc<Self>, items: Vec<Value>) {
-        let list: Vec<Value> = items.into_iter().filter(|e| e.at("kind").is_null()).collect();
-        if list.is_empty() {
-            return;
-        }
-        let me = self.clone();
-        ui::spawn(async move {
-            let msg = if list.len() == 1 { tr_args("files.delete_one", &[("name", list[0].s("name"))]) } else { tr_args("files.delete_many", &[("n", list.len().to_string())]) };
-            if !ui::confirm(&msg, &tr("files.delete_detail"), &tr("files.delete"), false).await {
-                return;
-            }
-            let m2 = me.clone();
-            super::run_op(
-                async move {
-                    for e in list {
-                        api::post("/fs/delete", json!({"path": e.s("path")})).await?;
-                    }
-                    Ok(())
-                },
-                move || m2.refresh_quietly(),
-            );
-        });
-    }
-
-    pub fn copy_path(self: &Rc<Self>) {
-        let ps: Vec<String> = self.selection().iter().map(|e| e.s("path")).collect();
-        ui::copy_text(&if ps.is_empty() { self.path() } else { ps.join("\n") });
-        self.flash(&tr("files.path_copied"));
-    }
-
-    /// 复制 / 移动到另一个目录（跨存储时内核自动转为传输任务）。
-    fn transfer(self: &Rc<Self>, items: Vec<Value>, mv: bool) {
-        let list: Vec<Value> = items.into_iter().filter(|e| e.at("kind").is_null()).collect();
-        if list.is_empty() {
-            return;
-        }
-        let me = self.clone();
-        ui::spawn(async move {
-            let title = if mv { tr("files.move_to") } else { tr("files.copy_to") };
-            let ok = if mv { tr("files.move") } else { tr("files.copy") };
-            let Some(dir) = pick_folder(&title, &me.path(), &ok, false, false).await else { return };
-            let ep = if mv { "/fs/move" } else { "/fs/copy" };
-            let mut tasks = 0;
-            for e in &list {
-                let dst = paths::join(&dir, &e.s("name"));
-                let body = json!({"src": e.s("path"), "dst": dst, "conflict": "error"});
-                match api::post_t(ep, body, 120).await {
-                    Ok(r) => {
-                        if r.has("task") {
-                            tasks += 1;
-                        }
-                    }
-                    Err(err) if err.is_conflict() => {
-                        let i = ui::choose(&tr_args("files.exists_title", &[("name", e.s("name"))]), &tr("files.exists_detail"), &[tr("files.keep_both"), tr("files.replace")], false).await;
-                        if let Some(i) = i {
-                            let b2 = json!({"src": e.s("path"), "dst": dst, "conflict": if i == 0 { "rename" } else { "overwrite" }});
-                            match api::post_t(ep, b2, 120).await {
-                                Ok(r) if r.has("task") => tasks += 1,
-                                Ok(_) => {}
-                                Err(err) => ui::error(&err).await,
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        ui::error(&err).await;
-                        break;
-                    }
-                }
-            }
-            if tasks > 0 {
-                me.flash(&tr_args("files.became_task", &[("n", tasks.to_string())]));
-            }
-            me.clone().reload();
-        });
-    }
-
-    /// 下载到本机：本机模式用 download 传输任务（界面关掉也会继续）；管理服务器时任务会在服务器上运行，改为界面里流式下载。
-    fn download_selection(self: &Rc<Self>) {
-        let list: Vec<Value> = self.selection().into_iter().filter(|e| e.at("kind").is_null()).collect();
-        if list.is_empty() || state::selftest() {
-            return;
-        }
-        let me = self.clone();
-        let dialog = gtk::FileChooserNative::new(Some(&tr("files.download")), crate::window::main_window().as_ref(), gtk::FileChooserAction::SelectFolder, Some(&tr("files.download_here")), Some(&tr("common.cancel")));
-        let dl = lemuni_kit::daemon::home().join("Downloads");
-        if dl.is_dir() {
-            let _ = dialog.set_current_folder(Some(&gio::File::for_path(&dl)));
-        }
-        dialog.connect_response(move |d, resp| {
-            if resp != gtk::ResponseType::Accept {
-                return;
-            }
-            let Some(dir) = d.file().and_then(|f| f.path()) else { return };
-            let list = list.clone();
-            let me = me.clone();
-            ui::spawn(async move {
-                for e in &list {
-                    let dst = dir.join(e.s("name"));
-                    if state::is_managing() {
-                        if e.b("is_dir") {
-                            continue;
-                        }
-                        crate::transfers::download(&e.s("path"), e.i("size"), dst, |_| {});
-                    } else if let Err(err) = api::lpost("/tasks", json!({"kind": "download", "src": e.s("path"), "dst": dst.display().to_string(), "conflict": "rename"})).await {
-                        ui::error(&err).await;
-                        return;
-                    }
-                }
-                me.flash(&tr_args("files.download_started", &[("n", list.len().to_string())]));
-            });
-        });
-        dialog.show();
-        KEEP.with(|k| k.borrow_mut().push(dialog.upcast()));
-    }
-
-    pub fn choose_upload(self: &Rc<Self>, folders: bool) {
-        if self.is_root() {
-            self.flash(&tr("files.pick_storage_first"));
-            return;
-        }
-        if state::selftest() {
-            return;
-        }
-        let action = if folders { gtk::FileChooserAction::SelectFolder } else { gtk::FileChooserAction::Open };
-        let dialog = gtk::FileChooserNative::new(Some(&tr("files.upload")), crate::window::main_window().as_ref(), action, Some(&tr("files.upload")), Some(&tr("common.cancel")));
-        dialog.set_select_multiple(true);
-        let me = self.clone();
-        dialog.connect_response(move |d, resp| {
-            if resp != gtk::ResponseType::Accept {
-                return;
-            }
-            let files = d.files();
-            let paths: Vec<PathBuf> = (0..files.n_items()).filter_map(|i| files.item(i).and_downcast::<gio::File>()).filter_map(|f| f.path()).collect();
-            let me = me.clone();
-            let dir = me.path();
-            ui::spawn(async move { me.start_upload(paths, dir).await });
-        });
-        dialog.show();
-        KEEP.with(|k| k.borrow_mut().push(dialog.upcast()));
-    }
-
-    /// 上传前检查重名（只看当前目录已有的条目）：替换 / 保留两者 / 取消。
-    async fn start_upload(self: Rc<Self>, files: Vec<PathBuf>, dir: String) {
-        let mut conflict = "error";
-        if dir == self.path() {
-            let names: Vec<String> = self.entries.borrow().iter().map(|e| e.s("name")).collect();
-            let dup: Vec<String> = files.iter().filter_map(|f| f.file_name().map(|n| n.to_string_lossy().to_string())).filter(|n| names.contains(n)).collect();
-            if !dup.is_empty() {
-                let detail = if dup.len() > 1 { tr_args("files.exists_many", &[("n", dup.len().to_string())]) } else { tr("files.exists_detail") };
-                match ui::choose(&tr_args("files.exists_title", &[("name", dup[0].clone())]), &detail, &[tr("files.keep_both"), tr("files.replace")], false).await {
-                    Some(0) => conflict = "rename",
-                    Some(1) => conflict = "overwrite",
-                    _ => return,
-                }
-            }
-        }
-        let n = files.len();
-        let w = Rc::downgrade(&self);
-        crate::transfers::upload(files, &dir, conflict, move || {
-            if let Some(p) = w.upgrade() {
-                p.refresh_quietly();
-            }
-        });
-        self.flash(&tr_args("files.upload_started", &[("n", n.to_string())]));
-    }
-
-    fn show_info(&self, e: Value) {
-        info_sheet(e);
-    }
-
-    fn context_menu(self: &Rc<Self>, sel: Vec<Value>) -> Vec<MenuItem> {
-        let mut m = Vec::new();
-        let files: Vec<Value> = sel.iter().filter(|e| e.at("kind").is_null()).cloned().collect();
-        let root = self.is_root();
-        let w = Rc::downgrade(self);
-        let me = move || w.upgrade();
-        if sel.is_empty() {
-            if !root {
-                let a = me.clone();
-                m.push(ui::mi(&tr("files.new_folder"), "folder-new-symbolic", move || {
-                    if let Some(p) = a() {
-                        p.new_folder();
-                    }
-                }));
-                let a = me.clone();
-                m.push(ui::mi(&tr("files.upload_files"), "document-send-symbolic", move || {
-                    if let Some(p) = a() {
-                        p.choose_upload(false);
-                    }
-                }));
-                let a = me.clone();
-                m.push(ui::mi(&tr("files.upload_folder"), "folder-symbolic", move || {
-                    if let Some(p) = a() {
-                        p.choose_upload(true);
-                    }
-                }));
-                m.push(ui::sep());
-            }
-            let a = me.clone();
-            m.push(ui::mi(&tr("common.refresh"), "view-refresh-symbolic", move || {
-                if let Some(p) = a() {
-                    p.reload();
-                }
-            }));
-            return m;
-        }
-        if sel.len() == 1 {
-            let e = sel[0].clone();
-            let dir = e.b("is_dir");
-            let (a, e2) = (me.clone(), e.clone());
-            m.push(ui::mi(&if dir { tr("files.open") } else { tr("files.quicklook") }, if dir { "folder-open-symbolic" } else { "view-reveal-symbolic" }, move || {
-                if let Some(p) = a() {
-                    p.open(&e2);
-                }
-            }));
-            if !self.query.borrow().is_empty() {
-                let (a, e2) = (me.clone(), e.clone());
-                m.push(ui::mi(&tr("files.show_in_folder"), "go-jump-symbolic", move || {
-                    if let Some(p) = a() {
-                        p.navigate_to(&paths::parent(&e2.s("path")), true);
-                    }
-                }));
-            }
-            if !e.at("kind").is_null() {
-                m.push(ui::sep());
-                if e.s("kind") == "storage" {
-                    m.push(ui::mi(&tr("files.manage_storage"), "drive-harddisk-symbolic", || crate::app::show_page("storages", None)));
-                } else {
-                    m.push(ui::mi(&tr("nav.remotes"), "network-workgroup-symbolic", || crate::app::show_page("remotes", None)));
-                }
-                let p = e.s("path");
-                m.push(ui::mi(&tr("files.copy_path"), "edit-copy-symbolic", move || ui::copy_text(&p)));
-                return m;
-            }
-        } else if files.iter().all(|e| !e.b("is_dir")) {
-            let list = sel.clone();
-            m.push(ui::mi(&tr("files.quicklook"), "view-reveal-symbolic", move || {
-                for e in list.iter().take(5) {
-                    crate::preview::open(e.clone());
-                }
-            }));
-        }
-        if files.is_empty() {
-            return m;
-        }
-        m.push(ui::sep());
-        let a = me.clone();
-        m.push(ui::mi(&format!("{}…", tr("files.download")), "folder-download-symbolic", move || {
-            if let Some(p) = a() {
-                p.download_selection();
-            }
-        }));
-        let (a, f) = (me.clone(), files.clone());
-        m.push(ui::mi(&tr("files.copy_to"), "edit-copy-symbolic", move || {
-            if let Some(p) = a() {
-                p.transfer(f.clone(), false);
-            }
-        }));
-        let (a, f) = (me.clone(), files.clone());
-        m.push(ui::mi(&tr("files.move_to"), "go-next-symbolic", move || {
-            if let Some(p) = a() {
-                p.transfer(f.clone(), true);
-            }
-        }));
-        if files.len() == 1 {
-            let a = me.clone();
-            m.push(ui::mi(&tr("files.rename"), "document-edit-symbolic", move || {
-                if let Some(p) = a() {
-                    p.rename_selection();
-                }
-            }));
-        }
-        m.push(ui::sep());
-        let (a, e) = (me.clone(), files[0].clone());
-        m.push(ui::mi(&tr("files.get_info"), "document-properties-symbolic", move || {
-            if let Some(p) = a() {
-                p.show_info(e.clone());
-            }
-        }));
-        let ps: Vec<String> = files.iter().map(|e| e.s("path")).collect();
-        m.push(ui::mi(&tr("files.share"), "emblem-shared-symbolic", move || {
-            share_sheet(ps.clone());
-        }));
-        let a = me.clone();
-        m.push(ui::mi(&tr("files.copy_path"), "edit-copy-symbolic", move || {
-            if let Some(p) = a() {
-                p.copy_path();
-            }
-        }));
-        m.push(ui::sep());
-        let (a, f) = (me.clone(), files.clone());
-        m.push(ui::mi_danger(&tr("files.delete"), "user-trash-symbolic", move || {
-            if let Some(p) = a() {
-                p.delete(f.clone());
-            }
-        }));
-        m
-    }
-}
-
-thread_local! {
-    static VIEW_OVERRIDE: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// 文件选择器在回应之前不能被释放
-    static KEEP: RefCell<Vec<glib::Object>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Page for FilesPage {
@@ -845,30 +520,28 @@ impl Page for FilesPage {
     fn root(&self) -> gtk::Widget {
         self.outer.clone().upcast()
     }
+    fn is_ready(&self) -> bool {
+        self.focused_pane().is_some_and(|p| p.ready())
+    }
+    fn error_text(&self) -> Option<String> {
+        self.focused_pane().and_then(|p| p.error_text())
+    }
     fn title(&self) -> String {
-        let q = self.query.borrow();
-        if !q.is_empty() {
-            return tr_args("files.search_title", &[("q", q.clone())]);
-        }
-        let p = self.path();
-        if p == "/" {
-            tr("side.all_files")
-        } else {
-            paths::base(&p)
-        }
+        self.focused_pane().map(|p| p.title()).unwrap_or_else(|| "LemuniDrive".into())
     }
     fn subtitle(&self) -> String {
-        let p = self.path();
-        if p == "/" {
+        let Some(p) = self.focused_pane() else { return String::new() };
+        let path = p.path();
+        if paths::components(&path).len() <= 1 {
             String::new()
         } else {
-            p
+            path
         }
     }
     fn actions(self: Rc<Self>) -> Vec<gtk::Widget> {
         let w = Rc::downgrade(&self);
-        let newf = ui::icon_button("folder-new-symbolic", &tr("files.new_folder"), move || {
-            if let Some(p) = w.upgrade() {
+        let newf = ui::icon_button("folder-new-symbolic", &format!("{} (Ctrl+Shift+N)", tr("files.new_folder")), move || {
+            if let Some(p) = w.upgrade().and_then(|p| p.focused_pane()) {
                 p.new_folder();
             }
         });
@@ -883,12 +556,12 @@ impl Page for FilesPage {
         let b = ui::menu_box(
             &[
                 ui::mi(&tr("files.upload_files"), "text-x-generic-symbolic", move || {
-                    if let Some(p) = w1.upgrade() {
+                    if let Some(p) = w1.upgrade().and_then(|p| p.focused_pane()) {
                         p.choose_upload(false);
                     }
                 }),
                 ui::mi(&tr("files.upload_folder"), "folder-symbolic", move || {
-                    if let Some(p) = w2.upgrade() {
+                    if let Some(p) = w2.upgrade().and_then(|p| p.focused_pane()) {
                         p.choose_upload(true);
                     }
                 }),
@@ -897,102 +570,27 @@ impl Page for FilesPage {
         );
         pop.set_child(Some(&b));
         up.set_popover(Some(&pop));
-        let list = gtk::ToggleButton::new();
-        list.set_icon_name("view-list-symbolic");
-        list.set_tooltip_text(Some(&tr("files.as_list")));
-        let grid = gtk::ToggleButton::new();
-        grid.set_icon_name("view-grid-symbolic");
-        grid.set_tooltip_text(Some(&tr("files.as_icons")));
-        grid.set_group(Some(&list));
-        if self.icons_mode() {
-            grid.set_active(true);
-        } else {
-            list.set_active(true);
-        }
-        let w = Rc::downgrade(&self);
-        grid.connect_toggled(move |b| {
-            if let Some(p) = w.upgrade() {
-                p.set_view_mode(if b.is_active() { "icons" } else { "list" });
-            }
-        });
-        let seg = ui::hbox(0);
-        seg.add_css_class("linked");
-        seg.append(&list);
-        seg.append(&grid);
-        vec![seg.upcast(), up.upcast(), newf.upcast()]
+        vec![up.upcast(), newf.upcast()]
     }
     fn reload(self: Rc<Self>) {
-        let p = self.path();
-        let q = self.query.borrow().clone();
-        self.spinner.start();
-        let me = self.clone();
-        let retry: Rc<dyn Fn()> = {
-            let w = Rc::downgrade(&self);
-            Rc::new(move || {
-                if let Some(p) = w.upgrade() {
-                    p.reload();
-                }
-            })
-        };
-        self.base.load(retry, async move {
-            let res: Result<(), lemuni_kit::http::Error> = async {
-                let mut all = Vec::new();
-                let more;
-                if q.is_empty() {
-                    let mut cursor: Option<String> = None;
-                    loop {
-                        let r = api::get_t("/fs/list", vec![("path", Some(p.clone())), ("cursor", cursor.clone()), ("limit", Some("1000".into()))], 60).await?;
-                        all.extend(r.items());
-                        let next = r.s("next_cursor");
-                        if next.is_empty() || all.len() >= 5000 {
-                            more = !next.is_empty();
-                            break;
-                        }
-                        cursor = Some(next);
-                    }
-                } else {
-                    let pat = if q.contains('*') || q.contains('?') { q.clone() } else { format!("*{q}*") };
-                    let r = api::get_t("/fs/find", vec![("path", Some(p.clone())), ("name", Some(pat)), ("limit", Some("1000".into()))], 120).await?;
-                    all = r.items();
-                    more = !r.s("next_cursor").is_empty();
-                }
-                if me.path() != p || *me.query.borrow() != q {
-                    return Ok(());
-                }
-                *me.entries.borrow_mut() = all;
-                me.truncated.set(more);
-                me.show_entries();
-                if p != "/" && q.is_empty() {
-                    *me.quota.borrow_mut() = api::get("/quota", vec![("path", Some(p.clone()))]).await.unwrap_or(Value::Null);
-                } else {
-                    *me.quota.borrow_mut() = Value::Null;
-                }
-                me.update_footer();
-                Ok(())
-            }
-            .await;
-            me.spinner.stop();
-            res
-        });
-        self.rebuild_crumbs();
-    }
-    fn searchable(&self) -> bool {
-        true
-    }
-    fn search(self: Rc<Self>, q: String) {
-        let q = q.trim().to_string();
-        if *self.query.borrow() == q {
+        if self.tabs.borrow().is_empty() {
+            self.ensure_tabs(None);
             return;
         }
-        *self.query.borrow_mut() = q;
-        self.clone().reload();
-        if let Some(w) = crate::window::main() {
-            w.refresh_header();
+        if let Some(p) = self.focused_pane() {
+            p.reload();
         }
     }
     fn navigate(self: Rc<Self>, path: String) {
-        let record = path != self.path();
-        self.navigate_to(&path, record);
+        if self.tabs.borrow().is_empty() {
+            self.ensure_tabs(Some(path));
+            return;
+        }
+        if let Some(p) = self.focused_pane() {
+            if p.path() != path || !p.query().is_empty() {
+                p.navigate_to(&path, true);
+            }
+        }
     }
     fn as_files(self: Rc<Self>) -> Option<Rc<FilesPage>> {
         Some(self)

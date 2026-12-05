@@ -205,7 +205,8 @@ impl LoginDialog {
         let (sid, driver, config, c) = (self.storage_id, self.driver.clone(), self.config.clone(), self.client());
         ui::spawn(async move {
             let r = match sid {
-                Some(id) => api::call_with(c, "POST", format!("/storages/{id}/login/start"), vec![], Some(json!({})), 60).await,
+                // 编辑存储时表单里尚未保存的改动（例如换了登录方式）随请求带上，内核按它登录（form::login_accepts_config）
+                Some(id) => api::call_with(c, "POST", format!("/storages/{id}/login/start"), vec![], Some(match config { Some(cfg) => json!({"config": cfg}), None => json!({}) }), 60).await,
                 None => api::call_with(c, "POST", "/storages/login/start".into(), vec![], Some(json!({"driver": driver.unwrap_or_default(), "config": config.unwrap_or(json!({}))})), 60).await,
             };
             if me.gen.get() != g {

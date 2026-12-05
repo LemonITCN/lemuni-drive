@@ -327,6 +327,11 @@ impl Form {
 
 // ---------- 剪贴板与打开 ----------
 
+/// 键盘当前按着的修饰键（点侧栏时判断 Ctrl、拖放时判断 Alt）。
+pub fn modifiers() -> gdk::ModifierType {
+    gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.keyboard()).map(|k| k.modifier_state()).unwrap_or_else(gdk::ModifierType::empty)
+}
+
 pub fn copy_text(s: &str) {
     if let Some(d) = gdk::Display::default() {
         d.clipboard().set_text(s);
@@ -619,23 +624,29 @@ impl Col {
     }
 }
 
-fn value_of(o: &glib::Object) -> Value {
+const PROBE_KEY: &str = "__lmd_sort_probe";
+
+pub fn value_of(o: &glib::Object) -> Value {
     o.downcast_ref::<glib::BoxedAnyObject>().map(|b| b.borrow::<Value>().clone()).unwrap_or(Value::Null)
 }
 
 pub struct Table {
     pub view: gtk::ColumnView,
     pub scroll: gtk::ScrolledWindow,
-    store: gio::ListStore,
-    sorted: gtk::SortListModel,
-    sel: gtk::MultiSelection,
+    pub store: gio::ListStore,
+    pub sorted: gtk::SortListModel,
+    pub sel: gtk::MultiSelection,
     columns: RefCell<Vec<(&'static str, gtk::ColumnViewColumn)>>,
+    /// 探测当前主排序列（GTK 4.6 没有 primary_sort_column，见 sort_state）
+    probe: Rc<Cell<Option<&'static str>>>,
     pub key: RefCell<Rc<dyn Fn(&Value) -> String>>,
     pin_first: Rc<RefCell<Option<Rc<dyn Fn(&Value) -> bool>>>>,
     pub on_activate: RefCell<Option<Rc<dyn Fn(Value)>>>,
     pub on_menu: RefCell<Option<Rc<dyn Fn(Vec<Value>) -> Vec<MenuItem>>>>,
     pub on_delete: RefCell<Option<Rc<dyn Fn(Vec<Value>)>>>,
     pub on_select: RefCell<Option<Rc<dyn Fn()>>>,
+    /// 从某一行开始拖动：返回拖出去的内容（None 表示不拖）
+    pub on_drag: RefCell<Option<Rc<dyn Fn(u32) -> Option<gdk::ContentProvider>>>>,
 }
 
 impl Table {
@@ -658,10 +669,12 @@ impl Table {
             columns: RefCell::new(Vec::new()),
             key: RefCell::new(Rc::new(|v: &Value| lemuni_kit::JsonExt::s(v, "id"))),
             pin_first: pin_first.clone(),
+            probe: Rc::new(Cell::new(None)),
             on_activate: RefCell::new(None),
             on_menu: RefCell::new(None),
             on_delete: RefCell::new(None),
             on_select: RefCell::new(None),
+            on_drag: RefCell::new(None),
         });
         let weak = Rc::downgrade(&t);
         for c in cols {
@@ -710,6 +723,17 @@ impl Table {
                     t.show_menu(vx, vy);
                 });
                 cell.add_controller(g);
+                // 拖动这一行（文件浏览：拖到另一个窗格 = 复制，按住 Alt = 移动）
+                let ds = gtk::DragSource::new();
+                ds.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+                let li_w = li.downgrade();
+                let tw = w2.clone();
+                ds.connect_prepare(move |_, _, _| {
+                    let (li, t) = (li_w.upgrade()?, tw.upgrade()?);
+                    let f = t.on_drag.borrow().clone()?;
+                    f(li.position())
+                });
+                cell.add_controller(ds);
                 li.set_child(Some(&cell));
             });
             let kind = Rc::new(c.kind);
@@ -759,8 +783,17 @@ impl Table {
             }
             if let Some(sk) = c.sort {
                 let pin = pin_first.clone();
+                let probe = t.probe.clone();
+                let cid = c.id;
                 let sorter = gtk::CustomSorter::new(move |a, b| {
                     let (va, vb) = (value_of(a), value_of(b));
+                    // 探测对象：记下第一个被问到的列（即主排序列），固定答「大于」，升降序由外层排序器翻转
+                    if va.get(PROBE_KEY).is_some() {
+                        if probe.get().is_none() {
+                            probe.set(Some(cid));
+                        }
+                        return gtk::Ordering::Larger;
+                    }
                     if let Some(p) = pin.borrow().as_ref() {
                         match (p(&va), p(&vb)) {
                             (true, false) => return gtk::Ordering::Smaller,
@@ -855,6 +888,27 @@ impl Table {
         }
     }
 
+    /// 当前排序：（列 id，是否降序）；没有按任何列排序时为 None。
+    /// 做法：拿两个探测对象问一次表头排序器，主排序列的排序器最先被调用并记下自己；
+    /// 它固定返回「大于」，表头排序器在降序时会把结果翻成「小于」。
+    pub fn sort_state(&self) -> Option<(&'static str, bool)> {
+        let sorter = self.view.sorter()?;
+        self.probe.set(None);
+        let a = glib::BoxedAnyObject::new(serde_json::json!({PROBE_KEY: 1}));
+        let b = glib::BoxedAnyObject::new(serde_json::json!({PROBE_KEY: 2}));
+        let o = sorter.compare(&a, &b);
+        let col = self.probe.take()?;
+        Some((col, o == gtk::Ordering::Smaller))
+    }
+
+    pub fn column(&self, id: &str) -> Option<gtk::ColumnViewColumn> {
+        self.columns.borrow().iter().find(|(i, _)| *i == id).map(|(_, c)| c.clone())
+    }
+
+    pub fn column_ids(&self) -> Vec<&'static str> {
+        self.columns.borrow().iter().map(|(i, _)| *i).collect()
+    }
+
     pub fn set_column_visible(&self, id: &str, visible: bool) {
         if let Some((_, c)) = self.columns.borrow().iter().find(|(i, _)| *i == id) {
             c.set_visible(visible);
@@ -894,10 +948,6 @@ impl Table {
         false
     }
 
-    /// 当前排序下的全部行。
-    pub fn rows(&self) -> Vec<Value> {
-        (0..self.sorted.n_items()).filter_map(|i| self.sorted.item(i)).map(|o| value_of(&o)).collect()
-    }
 
     pub fn selected(&self) -> Vec<Value> {
         (0..self.sorted.n_items()).filter(|i| self.sel.is_selected(*i)).filter_map(|i| self.sorted.item(i)).map(|o| value_of(&o)).collect()

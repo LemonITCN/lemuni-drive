@@ -224,7 +224,14 @@ pub fn needs_interactive_auth(driver: &Value, values: &Values) -> bool {
         return true;
     }
     let v = values.get(&mf).cloned().unwrap_or_else(|| driver.arr("fields").iter().find(|f| f.s("key") == mf).map(default_of).unwrap_or(Value::Null));
-    modes.contains(&as_text(&v))
+    let m = as_text(&v);
+    modes.contains(&m) && login_kind(driver, &m) != "none"
+}
+
+/// 内核是否支持在 login/start 里带上表单里尚未保存的配置（与 mode_actions 同一批加入）：
+/// 支持时编辑存储换了登录方式可以直接登录，不必先保存。
+pub fn login_accepts_config(driver: &Value) -> bool {
+    driver.at("auth").get("mode_actions").is_some_and(|v| v.is_object())
 }
 
 /// 当前登录方式是否是内嵌官方登录页（docs/drivers.md §3.1 的 webview_modes）。
@@ -252,7 +259,21 @@ pub fn current_mode(driver: &Value, values: &Values) -> String {
 
 /// 登录按钮的种类（决定按钮文字，docs/desktop.md §6.1.1）：按登录方式的取值归类，不为某个驱动写死。
 /// webview（打开官方登录页）/ cookie（粘贴 Cookie）/ token（粘贴令牌）/ device（设备码授权）/ qrcode（扫码登录）/ authorize（授权）。
+/// 内核下发了 AuthInfo.mode_actions（登录方式 → 按钮动作）时以它为准；没有该键时沿用按方式名推断。
+/// 返回 "none" 表示这种方式不需要交互登录。
 pub fn login_kind(driver: &Value, mode: &str) -> &'static str {
+    if let Some(a) = driver.at("auth").at("mode_actions").get(mode).and_then(|v| v.as_str()) {
+        match a {
+            "qrcode" => return "qrcode",
+            "webview" => return "webview",
+            "paste_cookie" => return "cookie",
+            "paste_token" => return "token",
+            "device" => return "device",
+            "authorize" => return "authorize",
+            "none" => return "none",
+            _ => {}
+        }
+    }
     if driver.at("auth").strs("webview_modes").iter().any(|m| m == mode) {
         return "webview";
     }
@@ -450,6 +471,14 @@ mod tests {
         assert_eq!(login_kind(&d, "paste_token"), "token");
         assert_eq!(login_kind(&d, "openapi_device"), "device");
         assert_eq!(login_kind(&d, "auth_code"), "authorize");
+        assert!(!login_accepts_config(&d));
+        // 内核给了 mode_actions 时以它为准
+        let mut d2 = d.clone();
+        d2["auth"]["mode_actions"] = serde_json::json!({"web_login": "paste_cookie", "auth_code": "none", "x": "bogus"});
+        assert_eq!(login_kind(&d2, "web_login"), "cookie");
+        assert_eq!(login_kind(&d2, "auth_code"), "none");
+        assert_eq!(login_kind(&d2, "paste_token"), "token");
+        assert!(login_accepts_config(&d2));
         // from_auth 字段不进表单；没有内嵌浏览器时去掉 webview 方式，默认值改成第一项
         let fs = editor_fields(&d, false, "");
         assert_eq!(fs.iter().map(|f| f.s("key")).collect::<Vec<_>>(), vec!["login_mode", "app_key"]);

@@ -443,7 +443,8 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
             let kind = form::login_kind(&driver, &mode);
             row.text.set_text(&tr(&format!("storages.btn.{kind}")));
             row.icon.set_icon_name(Some(login_icon(kind)));
-            let mode_changed = editing && mode != saved_mode;
+            // 内核支持 login/start 带未保存的配置时，换了登录方式也可以直接登录
+            let mode_changed = editing && mode != saved_mode && !form::login_accepts_config(&driver);
             let has_helper = kind != "webview" || crate::login::helper().is_some();
             row.button.set_sensitive(has_helper && !mode_changed);
             let tip = if !has_helper {
@@ -478,7 +479,8 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
         row.button.connect_clicked(move |_| {
             let cfg = form::auth_prefill(&driver.arr("fields"), &f.values());
             let (auth_session, done_account, update_auth, is_new) = (auth_session.clone(), done_account.clone(), update_auth.clone(), storage.is_none());
-            crate::login::LoginDialog::open(storage.as_ref().map(|x| x.i("id")), if is_new { Some(driver.s("id")) } else { None }, if is_new { Some(cfg) } else { None }, move |session, account| {
+            let pass_cfg = is_new || form::login_accepts_config(&driver);
+            crate::login::LoginDialog::open(storage.as_ref().map(|x| x.i("id")), if is_new { Some(driver.s("id")) } else { None }, if pass_cfg { Some(cfg) } else { None }, move |session, account| {
                 if is_new {
                     *auth_session.borrow_mut() = session;
                 } else {
@@ -495,6 +497,7 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
     s.on_ok(move || {
         let weak = weak.clone();
         let (driver, storage, fields, on_saved, saved_mode) = (driver.clone(), storage.clone(), fields.clone(), on_saved.clone(), saved_mode.clone());
+        let logged_in_here = done_account.borrow().is_some();
         let n = name.text().trim().to_string();
         let vals = form_.values();
         let session = auth_session.borrow().clone();
@@ -533,7 +536,7 @@ pub fn storage_editor(driver: Value, storage: Option<Value>, on_saved: impl Fn()
                     on_saved();
                     // 编辑时换了登录方式：保存后接着用新方式登录
                     if let Some(st) = &storage {
-                        if needs && form::current_mode(&driver, &vals) != saved_mode {
+                        if needs && form::current_mode(&driver, &vals) != saved_mode && !logged_in_here {
                             // 等这个表单关掉再开（对话框随父窗口一起销毁）
                             let id = st.i("id");
                             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
