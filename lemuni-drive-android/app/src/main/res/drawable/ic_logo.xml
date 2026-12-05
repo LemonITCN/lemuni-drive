@@ -1,21 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 品牌标，与 Web 的 components/brand/Logo.vue 相同：深色圆角方块 + 黄色云朵轮廓与两道横线。 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="64dp"
-    android:height="64dp"
-    android:viewportWidth="64"
-    android:viewportHeight="64">
-    <path
-        android:fillColor="#1D2430"
-        android:pathData="M14,0 H50 A14,14 0 0 1 64,14 V50 A14,14 0 0 1 50,64 H14 A14,14 0 0 1 0,50 V14 A14,14 0 0 1 14,0 Z" />
-    <path
-        android:pathData="M14,40a10,10 0,0 1,3 -19.5A14,14 0,0 1,44 18a11,11 0,0 1,6 21"
-        android:strokeWidth="4.5"
-        android:strokeColor="#F2D54A"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M20,46h24M24,38h16"
-        android:strokeWidth="4.5"
-        android:strokeColor="#F2D54A"
-        android:strokeLineCap="round" />
+<!-- 由 scripts/brand/gen-brand.py 生成，改图标请改那里 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="64dp" android:height="64dp" android:viewportWidth="1024" android:viewportHeight="1024">
+  <path android:pathData="M230 0 H794 A230 230 0 0 1 1024 230 V794 A230 230 0 0 1 794 1024 H230 A230 230 0 0 1 0 794 V230 A230 230 0 0 1 230 0 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="1024"><item android:offset="0" android:color="#FF252A26"/><item android:offset="1" android:color="#FF141714"/></gradient></aapt:attr></path>
+  <path android:pathData="M692 674 L345 674 A112 112 0 0 1 348 450 A172 172 0 0 1 691.1 430 A122 122 0 0 1 692 674 Z M478 406 L478 538 Q478 550.32 488.56 545.04 L520.24 527.44 L548.4 578.48 Q552.8 586.4 561.6 582 L576.56 573.2 Q584.48 568.8 580.08 560 L551.92 510.72 L588 501.04 Q598.56 497.52 590.64 489.6 L493.84 398.96 Q478 386.64 478 406 Z" android:fillType="evenOdd"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="260" android:startY="290" android:endX="800" android:endY="690"><item android:offset="0" android:color="#FFFFE94A"/><item android:offset="0.5" android:color="#FFC9E64B"/><item android:offset="1" android:color="#FF4FD65A"/></gradient></aapt:attr></path>
 </vector>

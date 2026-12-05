@@ -1,24 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标前景：品牌标里的云朵与横线，缩放到 108dp 画布中央的安全区内。 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group
-        android:scaleX="1.1"
-        android:scaleY="1.1"
-        android:translateX="18.8"
-        android:translateY="18.8">
-        <path
-            android:pathData="M14,40a10,10 0,0 1,3 -19.5A14,14 0,0 1,44 18a11,11 0,0 1,6 21"
-            android:strokeWidth="4.5"
-            android:strokeColor="#F2D54A"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M20,46h24M24,38h16"
-            android:strokeWidth="4.5"
-            android:strokeColor="#F2D54A"
-            android:strokeLineCap="round" />
-    </group>
+<!-- 由 scripts/brand/gen-brand.py 生成，改图标请改那里 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <path android:pathData="M66.66 65.39 L42.26 65.39 A7.88 7.88 0 0 1 42.47 49.64 A12.09 12.09 0 0 1 66.59 48.23 A8.58 8.58 0 0 1 66.66 65.39 Z M51.61 46.55 L51.61 55.83 Q51.61 56.69 52.35 56.32 L54.58 55.09 L56.56 58.67 Q56.87 59.23 57.49 58.92 L58.54 58.3 Q59.1 57.99 58.79 57.38 L56.81 53.91 L59.34 53.23 Q60.09 52.98 59.53 52.43 L52.72 46.05 Q51.61 45.19 51.61 46.55 Z" android:fillType="evenOdd"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="36.2812" android:startY="38.3906" android:endX="74.25" android:endY="66.5156"><item android:offset="0" android:color="#FFFFE94A"/><item android:offset="0.5" android:color="#FFC9E64B"/><item android:offset="1" android:color="#FF4FD65A"/></gradient></aapt:attr></path>
 </vector>

@@ -153,7 +153,8 @@ chmod 755 "$APP/Contents/MacOS/LemuniDrive" "$APP/Contents/Helpers/lemuni-drive-
 sed -e "s/__SHORT__/${SHORT}/" -e "s/__VERSION__/${VERSION}/" -e "s/__BUILD__/${BUILD}/" "$MACOS/Packaging/Info.plist" > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp -R "$MACOS/Packaging/en.lproj" "$MACOS/Packaging/zh-Hans.lproj" "$APP/Contents/Resources/"
-swift "$MACOS/scripts/make-macos-icon.swift" "$APP/Contents/Resources/AppIcon.icns"
+# 应用图标由 scripts/brand/gen-brand.py 生成入库
+cp "$MACOS/Packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 if [ $HAS_FP = 1 ]; then
   mkdir -p "$APP/Contents/PlugIns"
   # ditto 保留扩展已有的签名

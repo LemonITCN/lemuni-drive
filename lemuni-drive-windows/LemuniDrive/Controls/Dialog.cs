@@ -187,19 +187,26 @@ internal static class AppIcon
         }
     }
 
-    /// <summary>深色圆角底上一朵黄色的云（favicon.svg：64 视窗）</summary>
+    /// <summary>品牌标（图形见 Theme/BrandMark.g.cs，由 scripts/brand/gen-brand.py 生成）</summary>
     public static System.Windows.Media.Imaging.BitmapSource Render(int px, bool badge = false)
     {
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            var s = px / 64.0;
+            var s = px / LemuniDrive.Theme.BrandMark.Size;
             dc.PushTransform(new ScaleTransform(s, s));
-            dc.DrawRoundedRectangle(new SolidColorBrush(Colors2.Parse("#1d2430")), null, new Rect(0, 0, 64, 64), 14, 14);
-            var pen = new Pen(new SolidColorBrush(Colors2.Parse("#f2d54a")), 4.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            dc.DrawGeometry(null, pen, Geometry.Parse("M14 40a10 10 0 0 1 3-19.5A14 14 0 0 1 44 18a11 11 0 0 1 6 21"));
-            dc.DrawGeometry(null, pen, Geometry.Parse("M20 46h24M24 38h16"));
-            if (badge) dc.DrawEllipse(new SolidColorBrush(Colors2.Parse("#e5484d")), new Pen(Brushes.White, 3), new Point(52, 12), 10, 10);
+            var bg = new LinearGradientBrush(Colors2.Parse(LemuniDrive.Theme.BrandMark.BgTop), Colors2.Parse(LemuniDrive.Theme.BrandMark.BgBottom), 90);
+            var r = LemuniDrive.Theme.BrandMark.Radius;
+            dc.DrawRoundedRectangle(bg, null, new Rect(0, 0, 1024, 1024), r, r);
+            var fg = new LinearGradientBrush
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                StartPoint = new Point(LemuniDrive.Theme.BrandMark.GradX1, LemuniDrive.Theme.BrandMark.GradY1),
+                EndPoint = new Point(LemuniDrive.Theme.BrandMark.GradX2, LemuniDrive.Theme.BrandMark.GradY2),
+            };
+            foreach (var (o, c) in LemuniDrive.Theme.BrandMark.Stops) fg.GradientStops.Add(new GradientStop(Colors2.Parse(c), o));
+            dc.DrawGeometry(fg, null, Geometry.Parse(LemuniDrive.Theme.BrandMark.Glyph));
+            if (badge) dc.DrawEllipse(new SolidColorBrush(Colors2.Parse("#e5484d")), new Pen(Brushes.White, 48), new Point(832, 192), 160, 160);
             dc.Pop();
         }
         var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);

@@ -363,32 +363,15 @@ impl Menu {
 // ---------- 托盘图标位图 ----------
 
 /// 程序内画的托盘位图（ARGB32，网络字节序）：与品牌标同色的深色圆角方块 + 两道黄色横线，不依赖图标主题。
+/// 托盘位图（StatusNotifierItem 的 ARGB32，网络字节序），由 scripts/brand/gen-brand.py 从应用图标生成。
 fn pixmap(size: i32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((size * size * 4) as usize);
-    let s = size as f32;
-    let r = s * 0.22;
-    for y in 0..size {
-        for x in 0..size {
-            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let pad = s * 0.08;
-            let (l, t, rr, b) = (pad, pad, s - pad, s - pad);
-            let cx = fx.clamp(l + r, rr - r);
-            let cy = fy.clamp(t + r, b - r);
-            let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
-            let inside = fx >= l && fx <= rr && fy >= t && fy <= b && d <= r;
-            if !inside {
-                out.extend_from_slice(&[0, 0, 0, 0]);
-                continue;
-            }
-            let bar = |pos: f32| (fy - s * pos).abs() <= (s * 0.05).max(0.75) && fx > s * 0.26 && fx < s * 0.74;
-            if bar(0.42) || bar(0.62) {
-                out.extend_from_slice(&[255, 0xF2, 0xD5, 0x4A]);
-            } else {
-                out.extend_from_slice(&[255, 0x1D, 0x24, 0x30]);
-            }
-        }
+    match size {
+        16 => include_bytes!("../packaging/tray-16.argb").to_vec(),
+        22 => include_bytes!("../packaging/tray-22.argb").to_vec(),
+        24 => include_bytes!("../packaging/tray-24.argb").to_vec(),
+        32 => include_bytes!("../packaging/tray-32.argb").to_vec(),
+        _ => include_bytes!("../packaging/tray-48.argb").to_vec(),
     }
-    out
 }
 
 // ---------- 主线程这边 ----------

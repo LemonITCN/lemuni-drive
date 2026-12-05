@@ -26,7 +26,7 @@ LemuniDrive/
   SelfTest/   --selftest 离屏渲染
 Tests/        纯逻辑单元测试（任意系统 dotnet run）
 installer/    Inno Setup 脚本（内置 WebView2 运行库引导程序与 WinFsp）
-scripts/      make-icon.swift（由 Web 的 favicon.svg 生成 .ico）
+scripts/      （应用图标 LemuniDrive.ico 由仓库根目录 scripts/brand/gen-brand.py 生成）
 ```
 
 ## 构建

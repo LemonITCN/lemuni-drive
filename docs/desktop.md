@@ -375,7 +375,7 @@ lemuni-drive/
   lemuni-drive-core/            内核（客户端安装包里的 lemuni-drive-core）
   lemuni-drive-macos/           Package.swift；Sources/LemuniDrive（界面）、Sources/LemuniDriveKit（通道客户端、模型）、Tests/；
                                 FileProvider/（扩展的独立 SwiftPM 包：Sources/{Kit,Extension,Main}、Shared、Tests、build.sh、
-                                Info.plist 与 entitlements 模板）；scripts/make-macos-icon.swift、make-dmg-background.swift
+                                Info.plist 与 entitlements 模板）；scripts/make-dmg-background.swift（应用图标 Packaging/AppIcon.icns 由仓库根目录 scripts/brand/gen-brand.py 生成）
   scripts/build-macos.sh        macOS 打包（.app + DMG，签名）
   lemuni-drive-windows/         LemuniDrive.csproj（纯代码 WPF）、安装程序脚本
   lemuni-drive-linux/           Cargo.toml、打包脚本
