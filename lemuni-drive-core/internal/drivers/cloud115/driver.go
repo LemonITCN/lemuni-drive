@@ -4,7 +4,8 @@
 //   - open_qrcode：用自己在 115 开放平台登记的应用（AppID）发起设备码授权，用 115 App 扫码确认（PKCE，不需要 AppSecret）；
 //   - paste_token：粘贴开放平台的 refresh_token（每次续期都会换新，驱动先保存再使用）。
 //
-// 没有提供网页 Cookie 方式：115 网页端的下载与上传接口要用客户端私有的加密算法签名，本项目不实现（见文档）。
+// 没有提供网页 Cookie 登录方式：115 网页端的下载与上传接口要用客户端私有的加密算法签名，本项目不实现（见文档）。
+// 分享浏览与转存只有网页版接口，另用可选的 web_cookie 字段（share.go）。
 // 按 file_id 寻址，路径解析与缓存由 netdisk 框架完成。只使用账号本身的权益，不绕过任何限速或会员限制。
 package cloud115
 
@@ -94,6 +95,13 @@ func (driver) Info() vfs.DriverInfo {
 				HelpEN: "AppID (client_id) of your own approved app under App management on the 115 open platform (open.115.com)."},
 			{Key: "root_folder_id", Label: "根目录 ID", LabelEN: "Root folder ID", Type: "text", Default: "0", Advanced: true,
 				Help: "只使用某个文件夹时填它的 cid（网页版打开该文件夹，地址栏里 cid= 后面的数字）。默认 0 表示整个网盘。", HelpEN: "To use only one folder, enter its cid (the cid= value in the web address bar when the folder is open). The default 0 means the whole drive."},
+			{Key: "web_cookie", Label: "网页 Cookie（分享转存）", LabelEN: "Web cookie (share saving)", Type: "password", Secret: true, Advanced: true,
+				Help: "可选。只用于打开别人分享的 115 链接并转存到本账号：115 开放平台没有分享接口，这两项要走网页版。" +
+					"在浏览器登录 115.com 后，从开发者工具里复制请求头 Cookie（含 UID、CID、SEID、KID）粘贴到这里，加密保存。" +
+					"必须是与本存储同一个 115 账号，否则转存时报错。不填时不能用本存储打开或转存分享，其他功能不受影响。",
+				HelpEN: "Optional. Only used to open 115 share links and save them to this account, because the 115 open platform has no share API. " +
+					"Sign in at 115.com in a browser and paste the request Cookie header (UID, CID, SEID, KID); it is stored encrypted. " +
+					"It must belong to the same 115 account as this storage. Without it this storage cannot open or save shares; nothing else changes."},
 			{Key: "refresh_token", Label: "Refresh Token", LabelEN: "Refresh token", Type: "password", Secret: true, FromAuth: true,
 				Help: "登录后自动填写并加密保存，续期后自动更新。", HelpEN: "Filled in after sign-in, stored encrypted and rotated automatically."},
 			{Key: "access_token", Label: "Access Token", LabelEN: "Access token", Type: "password", Secret: true, FromAuth: true, Advanced: true,
@@ -139,6 +147,11 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	}
 	c := newClient(currentEndpoints(), deps, cfg)
 	b := &backend{c: c, root: root}
-	return netdisk.New(b, netdisk.Options{Name: name, ListLimit: 200, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
-		Log: deps.Log, AccountRoot: root == "0"}), nil
+	ns := netdisk.New(b, netdisk.Options{Name: name, ListLimit: 200, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
+		Log: deps.Log, AccountRoot: root == "0"})
+	cs, ok := ns.(*netdisk.CopyStorage)
+	if !ok {
+		return ns, nil
+	}
+	return &storage{CopyStorage: cs, hc: deps.HTTPClient, cookie: normalizeCookie(cfg.Raw("web_cookie")), userID: cfg.String("user_id")}, nil
 }

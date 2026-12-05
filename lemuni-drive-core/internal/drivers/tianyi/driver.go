@@ -140,8 +140,13 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	}
 	c := &client{ep: currentEndpoints(), hc: deps.HTTPClient, deps: deps, cookie: cookie}
 	b := &backend{c: c, root: root}
-	return netdisk.New(b, netdisk.Options{Name: name, ListLimit: 100, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
-		Log: deps.Log, AccountRoot: root == rootID}), nil
+	ns := netdisk.New(b, netdisk.Options{Name: name, ListLimit: 100, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
+		Log: deps.Log, AccountRoot: root == rootID})
+	cs, ok := ns.(*netdisk.CopyStorage)
+	if !ok {
+		return ns, nil
+	}
+	return &storage{CopyStorage: cs, c: c}, nil
 }
 
 // noRedirect 返回不自动跟随重定向的客户端（共用原客户端的 Transport，即同一套出站防护与代理）。
