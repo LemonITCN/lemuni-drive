@@ -29,6 +29,7 @@ npm run selftest     # 离屏渲染自测：深浅色 × 中英文的卡片、�
 - 设置 → 外观：强调色五种 + 跟随系统（浏览器支持 CSS `AccentColor` 时）、主题、密度、默认视图与卡片大小、隐藏文件、扩展名。
 
 模拟接口在 `mock/plugin.ts`，只在 `vite dev` 且 `LEMUNI_MOCK=1` 时加载（`apply: 'serve'` + 动态导入），不会进入构建产物。
+「打开分享链接」（`/shares/parse`、`/shares/inspect`、`/shares/save`）的固定数据在 `mock/shares.ts`：百度（嵌套目录与分页，`https://pan.baidu.com/s/1LmDemoCourse2026?pwd=lm8k`）、夸克（提取码 q7Zx，`https://pan.quark.cn/s/9f3c2a1b7e8d`）、阿里云盘（已失效）、123 云盘（需要人工验证）、115（没有已登录存储）、迅雷（暂不支持），地址见文件头注释。
 
 ## 嵌入内核
 

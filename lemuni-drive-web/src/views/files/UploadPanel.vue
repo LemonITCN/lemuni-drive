@@ -1,32 +1,59 @@
 <script setup lang="ts">
-// 文件页右下角的上传进度浮层（完整列表在「传输」页）。
+// 文件页右下角的传输浮层：浏览器上传队列 + 本页面发起的服务端任务（如分享转存）。完整列表在「传输」页。
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import IconBtn from '@/components/ui/IconBtn.vue'
 import Progress from '@/components/ui/Progress.vue'
 import { useTransfers } from '@/stores/transfers'
 import { formatSize, formatSpeed, percent } from '@/lib/format'
+import type { Task } from '@/api/types'
 
 const tr = useTransfers()
+const router = useRouter()
 const collapsed = ref(false)
 const list = computed(() => tr.uploads.slice().reverse().slice(0, 50))
-const total = computed(() => tr.uploads.reduce((s, u) => s + u.size, 0))
-const loaded = computed(() => tr.uploads.reduce((s, u) => s + (u.state === 'done' ? u.size : u.loaded), 0))
-const active = computed(() => tr.activeUploads.length)
-const failed = computed(() => tr.uploads.filter((u) => u.state === 'failed').length)
+const tasks = computed(() => tr.followedTasks.slice(0, 20))
+const total = computed(() => tr.uploads.reduce((s, u) => s + u.size, 0) + tasks.value.reduce((s, x) => s + Math.max(0, x.bytes_total), 0))
+const loaded = computed(() => tr.uploads.reduce((s, u) => s + (u.state === 'done' ? u.size : u.loaded), 0) + tasks.value.reduce((s, x) => s + Math.max(0, x.bytes_done), 0))
+const active = computed(() => tr.activeUploads.length + tr.activeFollowed.length)
+const failed = computed(() => tr.uploads.filter((u) => u.state === 'failed').length + tasks.value.filter((x) => x.state === 'failed').length)
+function taskProgress(x: Task) {
+  if (x.bytes_total > 0) return percent(x.bytes_done, x.bytes_total)
+  return percent(x.files_done + x.files_skipped + x.files_failed, x.files_total)
+}
+function taskName(x: Task) {
+  const d = x.spec?.dst || ''
+  return d.split('/').filter(Boolean).pop() || d
+}
 </script>
 
 <template>
-  <div v-if="tr.uploads.length" class="panel" :class="{ collapsed }">
+  <div v-if="tr.uploads.length || tasks.length" class="panel" :class="{ collapsed }" data-transfer-panel>
     <div class="head">
-      <Icon :name="active ? 'upload' : failed ? 'warning' : 'success'" :size="16" :class="{ ok: !active && !failed, bad: failed && !active }" />
-      <span class="title">{{ active ? $t('upload.uploading', { n: active }) : failed ? $t('upload.someFailed', { n: failed }) : $t('upload.allDone') }}</span>
+      <Icon :name="active ? (tasks.length ? 'transfer' : 'upload') : failed ? 'warning' : 'success'" :size="16" :class="{ ok: !active && !failed, bad: failed && !active }" />
+      <span v-if="tasks.length" class="title">{{ active ? $t('upload.active', { n: active }) : failed ? $t('upload.failed', { n: failed }) : $t('upload.done') }}</span>
+      <span v-else class="title">{{ active ? $t('upload.uploading', { n: active }) : failed ? $t('upload.someFailed', { n: failed }) : $t('upload.allDone') }}</span>
       <span class="ld-spacer" />
       <IconBtn :icon="collapsed ? 'chevron-up' : 'chevron-down'" :size="16" :label="$t('common.toggle')" @click="collapsed = !collapsed" />
       <IconBtn v-if="!active" icon="close" :size="16" :label="$t('common.close')" @click="tr.clearFinished()" />
     </div>
     <Progress v-if="active" :value="percent(loaded, total)" />
     <div v-if="!collapsed" class="items">
+      <div v-for="x in tasks" :key="x.id" class="it" :data-task="x.spec.kind">
+        <div class="row1">
+          <Icon :name="x.spec.kind === 'share_save' ? 'link' : 'transfer'" :size="14" class="kind" />
+          <span class="name ld-ellipsis" :title="`${x.spec.src} → ${x.spec.dst}`">{{ $t('taskKind.' + x.spec.kind) }} · {{ taskName(x) }}</span>
+          <span class="st" :class="x.state">
+            <template v-if="x.state === 'running'">{{ taskProgress(x) }}% <span class="ld-faint">{{ formatSpeed(x.speed) }}</span></template>
+            <template v-else>{{ $t('taskState.' + x.state) }}</template>
+          </span>
+          <IconBtn icon="arrow-up-right" :size="14" :label="$t('nav.transfers')" @click="router.push({ name: 'transfers' })" />
+        </div>
+        <Progress v-if="x.state === 'running' || x.state === 'queued'" :value="taskProgress(x)" />
+        <div v-if="x.error" class="err ld-ellipsis" :title="x.error">{{ x.error }}</div>
+        <div v-else class="ld-faint small ld-ellipsis">{{ $t('upload.taskFiles', { done: x.files_done, total: x.files_total }) }}<template v-if="x.bytes_total > 0"> · {{ formatSize(x.bytes_total) }}</template></div>
+      </div>
       <div v-for="u in list" :key="u.id" class="it">
         <div class="row1">
           <span class="name ld-ellipsis" :title="u.path">{{ u.name }}</span>
@@ -54,6 +81,7 @@ const failed = computed(() => tr.uploads.filter((u) => u.state === 'failed').len
 .it { padding: 6px 14px; display: flex; flex-direction: column; gap: 4px; }
 .row1 { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .name { flex: 1; min-width: 0; font-size: 13px; }
+.kind { color: var(--fg-3); }
 .st { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .st.failed { color: var(--danger); } .st.done { color: var(--success); }
 .small { font-size: 11.5px; }

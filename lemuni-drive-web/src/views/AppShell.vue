@@ -6,6 +6,7 @@ import Icon from '@/components/icons/Icon.vue'
 import IconBtn from '@/components/ui/IconBtn.vue'
 import Menu, { type MenuItem } from '@/components/ui/Menu.vue'
 import SideStorages from '@/components/shell/SideStorages.vue'
+import ShareOpenDialog from '@/views/files/ShareOpenDialog.vue'
 import { setTarget } from '@/api/client'
 import { useSession } from '@/stores/session'
 import { useEvents } from '@/stores/events'
@@ -38,6 +39,7 @@ const displayName = computed(() => session.user?.display_name || session.user?.u
 const userMenu = computed<MenuItem[]>(() => [
   { heading: displayName.value },
   ...(session.user ? [{ label: t('nav.me'), icon: 'user', run: () => go('me') }] : []),
+  { label: t('shareOpen.menu'), icon: 'link', hint: isMacPlatform ? '⌘⇧O' : 'Ctrl+Shift+O', run: () => ui.openShare('') },
   { label: t('nav.settings'), icon: 'settings', run: () => go('settings') },
   { label: t('nav.about'), icon: 'info', run: () => go('about') },
   { separator: true },
@@ -51,6 +53,7 @@ const userMenu = computed<MenuItem[]>(() => [
   ...(session.localOwner ? [] : [{ separator: true }, { label: t('auth.logout'), icon: 'logout', run: logout }] as MenuItem[]),
 ])
 const isEn = computed(() => t('lang') === 'en')
+const isMacPlatform = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 function go(name: string) {
   ui.drawer = false
@@ -75,8 +78,18 @@ function stopManaging() {
   router.push({ name: 'remotes' })
 }
 
+// 打开分享链接：⌘⇧O / Ctrl+Shift+O（浏览器占用时另有 Alt+Shift+O），任何页面都可以用（docs/spec.md §8.4）
+function onKey(ev: KeyboardEvent) {
+  if (ev.code !== 'KeyO' || !ev.shiftKey || !(ev.metaKey || ev.ctrlKey || ev.altKey)) return
+  if ((ev.target as HTMLElement | null)?.closest?.('[role=dialog]')) return
+  ev.preventDefault()
+  ui.drawer = false
+  ui.openShare('')
+}
+
 const offs: (() => void)[] = []
 onMounted(() => {
+  window.addEventListener('keydown', onKey)
   events.start()
   transfers.wire()
   offs.push(
@@ -96,6 +109,7 @@ onMounted(() => {
   }).catch(() => {})
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
   offs.forEach((f) => f())
   events.stop()
 })
@@ -166,6 +180,7 @@ watch(() => route.fullPath, () => (ui.drawer = false))
       <RouterView v-slot="{ Component }">
         <component :is="Component" />
       </RouterView>
+      <ShareOpenDialog />
     </div>
   </div>
 </template>

@@ -53,6 +53,8 @@ import { useEvents } from '@/stores/events'
 import { useToast } from '@/stores/toast'
 import { useTabs } from '@/stores/tabs'
 import { useClipboard } from '@/stores/clipboard'
+import { useUI } from '@/stores/ui'
+import { maybeShareText } from '@/lib/shareLink'
 
 const props = defineProps<{ pane: Pane; focused: boolean; split: boolean }>()
 const emit = defineEmits<{ focus: [] }>()
@@ -64,6 +66,14 @@ const events = useEvents()
 const toast = useToast()
 const tabs = useTabs()
 const clip = useClipboard()
+const ui = useUI()
+const SHARE_KEY = isMacShortcut() ? '⌘⇧O' : 'Ctrl+Shift+O'
+function isMacShortcut() {
+  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+}
+function openShare(text = '') {
+  ui.openShare(text)
+}
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl+'
@@ -557,12 +567,17 @@ function onDirDrop(e: Entry, ev: DragEvent) {
 // ---- 菜单 ----
 function entryMenu(list: Entry[]): MenuItem[] {
   if (!list.length) {
-    if (isRoot.value) return [{ label: t('files.refresh'), icon: 'refresh', run: () => load(true) }, { label: t('storages.add'), icon: 'plus', run: () => router.push({ name: 'storages', query: { add: '1' } }) }]
+    if (isRoot.value) return [
+      { label: t('shareOpen.menu'), icon: 'link', hint: SHARE_KEY, run: () => openShare() },
+      { label: t('files.refresh'), icon: 'refresh', run: () => load(true) },
+      { label: t('storages.add'), icon: 'plus', run: () => router.push({ name: 'storages', query: { add: '1' } }) },
+    ]
     return [
       { label: t('files.newFolder'), icon: 'folder-plus', disabled: !canWriteHere.value, run: newFolder },
       { label: t('files.uploadFiles'), icon: 'file-upload', disabled: !canWriteHere.value, run: pickFiles },
       { label: t('files.uploadFolder'), icon: 'folder-upload', disabled: !canWriteHere.value, run: pickFolder },
       { label: t('browser.paste'), icon: 'paste', hint: MOD + 'V', disabled: !canWriteHere.value || !clip.items.length, run: pasteInternal },
+      { label: t('shareOpen.menu'), icon: 'link', hint: SHARE_KEY, run: () => openShare() },
       { separator: true },
       { label: t('browser.cardView'), icon: 'grid', checked: dv.value.view === 'card', run: () => setView({ view: 'card' }) },
       { label: t('browser.listView'), icon: 'list', checked: dv.value.view === 'list', run: () => setView({ view: 'list' }) },
@@ -720,7 +735,16 @@ function gridColumns(): number {
   return Math.max(1, getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length)
 }
 function onPaste(ev: ClipboardEvent) {
-  if (!props.focused || busyElsewhere(ev.target) || isRoot.value) return
+  if (!props.focused || busyElsewhere(ev.target)) return
+  const text = ev.clipboardData?.getData('text/plain') || ''
+  if (!ev.clipboardData?.files?.length && maybeShareText(text)) {
+    ev.preventDefault()
+    if (pendingPaste) clearTimeout(pendingPaste)
+    pendingPaste = null
+    void pasteShare(text)
+    return
+  }
+  if (isRoot.value) return
   const files = Array.from(ev.clipboardData?.files || [])
   if (files.length) {
     ev.preventDefault()
@@ -730,6 +754,17 @@ function onPaste(ev: ClipboardEvent) {
     return
   }
   if (!pendingPaste && clip.items.length) void pasteInternal()
+}
+/** 粘贴的文本里有分享链接时打开「打开分享链接」对话框；不是分享链接时按原逻辑粘贴应用内剪贴板。 */
+async function pasteShare(text: string) {
+  let found = false
+  try {
+    found = (await Api.parseShare(text)).length > 0
+  } catch {
+    found = false
+  }
+  if (found) openShare(text)
+  else if (clip.items.length && !isRoot.value) void pasteInternal()
 }
 // 按住 ⌘ / Ctrl 滚动滚轮调卡片大小
 function onWheel(ev: WheelEvent) {
@@ -854,6 +889,7 @@ defineExpose({ load, setView, cwd })
         <template v-if="!isRoot">
           <Menu v-if="dv.view === 'card'" :items="sortItems" align="end" :width="180"><IconBtn icon="sort" :size="16" :label="$t('files.sort')" /></Menu>
         </template>
+        <IconBtn icon="link" :size="16" :label="$t('shareOpen.title') + '（' + SHARE_KEY + '）'" data-open-share @click="openShare()" />
         <IconBtn icon="refresh" :size="16" :label="$t('browser.refresh')" @click="load(true)" />
       </template>
     </div>
