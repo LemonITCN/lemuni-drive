@@ -17,6 +17,7 @@ import cn.lemonit.lemunidrive.transfer.TransferService
 class LemuniDriveApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        cn.lemonit.lemunidrive.ui.theme.AppearanceStore.init(this)
         TransferService.ensureChannel(this)
         TransferManager.init(this)
         TasksRepo.init(this)

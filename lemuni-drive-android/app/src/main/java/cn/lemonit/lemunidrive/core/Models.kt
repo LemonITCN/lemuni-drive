@@ -24,9 +24,14 @@ data class Entry(
     val driver: String,
     val status: String,
     val hashes: Map<String, String>,
+    /** 驱动私有的展示信息（vfs.Entry.Extra）：账号型存储的桶有 region、storage_class、created。只取字符串与数字。 */
+    val extra: Map<String, String> = emptyMap(),
 ) {
     val isStorage get() = kind == "storage" || kind == "remote"
     val needsLogin get() = status == "auth_expired" || status == "needs_login"
+    val region get() = extra["region"].orEmpty()
+    val storageClass get() = extra["storage_class"].orEmpty()
+    val created: Instant? get() = parseTime(extra["created"])
 
     companion object {
         fun from(j: JsonElement?): Entry = Entry(
@@ -41,6 +46,7 @@ data class Entry(
             driver = j["driver"].str,
             status = j["status"].str,
             hashes = j["hashes"].obj.mapValues { it.value.str },
+            extra = j["extra"].obj.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.let { k to v.str } }.toMap(),
         )
     }
 }
@@ -81,7 +87,16 @@ data class Field(
     }
 }
 
-data class AuthInfo(val modes: List<String>, val modeField: String, val webviewModes: List<String>)
+/**
+ * 交互授权声明。modeActions：登录方式 → 动作（qrcode / webview / paste_cookie / paste_token / device / authorize / none），
+ * 界面用它决定登录按钮的文字与图标；内核还没有这个键时为空，界面按方式名推断。
+ */
+data class AuthInfo(
+    val modes: List<String>,
+    val modeField: String,
+    val webviewModes: List<String>,
+    val modeActions: Map<String, String> = emptyMap(),
+)
 
 data class DriverInfo(
     val id: String,
@@ -101,7 +116,9 @@ data class DriverInfo(
         fun from(j: JsonElement?) = DriverInfo(
             id = j["id"].str, name = j["name"].str, nameEn = j["name_en"].str, group = j["group"].str,
             fields = j["fields"].arr.map(Field::from),
-            auth = (j["auth"] as? JsonObject)?.let { AuthInfo(it["modes"].strings, it["mode_field"].str, it["webview_modes"].strings) },
+            auth = (j["auth"] as? JsonObject)?.let {
+                AuthInfo(it["modes"].strings, it["mode_field"].str, it["webview_modes"].strings, it["mode_actions"].obj.mapValues { a -> a.value.str })
+            },
             adminOnly = j["admin_only"].bool, hidden = j["hidden"].bool, accountField = j["account_field"].str,
         )
     }

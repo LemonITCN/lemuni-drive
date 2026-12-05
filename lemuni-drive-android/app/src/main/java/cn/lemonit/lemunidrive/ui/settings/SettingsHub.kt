@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Public
@@ -47,6 +48,7 @@ import cn.lemonit.lemunidrive.ui.tokens.TokensScreen
  * 顺序与桌面端设置窗口一致；手机上没有挂载、账号与审计（spec §14.3）。
  */
 enum class SettingsPage(val label: Int, val icon: ImageVector, val group: Int) {
+    APPEARANCE(R.string.settings_appearance, Icons.Outlined.Palette, R.string.settings_group_app),
     GENERAL(R.string.settings_general, Icons.Outlined.Settings, R.string.settings_group_app),
     STORAGES(R.string.nav_storages, Icons.Outlined.Storage, R.string.settings_group_storage),
     REMOTES(R.string.nav_remotes, Icons.Outlined.Dns, R.string.settings_group_storage),
@@ -59,7 +61,7 @@ enum class SettingsPage(val label: Int, val icon: ImageVector, val group: Int) {
 private val listOrder = listOf(
     SettingsPage.STORAGES, SettingsPage.REMOTES,
     SettingsPage.SERVER, SettingsPage.TOKENS,
-    SettingsPage.GENERAL, SettingsPage.ADVANCED, SettingsPage.ABOUT,
+    SettingsPage.APPEARANCE, SettingsPage.GENERAL, SettingsPage.ADVANCED, SettingsPage.ABOUT,
 )
 
 /**
@@ -68,12 +70,12 @@ private val listOrder = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsHub(twoPane: Boolean, page: SettingsPage?, onPage: (SettingsPage?) -> Unit) {
+fun SettingsHub(twoPane: Boolean, page: SettingsPage?, navigationIcon: (@Composable () -> Unit)? = null, onPage: (SettingsPage?) -> Unit) {
     if (twoPane) {
         val current = page ?: SettingsPage.STORAGES
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(300.dp).fillMaxHeight()) {
-                SettingsList(current) { onPage(it) }
+                SettingsList(current, null) { onPage(it) }
             }
             VerticalDivider()
             Box(Modifier.weight(1f)) { SettingsPageContent(current, null) }
@@ -81,7 +83,7 @@ fun SettingsHub(twoPane: Boolean, page: SettingsPage?, onPage: (SettingsPage?) -
         return
     }
     if (page == null) {
-        SettingsList(null) { onPage(it) }
+        SettingsList(null, navigationIcon) { onPage(it) }
         return
     }
     BackHandler { onPage(null) }
@@ -93,6 +95,7 @@ fun SettingsHub(twoPane: Boolean, page: SettingsPage?, onPage: (SettingsPage?) -
 @Composable
 private fun SettingsPageContent(page: SettingsPage, nav: (@Composable () -> Unit)?) {
     when (page) {
+        SettingsPage.APPEARANCE -> AppearanceScreen(nav)
         SettingsPage.GENERAL -> GeneralSettingsScreen(nav)
         SettingsPage.STORAGES -> StoragesScreen(nav)
         SettingsPage.REMOTES -> RemotesScreen(nav)
@@ -105,8 +108,8 @@ private fun SettingsPageContent(page: SettingsPage, nav: (@Composable () -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsList(selected: SettingsPage?, onPick: (SettingsPage) -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }) }) { pad ->
+private fun SettingsList(selected: SettingsPage?, navigationIcon: (@Composable () -> Unit)?, onPick: (SettingsPage) -> Unit) {
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, navigationIcon = { navigationIcon?.invoke() }) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             var lastGroup = 0
             listOrder.forEach { p ->

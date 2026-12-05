@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.Add
@@ -89,6 +94,11 @@ import cn.lemonit.lemunidrive.ui.files.OverflowMenu
 import cn.lemonit.lemunidrive.ui.files.MenuAction
 import cn.lemonit.lemunidrive.ui.theme.StatusColors
 
+/** 从别处（侧栏「添加存储」）请求打开添加存储。 */
+object StorageRequests {
+    var add by androidx.compose.runtime.mutableStateOf(false)
+}
+
 /** 存储管理：列表与状态、添加（选驱动 → 按驱动表单填写 → 需要时交互登录）、编辑、测试、重新登录、停用、删除。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +124,13 @@ fun StoragesScreen(navigationIcon: (@Composable () -> Unit)? = null) {
         }
     }
     LaunchedEffect(Unit) { Kernel.events.collect { if (it.type == "storage.status") key++ } }
+    // 侧栏「添加存储」跳到这里时直接打开驱动选择
+    LaunchedEffect(StorageRequests.add) {
+        if (StorageRequests.add) {
+            picking = true
+            StorageRequests.add = false
+        }
+    }
 
     val zh = isZh()
     fun driverOf(id: String) = drivers.firstOrNull { it.id == id }
@@ -336,7 +353,8 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
 
     fun startLogin() {
         err = null
-        if (s == null || !modeChanged) {
+        // 内核支持带未保存配置登录时（mode_actions 同批加入），换了方式也直接登录，不必先保存
+        if (s == null || !modeChanged || DriverForm.supportsLoginWithConfig(auth)) {
             login = true; return
         }
         // 编辑时换了登录方式：重新登录按已保存的配置进行，先只保存登录方式
@@ -349,7 +367,7 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
     }
 
     val loginBar = if (needAuth) LoginBar(
-        label = loginLabel(DriverForm.loginAction(auth, mode)),
+        label = loginLabel(DriverForm.loginAction(auth, mode)), icon = loginIcon(DriverForm.loginAction(auth, mode)),
         state = DriverForm.loginState(editing, loggedInNow || authSession.isNotEmpty(), modeChanged, s?.needsLogin == true),
         account = account, busy = loginBusy, onClick = { startLogin() },
     ) else null
@@ -392,7 +410,8 @@ private fun StorageEditor(t: EditorTarget, existingNames: Set<String>, onDismiss
     }
     if (login) {
         LoginDialog(
-            storageId = s?.id, driver = d.id, config = if (s == null) DriverForm.authPrefill(fields, values) else null,
+            storageId = s?.id, driver = d.id,
+            config = if (s == null || (modeChanged && DriverForm.supportsLoginWithConfig(auth))) DriverForm.authPrefill(fields, values) else null,
             title = loginLabel(DriverForm.loginAction(auth, mode)) + " · " + d.name(zh),
             onDismiss = { login = false },
         ) { sid, acc ->
@@ -419,6 +438,15 @@ fun loginLabel(a: DriverForm.LoginAction): String = stringResource(
         DriverForm.LoginAction.AUTHORIZE -> R.string.login_btn_authorize
     },
 )
+
+/** 登录按钮图标（与文字同一套动作）。 */
+fun loginIcon(a: DriverForm.LoginAction): androidx.compose.ui.graphics.vector.ImageVector = when (a) {
+    DriverForm.LoginAction.QRCODE -> androidx.compose.material.icons.Icons.Outlined.QrCode2
+    DriverForm.LoginAction.WEBVIEW -> androidx.compose.material.icons.Icons.Outlined.Language
+    DriverForm.LoginAction.COOKIE, DriverForm.LoginAction.TOKEN -> androidx.compose.material.icons.Icons.Outlined.ContentPaste
+    DriverForm.LoginAction.DEVICE -> androidx.compose.material.icons.Icons.Outlined.Devices
+    DriverForm.LoginAction.AUTHORIZE -> androidx.compose.material.icons.Icons.Outlined.VerifiedUser
+}
 
 @Composable
 fun SwitchRow(label: String, checked: Boolean, info: String? = null, onChange: (Boolean) -> Unit) {

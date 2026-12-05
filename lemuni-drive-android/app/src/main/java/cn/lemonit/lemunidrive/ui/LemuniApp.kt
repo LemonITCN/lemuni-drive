@@ -1,43 +1,38 @@
 package cn.lemonit.lemunidrive.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.PermanentDrawerSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
@@ -47,15 +42,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.lemonit.lemunidrive.R
 import cn.lemonit.lemunidrive.core.Kernel
 import cn.lemonit.lemunidrive.core.KernelState
@@ -64,14 +62,19 @@ import cn.lemonit.lemunidrive.transfer.TransferManager
 import cn.lemonit.lemunidrive.ui.common.ErrorState
 import cn.lemonit.lemunidrive.ui.common.Toasts
 import cn.lemonit.lemunidrive.ui.files.FilesScreen
-import cn.lemonit.lemunidrive.ui.transfers.TransfersScreen
-import cn.lemonit.lemunidrive.ui.trash.TrashScreen
+import cn.lemonit.lemunidrive.ui.files.SPLIT_MIN_WIDTH
+import cn.lemonit.lemunidrive.ui.files.FilesViewModel
+import cn.lemonit.lemunidrive.ui.files.Workspace
 import cn.lemonit.lemunidrive.ui.settings.SettingsHub
 import cn.lemonit.lemunidrive.ui.settings.SettingsPage
+import cn.lemonit.lemunidrive.ui.storages.StorageRequests
+import cn.lemonit.lemunidrive.ui.theme.Lemuni
+import cn.lemonit.lemunidrive.ui.transfers.TransfersScreen
+import cn.lemonit.lemunidrive.ui.trash.TrashScreen
+import kotlinx.coroutines.launch
 
 /**
- * 主界面的页（docs/desktop.md §6.1 手机端：主界面是文件与传输，存储管理、远程服务器、对外服务、
- * MCP 令牌等「管」的功能都收进设置）。
+ * 主界面的页：文件（侧栏里的存储）、传输、回收站、设置（docs/desktop.md §6.1：「管」的功能都收进设置）。
  */
 enum class Dest(val label: Int, val icon: ImageVector) {
     FILES(R.string.nav_files, Icons.Outlined.Folder),
@@ -80,10 +83,6 @@ enum class Dest(val label: Int, val icon: ImageVector) {
     SETTINGS(R.string.nav_settings, Icons.Outlined.Settings),
 }
 
-/**
- * 自适应外壳：手机（宽度紧凑或横屏高度紧凑）底部导航 +「更多」；折叠屏展开 / 平板竖屏为侧边导航栏；
- * 平板横屏与大屏为常驻侧边栏，文件页右侧显示预览窗格。
- */
 @Composable
 fun LemuniApp(size: WindowSizeClass, openRequest: Dest?, onOpenHandled: () -> Unit) {
     val kernel by Kernel.state.collectAsState()
@@ -92,9 +91,9 @@ fun LemuniApp(size: WindowSizeClass, openRequest: Dest?, onOpenHandled: () -> Un
     val ctx = LocalContext.current
 
     when (val k = kernel) {
-        KernelState.Starting -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        KernelState.Starting -> Box(Modifier.fillMaxSize().background(Lemuni.colors.win), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(64.dp), tint = androidx.compose.ui.graphics.Color.Unspecified)
+                Icon(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(64.dp), tint = Color.Unspecified)
                 CircularProgressIndicator()
                 Text(stringResource(R.string.kernel_starting), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -104,124 +103,110 @@ fun LemuniApp(size: WindowSizeClass, openRequest: Dest?, onOpenHandled: () -> Un
                 ErrorState(stringResource(R.string.kernel_failed) + "\n" + k.message, { Kernel.retry(ctx) })
             }
         }
-        is KernelState.Running -> Shell(size, snackbar, openRequest, onOpenHandled)
+        is KernelState.Running -> {
+            val vm: FilesViewModel = viewModel()
+            val width = size.widthSizeClass
+            val compactHeight = size.heightSizeClass == WindowHeightSizeClass.Compact
+            // 手机（宽度紧凑或横屏高度紧凑）：侧栏收进抽屉；其余（折叠屏展开、平板）：常驻侧栏
+            MainLayout(vm.ws, permanentSidebar = width != WindowWidthSizeClass.Compact && !compactHeight, snackbar, openRequest, onOpenHandled)
+        }
     }
 }
 
+/**
+ * 主布局：侧栏（常驻或抽屉）+ 主区。主区是文件页（一个或两个窗格）、传输、回收站或设置。
+ * 与内核无关，截图自测直接用它。
+ */
 @Composable
-private fun Shell(size: WindowSizeClass, snackbar: SnackbarHostState, openRequest: Dest?, onOpenHandled: () -> Unit) {
-    var dest by rememberSaveable { mutableStateOf(Dest.FILES) }
+fun MainLayout(
+    ws: Workspace,
+    permanentSidebar: Boolean,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    openRequest: Dest? = null,
+    onOpenHandled: () -> Unit = {},
+    initialDest: Dest = Dest.FILES,
+    drawerOpen: Boolean = false,
+) {
+    var dest by rememberSaveable { mutableStateOf(initialDest) }
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     LaunchedEffect(openRequest) {
         if (openRequest != null) {
             dest = openRequest; onOpenHandled()
         }
     }
+    // 从设置回到文件时刷新侧栏（可能刚添加或删除了存储）
+    LaunchedEffect(dest) { if (dest == Dest.FILES && ws.storagesLoaded) ws.loadStorages() }
     val local by TransferManager.items.collectAsState()
     val tasks by TasksRepo.tasks.collectAsState()
     val active = local.count { it.active } + tasks.count { it.active }
+    val drawer = rememberDrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-    val width = size.widthSizeClass
-    val compactHeight = size.heightSizeClass == WindowHeightSizeClass.Compact
-    val layout = when {
-        width == WindowWidthSizeClass.Expanded && !compactHeight -> Layout.DRAWER
-        width == WindowWidthSizeClass.Compact || compactHeight -> Layout.BOTTOM
-        else -> Layout.RAIL
-    }
-
-    @Composable
-    fun page(d: Dest) {
-        when (d) {
-            Dest.FILES -> FilesScreen(
-                twoPane = width == WindowWidthSizeClass.Expanded,
-                onOpenStorages = { settingsPage = SettingsPage.STORAGES; dest = Dest.SETTINGS },
-            )
-            Dest.TRANSFERS -> TransfersScreen()
-            Dest.TRASH -> TrashScreen()
-            Dest.SETTINGS -> SettingsHub(twoPane = layout != Layout.BOTTOM, page = settingsPage) { settingsPage = it }
-        }
-    }
-
-    @Composable
-    fun badgeIcon(d: Dest) {
-        if (d == Dest.TRANSFERS && active > 0) BadgedBox(badge = { Badge { Text(active.toString()) } }) { Icon(d.icon, null) }
-        else Icon(d.icon, null)
-    }
-
-    // 子页面（设置里的各页）自己处理返回；这里只负责回到文件页
     BackHandler(enabled = dest != Dest.FILES) { dest = Dest.FILES }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
-    Box(Modifier.fillMaxSize()) {
-        when (layout) {
-            Layout.BOTTOM -> Scaffold(
-                contentWindowInsets = WindowInsets(0),
-                bottomBar = {
-                    NavigationBar {
-                        Dest.entries.forEach { d ->
-                            NavigationBarItem(
-                                selected = dest == d,
-                                onClick = {
-                                    // 在设置里再点一次「设置」回到设置列表
-                                    if (d == Dest.SETTINGS && dest == Dest.SETTINGS) settingsPage = null
-                                    dest = d
-                                },
-                                icon = { badgeIcon(d) }, label = { Text(stringResource(d.label)) },
-                            )
-                        }
-                    }
-                },
-            ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { page(dest) } }
-            Layout.RAIL -> Row(Modifier.fillMaxSize()) {
-                NavigationRail(Modifier.fillMaxHeight()) {
-                    Spacer(Modifier.height(8.dp))
-                    Dest.entries.filter { it != Dest.SETTINGS }.forEach { d ->
-                        NavigationRailItem(
-                            selected = dest == d, onClick = { dest = d },
-                            icon = { badgeIcon(d) }, label = { Text(stringResource(d.label), maxLines = 1) },
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    NavigationRailItem(
-                        selected = dest == Dest.SETTINGS, onClick = { dest = Dest.SETTINGS },
-                        icon = { Icon(Dest.SETTINGS.icon, null) }, label = { Text(stringResource(Dest.SETTINGS.label), maxLines = 1) },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
-                VerticalDivider()
-                Box(Modifier.weight(1f)) { page(dest) }
+    fun go(d: Dest) {
+        if (d == Dest.SETTINGS && dest == Dest.SETTINGS) settingsPage = null
+        dest = d
+        scope.launch { drawer.close() }
+    }
+
+    val sidebar: @Composable (Modifier, androidx.compose.ui.unit.Dp) -> Unit = { mod, w ->
+        Sidebar(
+            ws, dest, active,
+            onStorage = { name, other ->
+                dest = Dest.FILES
+                ws.openStorage(name, if (other && ws.split) 1 - ws.focused else ws.focused)
+                scope.launch { drawer.close() }
+            },
+            onDest = { go(it) },
+            onAddStorage = { settingsPage = SettingsPage.STORAGES; StorageRequests.add = true; go(Dest.SETTINGS) },
+            modifier = mod, width = w,
+        )
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val windowW = maxWidth
+        // 平板 / 折叠屏可分屏；窗口不够宽（折叠屏展开）时分屏期间侧栏收进抽屉，把宽度让给两个窗格
+        val canSplit = permanentSidebar && windowW >= SPLIT_MIN_WIDTH
+        val showSidebar = permanentSidebar && !(dest == Dest.FILES && ws.split && windowW < 1000.dp)
+        val menuButton: (@Composable () -> Unit)? = if (showSidebar) null else ({
+            IconButton(onClick = { scope.launch { drawer.open() } }) {
+                if (active > 0) BadgedBox(badge = { Badge { Text(active.toString()) } }) { Icon(Icons.Outlined.Menu, stringResource(R.string.common_menu)) }
+                else Icon(Icons.Outlined.Menu, stringResource(R.string.common_menu))
             }
-            Layout.DRAWER -> Row(Modifier.fillMaxSize()) {
-                PermanentDrawerSheet(Modifier.width(248.dp)) {
-                    Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp)) {
-                        Row(Modifier.padding(horizontal = 8.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.Unspecified)
-                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 10.dp))
-                        }
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            listOf(Dest.FILES, Dest.TRANSFERS, Dest.TRASH).forEach { d ->
-                                NavigationDrawerItem(
-                                    label = { Text(stringResource(d.label)) },
-                                    icon = { Icon(d.icon, null) },
-                                    badge = { if (d == Dest.TRANSFERS && active > 0) Text(active.toString()) },
-                                    selected = d == dest, onClick = { dest = d },
-                                )
-                            }
-                        }
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        NavigationDrawerItem(
-                            label = { Text(stringResource(Dest.SETTINGS.label)) },
-                            icon = { Icon(Dest.SETTINGS.icon, null) },
-                            selected = dest == Dest.SETTINGS, onClick = { dest = Dest.SETTINGS },
-                            modifier = Modifier.padding(bottom = 12.dp),
-                        )
-                    }
-                }
-                VerticalDivider()
-                Box(Modifier.weight(1f)) { page(dest) }
+        })
+
+        val content: @Composable () -> Unit = {
+            when (dest) {
+                Dest.FILES -> FilesScreen(
+                    ws, sidePreview = showSidebar && !ws.split, canSplit = canSplit,
+                    onOpenStorages = { settingsPage = SettingsPage.STORAGES; dest = Dest.SETTINGS },
+                    onAddStorage = { settingsPage = SettingsPage.STORAGES; StorageRequests.add = true; dest = Dest.SETTINGS },
+                    navigationIcon = menuButton,
+                )
+                Dest.TRANSFERS -> TransfersScreen(menuButton)
+                Dest.TRASH -> TrashScreen(menuButton)
+                Dest.SETTINGS -> SettingsHub(twoPane = permanentSidebar, page = settingsPage, navigationIcon = menuButton) { settingsPage = it }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (layout == Layout.BOTTOM) 88.dp else 16.dp))
+
+        Box(Modifier.fillMaxSize().background(Lemuni.colors.win)) {
+            if (showSidebar) {
+                Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    sidebar(Modifier, 248.dp)
+                    VerticalDivider(color = Lemuni.colors.line)
+                    Box(Modifier.weight(1f)) { content() }
+                }
+            } else {
+                ModalNavigationDrawer(
+                    drawerState = drawer,
+                    drawerContent = { ModalDrawerSheet(drawerContainerColor = Lemuni.colors.side, modifier = Modifier.width(280.dp)) { sidebar(Modifier.safeDrawingPadding(), 280.dp) } },
+                ) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) { content() }
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp))
+        }
     }
 }
-
-private enum class Layout { BOTTOM, RAIL, DRAWER }

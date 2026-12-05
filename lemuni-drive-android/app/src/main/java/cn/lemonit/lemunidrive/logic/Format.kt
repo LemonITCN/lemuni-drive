@@ -55,6 +55,22 @@ object Format {
     }
 
     /**
+     * 卡片与列表里的短时间：今天只显示时间，今年显示「月日 时间」，更早显示「年月日」。
+     */
+    fun shortTime(t: Instant?, locale: Locale, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()): String {
+        if (t == null || t.epochSecond < 315532800) return "—"
+        val d = t.atZone(zone)
+        val n = now.atZone(zone)
+        val zh = locale.language == "zh"
+        val pattern = when {
+            d.toLocalDate() == n.toLocalDate() -> "HH:mm"
+            d.year == n.year -> if (zh) "M月d日 HH:mm" else "MMM d, HH:mm"
+            else -> if (zh) "yyyy年M月d日" else "MMM d, yyyy"
+        }
+        return d.format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
+
+    /**
      * 交互授权的轮询间隔（vfs.AuthStep.PollAfter）：Go 的 time.Duration 是纳秒；兼容秒与毫秒，夹在 1~10 秒。
      */
     fun pollDelayMs(v: Long): Long {

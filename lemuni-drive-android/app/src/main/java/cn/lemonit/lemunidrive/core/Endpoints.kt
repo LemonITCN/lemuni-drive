@@ -19,9 +19,12 @@ fun Api.updateStorage(id: Long, body: JsonObject): StorageInfo = StorageInfo.fro
 fun Api.removeStorage(id: Long) { delete("/storages/$id") }
 fun Api.testStorage(id: Long): JsonElement? = post("/storages/$id/test")
 
-/** 开始交互授权：已保存的存储给 id，新存储给 driver 与登录前需要的配置（如登录方式）。 */
+/**
+ * 开始交互授权：已保存的存储给 id，新存储给 driver 与登录前需要的配置（如登录方式）。
+ * 已保存的存储也可以带 config：表单里尚未保存的改动（例如换了登录方式），内核按它登录，不必先保存。
+ */
 fun Api.loginStart(id: Long?, driver: String?, config: Map<String, Any?>?): Pair<String, AuthStep> {
-    val r = if (id != null && id > 0) post("/storages/$id/login/start")
+    val r = if (id != null && id > 0) post("/storages/$id/login/start", if (config.isNullOrEmpty()) JsonObject(emptyMap()) else jsonOf("config" to config))
     else post("/storages/login/start", jsonOf("driver" to driver, "config" to (config ?: emptyMap<String, Any?>())))
     return r["session"].str to AuthStep.from(r["step"])
 }
