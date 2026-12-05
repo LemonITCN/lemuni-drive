@@ -64,6 +64,9 @@ type fakeDrive struct {
 	usedTokens     map[string]int // access_token → 业务请求次数
 	failNextPut    int            // 让接下来若干次分片上传返回 503
 
+	// 分享链接（share_fake_test.go）
+	pub *pubShares
+
 	// 扫码登录状态（测试直接改）
 	qrStatus   string
 	qrBizExt   string
@@ -217,6 +220,9 @@ func (f *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 		f.token(w, req)
 		return
 	}
+	if f.servePublicShare(w, r, path, req) {
+		return
+	}
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if tok == "" || tok != f.accessToken {
 		apiErr(w, 401, "AccessTokenInvalid", "AccessToken is invalid")
@@ -248,6 +254,9 @@ func (f *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f.usedTokens[tok]++
+	if f.serveShareAuthed(w, r, path, req) {
+		return
+	}
 	if d, ok := req["drive_id"].(string); ok && d != fakeDrive1 && d != fakeDrive2 {
 		apiErr(w, 404, "NotFound.Drive", "drive not found")
 		return

@@ -450,6 +450,12 @@ type bodyFunc func(token string) (any, error)
 
 // call 发送业务接口请求。idempotent 为 false 时网络错误（请求可能已送达）不重试。
 func (s *storage) call(ctx context.Context, op, p, path string, body any, out any, idempotent bool) error {
+	return s.callH(ctx, op, p, path, body, out, idempotent, nil)
+}
+
+// callH 与 call 相同，另外附加请求头 extra（分享转存要带 X-Share-Token）。
+// extra 是函数时每次发送前取值（分享令牌可能在重试之间被重新换取）。
+func (s *storage) callH(ctx context.Context, op, p, path string, body any, out any, idempotent bool, extra func() http.Header) error {
 	base := s.ep.Open
 	if s.isWeb() {
 		base = s.ep.API
@@ -479,6 +485,13 @@ func (s *storage) call(ctx context.Context, op, p, path string, body any, out an
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+tok)
+		if extra != nil {
+			for k, vs := range extra() {
+				for _, v := range vs {
+					req.Header.Add(k, v)
+				}
+			}
+		}
 		var sig string
 		if s.isWeb() {
 			dev, sg, err := s.ensureSession(ctx, tok)
@@ -507,6 +520,10 @@ func (s *storage) call(ctx context.Context, op, p, path string, body any, out an
 			}
 			return netErr(op, p, err)
 		}
+		if looksLikeChallenge(data) {
+			// 风控拦截页（滑块 / 验证码），不重试、不绕过。
+			return verificationErr(op, p)
+		}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			if out != nil && len(bytes.TrimSpace(data)) > 0 {
 				if err := json.Unmarshal(data, out); err != nil {
@@ -516,6 +533,9 @@ func (s *storage) call(ctx context.Context, op, p, path string, body any, out an
 			return nil
 		}
 		ae := parseAPIError(resp.StatusCode, data)
+		if isVerificationCode(ae.Code) {
+			return verificationErr(op, p)
+		}
 		switch ae.Code {
 		case "AccessTokenInvalid", "AccessTokenExpired", "I400JD":
 			if !refreshed {
@@ -534,7 +554,8 @@ func (s *storage) call(ctx context.Context, op, p, path string, body any, out an
 				continue
 			}
 		}
-		if (resp.StatusCode == 429 || resp.StatusCode >= 500 || ae.Code == "TooManyRequests") && attempt < maxAttempts-1 {
+		// 5xx 时请求可能已经执行，非幂等请求（复制、转存）不重试；429 表示没有执行，可以重试。
+		if (resp.StatusCode == 429 || (resp.StatusCode >= 500 && idempotent) || ae.Code == "TooManyRequests") && attempt < maxAttempts-1 {
 			if backoff(ctx, attempt, retryAfter(resp.Header)) == nil {
 				continue
 			}
