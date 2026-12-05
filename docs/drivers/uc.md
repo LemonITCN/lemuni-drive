@@ -34,7 +34,14 @@
 
 同 [quark.md](quark.md)。
 
+## 分享链接
+
+与夸克共用实现（[quark.md](quark.md)「分享链接」），只是接口根地址（`pc-api.uc.cn`）与 `pr=UCBrowser` 不同。
+- 域名：`drive.uc.cn`；链接形如 `https://drive.uc.cn/s/<id>?public=1`（`public` 参数忽略），提取码参数与子目录片段同夸克。规范化地址 `https://drive.uc.cn/s/<id>`。
+- 待确认：UC 的分享页接口是否与夸克完全同参（`share/sharepage/token|detail|save`）没有用真实链接验证过；手测命令把 `QUARK` 换成 `UC`、`./internal/drivers/quark/` 换成 `./internal/drivers/uc/` 即可（`TestManualShare`）。
+
 ## 测试
 
 - `uc_test.go`：用与夸克共用的模拟服务端（`quarkfake`，按 UC 的 `pr` 参数校验）跑 `vfstest.Run`，并检查 UC 不提供扫码方式。
+- `share_test.go`：UC 分享链接解析表，以及按 UC 参数跑一遍匿名浏览、提取码与转存。
 - 真实账号：按 `scripts/manual/uc.sh` 说明把 Cookie 写进 `.secrets/uc.json`，`login` 校验后 `test`。

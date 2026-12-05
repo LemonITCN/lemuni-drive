@@ -8,6 +8,7 @@ import (
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/netdisk/manualtest"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/quark"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/quark/sharemanual"
 )
 
 func TestManualLogin(t *testing.T) {
@@ -15,3 +16,7 @@ func TestManualLogin(t *testing.T) {
 }
 
 func TestManualConformance(t *testing.T) { manualtest.Conformance(t, "UC", quark.NewDriver(Variant())) }
+
+// TestManualShare 用真实分享链接手测：LEMUNI_MANUAL_SHARE_URL（+ LEMUNI_MANUAL_SHARE_PWD），
+// 列出后转存一个条目到 /lemuni-share-test/<时间>/，核对后删除（见 quark/sharemanual）。
+func TestManualShare(t *testing.T) { sharemanual.Run(t, "UC", quark.NewDriver(Variant())) }
