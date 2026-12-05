@@ -683,3 +683,50 @@ func TestAuditIDsAndRecords(t *testing.T) {
 }
 
 var _ = store.ErrNotFound
+
+func TestDeleteInfo(t *testing.T) {
+	env := enginetest.New(t)
+	env.Add(t, "emu", "memplain", map[string]any{"bucket": enginetest.UniqueBucket()})
+	env.Add(t, "nat", "memtrash", map[string]any{"bucket": enginetest.UniqueBucket()})
+	env.Put(t, "/emu/a.txt", "a")
+	env.Put(t, "/nat/a.txt", "a")
+	env.Put(t, "/nat/nodir/b.txt", "b")
+	get := func(p *engine.Principal, paths ...string) engine.DeleteInfo {
+		t.Helper()
+		info, err := env.Engine.DeleteInfo(ctx, p, paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	if i := get(enginetest.Owner, "/emu/a.txt"); i.Mode != engine.TrashEmulated || i.Days != 30 || !i.CanPurge {
+		t.Fatalf("模拟回收站：%+v", i)
+	}
+	if i := get(enginetest.Owner, "/nat/a.txt"); i.Mode != engine.TrashNative {
+		t.Fatalf("自带回收站：%+v", i)
+	}
+	if i := get(enginetest.Owner, "/nat/nodir/b.txt"); i.Mode != engine.TrashEmulated {
+		t.Fatalf("驱动声明不能进自带回收站：%+v", i)
+	}
+	if i := get(enginetest.Owner, "/nat/a.txt", "/emu/a.txt"); i.Mode != engine.TrashMixed || len(i.Items) != 2 || i.Items[1].Mode != engine.TrashEmulated {
+		t.Fatalf("混合：%+v", i)
+	}
+	tok := &engine.Principal{LocalOwner: true, Source: engine.SourceMCP, TokenID: 1,
+		Token: &engine.TokenScope{Storages: []engine.PathGrant{{Path: "/", Perm: engine.PermDelete}}}}
+	if i := get(tok, "/emu/a.txt"); i.CanPurge {
+		t.Fatalf("令牌没有 purge 却能彻底删除：%+v", i)
+	}
+	if err := env.Store.SetSetting(ctx, engine.SettingTrashDays, 0); err != nil {
+		t.Fatal(err)
+	}
+	if i := get(enginetest.Owner, "/nat/a.txt"); i.Mode != engine.TrashOff || i.Days != 0 {
+		t.Fatalf("回收站关闭：%+v", i)
+	}
+	if _, err := env.Engine.DeleteInfo(ctx, enginetest.Owner, nil); err == nil {
+		t.Fatal("空列表应报错")
+	}
+	// 只读说明，不删除
+	if env.Get(t, "/emu/a.txt") != "a" {
+		t.Fatal("DeleteInfo 删除了文件")
+	}
+}

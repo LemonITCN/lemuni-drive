@@ -308,3 +308,48 @@ func (e *Engine) PurgeExpiredTrash(ctx context.Context) (int, error) {
 	}
 	return n, nil
 }
+
+// DeleteInfo 给界面在删除确认框里说明：每个条目「移到回收站」时进网盘自带回收站还是 LemuniDrive 模拟的回收站，
+// 以及调用者能否彻底删除。需要 delete 权限；不实际删除任何东西。
+func (e *Engine) DeleteInfo(ctx context.Context, p *Principal, paths []string) (DeleteInfo, error) {
+	a, err := e.access(ctx, p)
+	if err != nil {
+		return DeleteInfo{}, err
+	}
+	if len(paths) == 0 || len(paths) > 1000 {
+		return DeleteInfo{}, vfs.Errorf("delete", "", vfs.ErrInvalidPath, "条目数量必须在 1 到 1000 之间")
+	}
+	out := DeleteInfo{CanPurge: true, Items: make([]DeleteInfoItem, 0, len(paths))}
+	for i, path := range paths {
+		l, err := e.locate(ctx, a, path, PermDelete)
+		if err != nil {
+			return DeleteInfo{}, err
+		}
+		it := DeleteInfoItem{Path: l.uni(l.inner), Days: e.trashDays(ctx, l.inst), CanPurge: a.canPurge(l.inst, l.uni(l.inner))}
+		switch {
+		case it.Days == 0:
+			it.Mode = TrashOff
+		default:
+			it.Mode = TrashEmulated
+			if st, err := l.storage(ctx); err == nil {
+				if _, ok := st.(vfs.Trasher); ok {
+					it.Mode = TrashNative
+					if c, ok := st.(vfs.NativeTrashChecker); ok && !c.NativeTrash(ctx, l.inner) {
+						it.Mode = TrashEmulated
+					}
+				}
+			}
+		}
+		if i == 0 {
+			out.Mode = it.Mode
+		} else if out.Mode != it.Mode {
+			out.Mode = TrashMixed
+		}
+		if it.Days > 0 && (out.Days == 0 || it.Days < out.Days) {
+			out.Days = it.Days
+		}
+		out.CanPurge = out.CanPurge && it.CanPurge
+		out.Items = append(out.Items, it)
+	}
+	return out, nil
+}

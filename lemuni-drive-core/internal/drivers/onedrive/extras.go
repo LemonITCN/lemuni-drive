@@ -323,3 +323,9 @@ func (s *Storage) Test(ctx context.Context) error {
 	_, err := s.Stat(ctx, "/")
 	return err
 }
+
+// NativeTrash 见 vfs.NativeTrashChecker：只有个人账户的回收站能通过接口恢复。
+func (s *Storage) NativeTrash(ctx context.Context, _ string) bool {
+	_, typ, err := s.driveMeta(ctx)
+	return err == nil && typ == "personal"
+}

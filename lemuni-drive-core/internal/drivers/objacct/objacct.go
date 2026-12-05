@@ -677,3 +677,6 @@ func (f *FS) Purge(ctx context.Context, ref string) error {
 	}
 	return nil
 }
+
+// NativeTrash 见 vfs.NativeTrashChecker：账号型存储的回收站是桶内 /.lemuni-trash，不是对象存储自带的。
+func (f *FS) NativeTrash(context.Context, string) bool { return false }

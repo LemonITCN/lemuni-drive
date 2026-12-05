@@ -298,6 +298,38 @@ type TrashItem struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// 删除前给界面看的回收站方式（DeleteInfo 的 Mode / DeleteInfoItem.Mode）。
+const (
+	// TrashNative 进网盘自带的回收站（百度、阿里云盘等）；在网盘官方客户端的回收站里也能看到。
+	TrashNative = "native"
+	// TrashEmulated 网盘没有可用的回收站，由 LemuniDrive 移到存储里的隐藏目录 /.lemuni-trash 模拟；
+	// 文件仍在存储里、仍占空间，保留期满后才真正删除，在网盘官方客户端 / 控制台里能看到这个目录。
+	TrashEmulated = "emulated"
+	// TrashOff 回收站保留天数为 0：删除即彻底删除。
+	TrashOff = "off"
+	// TrashMixed 多个条目方式不同（只用于汇总的 Mode）。
+	TrashMixed = "mixed"
+)
+
+// DeleteInfo 是删除前的说明（POST /fs/delete-info）：每个条目删除时进哪种回收站、能否彻底删除。
+type DeleteInfo struct {
+	// Mode 汇总：全部相同时为该方式，否则为 mixed。
+	Mode string `json:"mode"`
+	// Days 回收站保留天数（条目之间不同时取最小的非零值；全部关闭时为 0）。
+	Days int `json:"days"`
+	// CanPurge 调用者能否彻底删除全部条目。
+	CanPurge bool             `json:"can_purge"`
+	Items    []DeleteInfoItem `json:"items"`
+}
+
+// DeleteInfoItem 是一个条目的删除说明。
+type DeleteInfoItem struct {
+	Path     string `json:"path"`
+	Mode     string `json:"mode"`
+	Days     int    `json:"days"`
+	CanPurge bool   `json:"can_purge"`
+}
+
 // FS 是统一命名空间上的文件操作。所有路径都是统一路径；所有方法先做权限检查与审计。
 type FS interface {
 	List(ctx context.Context, p *Principal, path string, opt vfs.ListOptions) (ListResult, error)

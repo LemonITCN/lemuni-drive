@@ -367,6 +367,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Post("/fs/move", s.hMove)
 		r.Post("/fs/copy", s.hCopy)
 		r.Post("/fs/delete", s.hDelete)
+		r.Post("/fs/delete-info", s.hDeleteInfo)
 		r.Post("/fs/edit", s.hEdit)
 		r.Post("/fs/append", s.hAppend)
 		r.Get("/fs/hash", s.hHash)

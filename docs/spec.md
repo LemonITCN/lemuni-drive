@@ -247,6 +247,7 @@ lemuni-drive version
 ### 8.3 回收站
 
 - 删除默认进回收站：驱动实现 `Trasher` 时用原生回收站（百度、阿里云盘）；否则支持移动的存储移到 `/.lemuni-trash/<任务 ID>/原路径`；都不支持时（如只读、不支持移动的对象存储）对象存储用服务端复制到 `.lemuni-trash/` 前缀再删除。
+- 删除确认（各端界面一致）：删除操作统一叫「删除」，确认框有「移到回收站」（默认）与「彻底删除」两个按钮；回收站关闭（保留 0 天）时只有「彻底删除」，没有 purge 权限时没有「彻底删除」。确认框打开前调 `POST /api/v1/fs/delete-info {"paths": [...]}`（只读，需要 delete 权限），返回 `mode`（`native` 网盘自带回收站 / `emulated` LemuniDrive 模拟的回收站 / `off` 已关闭 / `mixed` 多个条目不同）、`days`、`can_purge` 与逐条 `items`；有 `emulated` 条目时「移到回收站」旁显示说明图标 i：该存储没有可用的自带回收站，文件会移到存储里的隐藏目录 `.lemuni-trash`，仍占用空间与费用，保留期满后才真正删除，在网盘官方客户端或控制台里能看到这个目录。驱动的自带回收站只在部分情况下可用时实现 `vfs.NativeTrashChecker`（账号型对象存储、OneDrive 工作或学校账户、Dropbox 文件夹、没有回收站接口的网盘）。「彻底删除」调 `/fs/delete` 带 `permanent: true`；网盘接口只能删进网盘回收站时驱动尽力再从网盘回收站清除（百度网盘开放平台模式清除不了，会留在百度网盘回收站里）。
 - 回收站记录（原路径、删除者、来源、时间）存数据库，默认保留 30 天后自动清空（可设置，0 表示永久删除不进回收站——MCP 令牌不能使用永久删除，除非令牌显式授予 `purge` 权限）。
 
 ### 8.4 分享链接：解析、浏览、转存
@@ -554,7 +555,7 @@ lemuni-drive version
 | GET | /api/v1/fs/tree?path=&depth= | |
 | GET | /api/v1/fs/find?path=&name=&regex=&type=&min_size=&max_size=&modified_after=&modified_before= | |
 | GET/PUT | /api/v1/fs/content?path= | 读 / 写文件内容 |
-| POST | /api/v1/fs/mkdir、/fs/rename、/fs/move、/fs/copy、/fs/delete、/fs/edit、/fs/append | |
+| POST | /api/v1/fs/mkdir、/fs/rename、/fs/move、/fs/copy、/fs/delete、/fs/delete-info、/fs/edit、/fs/append | delete-info 见 §8.3 |
 | GET | /api/v1/fs/hash?path=&algo= | |
 | POST | /api/v1/fs/link | 直链 / 预签名 |
 | GET/POST/DELETE | /api/v1/shares[/{id}] | 原生分享 |

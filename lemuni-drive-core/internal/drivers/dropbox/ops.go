@@ -746,3 +746,12 @@ func (s *Storage) Test(ctx context.Context) error {
 	}
 	return err
 }
+
+// NativeTrash 见 vfs.NativeTrashChecker：只有文件能进 Dropbox 回收站后再恢复，文件夹走模拟回收站。
+func (s *Storage) NativeTrash(ctx context.Context, p string) bool {
+	if p == "/" {
+		return false
+	}
+	m, err := s.meta(ctx, "trash", p)
+	return err == nil && !m.isDir() && m.Rev != ""
+}

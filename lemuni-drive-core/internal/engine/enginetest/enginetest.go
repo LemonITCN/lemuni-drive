@@ -153,6 +153,7 @@ func init() {
 	vfs.Register(memDriver{id: "memtest"})
 	vfs.Register(memDriver{id: "memplain"})
 	vfs.Register(memDriver{id: "memmulti"})
+	vfs.Register(memDriver{id: "memtrash"})
 	vfs.Register(authDriver{})
 	vfs.Register(webViewDriver{})
 }
@@ -183,6 +184,8 @@ func (d memDriver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs
 	switch d.id {
 	case "memplain":
 		st = plainFS{fs}
+	case "memtrash":
+		st = trashFS{plainFS{fs}}
 	case "memmulti":
 		st = &multiFS{plainFS: plainFS{fs}, partSize: cfg.Int("part_size", 4), bucket: cfg.String("bucket")}
 	}
@@ -207,6 +210,17 @@ func (p plainFS) Put(ctx context.Context, path string, r io.Reader, opt vfs.PutO
 func (p plainFS) Mkdir(ctx context.Context, path string) error  { return p.s.Mkdir(ctx, path) }
 func (p plainFS) Remove(ctx context.Context, path string) error { return p.s.Remove(ctx, path) }
 func (p plainFS) Close() error                                  { return nil }
+
+// trashFS 模拟「网盘自带回收站」：Trash 直接删除（测试只看删除确认框的说明），
+// /nodir 开头的路径声明不能进自带回收站（vfs.NativeTrashChecker）。
+type trashFS struct{ plainFS }
+
+func (t trashFS) Trash(ctx context.Context, p string) (string, error) { return p, t.s.Remove(ctx, p) }
+func (t trashFS) Restore(context.Context, string) error               { return vfs.ErrNotSupported }
+func (t trashFS) Purge(context.Context, string) error                 { return nil }
+func (t trashFS) NativeTrash(_ context.Context, p string) bool {
+	return !strings.HasPrefix(p, "/nodir")
+}
 
 // expiredFS 的每个操作都报登录失效。
 type expiredFS struct{}

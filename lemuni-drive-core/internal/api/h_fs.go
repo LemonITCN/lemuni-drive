@@ -494,6 +494,23 @@ func (s *Server) hDelete(w http.ResponseWriter, r *http.Request) {
 	noContent(w)
 }
 
+// hDeleteInfo：删除确认框用，说明每个条目进哪种回收站、能否彻底删除（不删除任何东西）。
+func (s *Server) hDeleteInfo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Paths []string `json:"paths"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	info, err := s.eng.DeleteInfo(r.Context(), principal(r), in.Paths)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ok(w, info)
+}
+
 func (s *Server) hEdit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path       string `json:"path"`

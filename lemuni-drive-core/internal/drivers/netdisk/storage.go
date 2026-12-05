@@ -1055,3 +1055,9 @@ func (s *Storage) CancelShare(ctx context.Context, id string) error {
 	}
 	return Relabel(sb.CancelShare(ctx, id), "share", "")
 }
+
+// NativeTrash 见 vfs.NativeTrashChecker：网盘后端实现了回收站接口时才用网盘自带回收站。
+func (s *Storage) NativeTrash(context.Context, string) bool {
+	_, ok := s.b.(TrashBackend)
+	return ok
+}

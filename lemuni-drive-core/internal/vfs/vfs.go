@@ -172,6 +172,13 @@ type Trasher interface {
 	Purge(ctx context.Context, trashID string) error
 }
 
+// NativeTrashChecker 由实现了 Trasher、但网盘自带回收站只在部分情况下可用的驱动实现（例如只有某些账户类型、
+// 只有文件能恢复、账号型存储其实是桶内模拟的回收站）：判断删除 p 时会不会进网盘自带的回收站。
+// 不实现时认为实现了 Trasher 就总是网盘自带回收站。只用于界面说明，判断失败时返回 false。
+type NativeTrashChecker interface {
+	NativeTrash(ctx context.Context, p string) bool
+}
+
 // ShareOptions 是分享选项。
 type ShareOptions struct {
 	Expires  time.Duration // 0 表示永久（驱动支持时）
