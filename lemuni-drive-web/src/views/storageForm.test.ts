@@ -123,15 +123,36 @@ describe('编辑存储表单', () => {
     w.unmount()
   })
 
-  it('登录失效时显示「需要重新登录」，改了登录方式时要先保存', async () => {
+  it('登录失效时显示「需要重新登录」；改了登录方式后不必保存，直接带上未保存的配置登录', async () => {
     const w = await mountView([storage({ status: 'auth_expired' })], { edit: 'bd' })
     expect(text('[data-field="login_mode"] [data-auth-state]')).toBe('需要重新登录')
     const sel = q('[data-field="login_mode"] select') as HTMLSelectElement
     sel.value = 'paste_cookie'
     sel.dispatchEvent(new Event('change'))
     await flushPromises()
-    expect(text('[data-field="login_mode"] [data-auth-state]')).toBe('换了登录方式，保存后再登录')
-    expect((q('[data-field="login_mode"] [data-login-btn]') as HTMLButtonElement).disabled).toBe(true)
+    expect(text('[data-field="login_mode"] [data-auth-state]')).toBe('未登录')
+    const btn = q('[data-field="login_mode"] [data-login-btn]') as HTMLButtonElement
+    expect(btn.disabled).toBe(false)
+    expect(btn.textContent?.trim()).toBe('粘贴 Cookie')
+    const start = vi.spyOn(Api, 'loginStart').mockResolvedValue({ session: 's1', step: { kind: 'input', fields: [] } })
+    btn.click()
+    await flushPromises()
+    expect(start).toHaveBeenCalled()
+    const [id, , config] = start.mock.calls[0]
+    expect(id).toBe(3)
+    expect(config).toMatchObject({ login_mode: 'paste_cookie' })
     w.unmount()
+  })
+
+  it('内核给了 mode_actions 时按它决定按钮文字', async () => {
+    const orig = baidu.auth
+    baidu.auth = { ...orig!, mode_actions: { web_qrcode: 'paste_token' } }
+    try {
+      const w = await mountView([storage({})], { edit: 'bd' })
+      expect(text('[data-field="login_mode"] [data-login-btn]')).toBe('粘贴令牌')
+      w.unmount()
+    } finally {
+      baidu.auth = orig
+    }
   })
 })

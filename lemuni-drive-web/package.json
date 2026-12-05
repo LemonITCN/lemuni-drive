@@ -11,7 +11,8 @@
     "build:fast": "vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "build:embed": "npm run build && node scripts/embed.mjs"
+    "build:embed": "npm run build && node scripts/embed.mjs",
+    "selftest": "node scripts/selftest.mjs"
   },
   "dependencies": {
     "markdown-it": "^15.0.3",

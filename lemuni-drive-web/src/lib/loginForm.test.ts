@@ -14,6 +14,25 @@ describe('loginAction 按登录方式给按钮文字', () => {
   })
 })
 
+describe('loginAction 优先用内核给的 mode_actions', () => {
+  const auth = {
+    modes: ['web_qrcode', 'scan', 'cookie_paste', 'x', 'open'],
+    mode_field: 'login_mode',
+    mode_actions: { scan: 'qrcode', cookie_paste: 'paste_cookie', x: 'none', open: 'authorize', web_qrcode: 'webview' } as const,
+  }
+  it('按声明的动作给按钮', () => {
+    expect(loginAction(auth as any, 'scan')).toBe('qr')
+    expect(loginAction(auth as any, 'cookie_paste')).toBe('cookie')
+    expect(loginAction(auth as any, 'x')).toBe('none')
+    expect(loginAction(auth as any, 'open')).toBe('auth')
+    expect(loginAction(auth as any, 'web_qrcode')).toBe('web')
+  })
+  it('没声明的方式、或声明了不认识的值，退回按名字推断', () => {
+    expect(loginAction(auth as any, 'paste_token')).toBe('token')
+    expect(loginAction({ modes: ['a'], mode_actions: { a: 'weird' } } as any, 'a')).toBe('auth')
+  })
+})
+
 describe('currentMode', () => {
   const fields = [{ key: 'login_mode', label: '', label_en: '', type: 'select', default: 'b', options: [{ value: 'a', label: '', label_en: '' }, { value: 'b', label: '', label_en: '' }] }] as Field[]
   it('取表单值，没填时取默认值；没有 mode_field 时取唯一方式', () => {
@@ -43,7 +62,8 @@ describe('authState', () => {
     expect(authState({ mode: 'edit', authorized: false, storageStatus: 'auth_expired', savedAccount: 'bob' }).state).toBe('expired')
     expect(authState({ mode: 'edit', authorized: false, storageStatus: 'ok', savedAccount: 'bob' })).toEqual({ state: 'ok', account: 'bob' })
     expect(authState({ mode: 'edit', authorized: true, storageStatus: 'auth_expired', account: 'carol', savedAccount: 'bob' })).toEqual({ state: 'ok', account: 'carol' })
-    expect(authState({ mode: 'edit', authorized: true, modeChanged: true }).state).toBe('save_first')
+    expect(authState({ mode: 'edit', authorized: false, modeChanged: true, savedAccount: 'bob' })).toEqual({ state: 'none', account: '' })
+    expect(authState({ mode: 'edit', authorized: true, modeChanged: true, account: 'dave' })).toEqual({ state: 'ok', account: 'dave' })
   })
 })
 

@@ -5,6 +5,7 @@ import Logo from '@/components/brand/Logo.vue'
 import Icon from '@/components/icons/Icon.vue'
 import IconBtn from '@/components/ui/IconBtn.vue'
 import Menu, { type MenuItem } from '@/components/ui/Menu.vue'
+import SideStorages from '@/components/shell/SideStorages.vue'
 import { setTarget } from '@/api/client'
 import { useSession } from '@/stores/session'
 import { useEvents } from '@/stores/events'
@@ -27,7 +28,8 @@ const updateAvailable = ref('')
 
 interface NavItem { name: string; icon: string; label: string; badge?: number }
 
-// 主导航只有文件、传输、回收站、定时任务（docs/desktop.md §6.1）；其余管理功能在「设置」页里分组，入口在侧栏底部。
+// 侧栏（docs/design.md §2）：上面是存储卡片（没有「全部文件」），下面「活动」分组：传输、回收站、定时任务；
+// 底部身份 + 齿轮（设置）。其余管理功能在「设置」页里分组。
 const nav = computed<NavItem[]>(() => MAIN_NAV.map((x) => ({ ...x, label: t(x.label), badge: x.name === 'transfers' ? transfers.activeCount : undefined })))
 const inSettings = computed(() => (SETTINGS_ROUTES as readonly string[]).includes(String(route.name || '')))
 
@@ -104,30 +106,28 @@ watch(() => route.fullPath, () => (ui.drawer = false))
   <div class="shell" :class="{ 'drawer-open': ui.drawer }">
     <aside class="side" :aria-label="$t('nav.main')">
       <div class="brand">
-        <Logo :size="26" />
+        <Logo :size="24" />
         <span class="name">LemuniDrive</span>
       </div>
       <nav class="nav">
+        <SideStorages @navigated="ui.drawer = false" />
         <div class="group">
+          <div class="ghead">{{ $t('browser.activity') }}</div>
           <button v-for="it in nav" :key="it.name" type="button" class="item" :class="{ active: isActive(it.name) }" :title="it.label" :data-nav="it.name" @click="go(it.name)">
-            <Icon :name="it.icon" :size="18" />
+            <Icon :name="it.icon" :size="17" />
             <span class="label">{{ it.label }}</span>
             <span v-if="it.badge" class="badge">{{ it.badge }}</span>
           </button>
         </div>
       </nav>
       <div class="foot">
-        <button type="button" class="item" :class="{ active: inSettings }" :title="$t('nav.settings')" data-nav="settings" @click="go('settings')">
-          <Icon name="settings" :size="18" />
-          <span class="label">{{ $t('nav.settings') }}</span>
-        </button>
         <Menu :items="userMenu" side="top" :width="220">
           <button type="button" class="me" :title="displayName">
             <span class="avatar">{{ (displayName || '?').slice(0, 1).toUpperCase() }}</span>
             <span class="label ld-ellipsis">{{ displayName }}</span>
-            <Icon name="more" :size="16" class="more" />
           </button>
         </Menu>
+        <IconBtn class="gear" :class="{ on: inSettings }" icon="settings" :size="17" :label="$t('nav.settings')" data-nav="settings" @click="go('settings')" />
       </div>
     </aside>
     <div class="scrim" @click="ui.drawer = false" />
@@ -171,23 +171,24 @@ watch(() => route.fullPath, () => (ui.drawer = false))
 </template>
 
 <style scoped>
-.shell { display: flex; height: 100%; overflow: hidden; }
-.side { width: 232px; flex: none; display: flex; flex-direction: column; background: var(--bg-soft); border-right: 1px solid var(--border); }
-.brand { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; flex: none; }
+.shell { display: flex; height: 100%; overflow: hidden; background: var(--win); }
+.side { width: 248px; flex: none; display: flex; flex-direction: column; background: var(--side); border-right: 1px solid var(--line); }
+.brand { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 18px; flex: none; }
 .brand .name { font-weight: 650; font-size: 15px; letter-spacing: .2px; }
-.nav { flex: 1; overflow: auto; padding: 4px 8px; }
-.group + .group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
-.item { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--text-2); text-align: left; font-size: 13.5px; }
-.item:hover { background: var(--bg-hover); color: var(--text); }
-.item.active { background: var(--bg-active); color: var(--text); font-weight: 500; }
+.nav { flex: 1; overflow: auto; padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 14px; }
+.ghead { font-size: 11.5px; font-weight: 600; color: var(--fg-3); padding: 6px 8px 4px; letter-spacing: .3px; }
+.group { display: flex; flex-direction: column; gap: 2px; }
+.item { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--radius-btn); background: transparent; color: var(--fg-2); text-align: left; font-size: 13px; }
+.item:hover { background: var(--hover); color: var(--fg); }
+.item.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 550; }
 .item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.badge { min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
-.foot { padding: 8px; border-top: 1px solid var(--border); flex: none; display: flex; flex-direction: column; gap: 2px; }
-.me { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-m); background: transparent; text-align: left; }
-.me:hover { background: var(--bg-hover); }
-.avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; flex: none; }
-.me .label { flex: 1; min-width: 0; font-size: 13.5px; }
-.me .more { color: var(--text-3); }
+.badge { min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; font-variant-numeric: tabular-nums; }
+.foot { padding: 8px 10px; border-top: 1px solid var(--line); flex: none; display: flex; align-items: center; gap: 4px; }
+.me { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: var(--radius-btn); background: transparent; text-align: left; }
+.me:hover { background: var(--hover); }
+.avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; flex: none; }
+.me .label { flex: 1; min-width: 0; font-size: 13px; }
+.gear.on { color: var(--accent-ink); background: var(--accent-soft); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .topbar { display: none; }
 .scrim { display: none; }
@@ -201,12 +202,14 @@ watch(() => route.fullPath, () => (ui.drawer = false))
 
 /* 平板：图标栏 */
 @media (max-width: 1100px) and (min-width: 761px) {
-  .side { width: 60px; }
+  .side { width: 64px; }
   .brand { justify-content: center; padding: 0; }
-  .brand .name, .item .label, .me .label, .me .more { display: none; }
+  .nav { padding: 2px 6px 12px; }
+  .brand .name, .item .label, .me .label, .ghead { display: none; }
   .item { justify-content: center; padding: 0; position: relative; height: 40px; }
   .badge { position: absolute; top: 3px; right: 6px; min-width: 16px; height: 16px; font-size: 10px; }
-  .me { justify-content: center; padding: 0; }
+  .foot { flex-direction: column; padding: 8px 6px; }
+  .me { justify-content: center; padding: 0; flex: none; width: 100%; }
 }
 /* 手机：抽屉 */
 @media (max-width: 760px) {

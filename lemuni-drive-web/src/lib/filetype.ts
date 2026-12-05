@@ -54,3 +54,40 @@ export function fileIcon(e: Pick<Entry, 'name' | 'mime' | 'is_dir' | 'kind'>): s
 
 /** 文本类预览最多读取的字节数。 */
 export const TEXT_PREVIEW_LIMIT = 1024 * 1024
+
+// ---- 卡片视图的文件标签（docs/design.md §3）：按类型着色，PDF 红、文档蓝、表格绿、压缩包琥珀、代码灰紫…… ----
+export type FileCategory = 'folder' | 'bucket' | 'pdf' | 'doc' | 'sheet' | 'slide' | 'archive' | 'code' | 'image' | 'video' | 'audio' | 'text' | 'other'
+
+const WORD = ['doc', 'docx', 'pages', 'odt', 'rtf', 'wps']
+const SHEET = ['xls', 'xlsx', 'numbers', 'ods', 'csv', 'tsv', 'et']
+const SLIDE = ['ppt', 'pptx', 'key', 'odp', 'dps']
+
+export function fileCategory(e: Pick<Entry, 'name' | 'mime' | 'is_dir'>, bucket = false): FileCategory {
+  if (e.is_dir) return bucket ? 'bucket' : 'folder'
+  const ext = extOf(e.name)
+  if (WORD.includes(ext)) return 'doc'
+  if (SHEET.includes(ext)) return 'sheet'
+  if (SLIDE.includes(ext)) return 'slide'
+  if (ARCHIVE.includes(ext)) return 'archive'
+  switch (previewKind(e)) {
+    case 'image': return 'image'
+    case 'video': return 'video'
+    case 'audio': return 'audio'
+    case 'pdf': return 'pdf'
+    case 'code': return 'code'
+    case 'markdown':
+    case 'text': return 'text'
+  }
+  return 'other'
+}
+
+/** 文件标签上的短文字：扩展名大写，最多 4 个字符；没有扩展名时为空。 */
+export function fileTagLabel(name: string): string {
+  return extOf(name).toUpperCase().slice(0, 4)
+}
+
+/** 卡片能否显示真实缩略图：图片且不太大（没有缩略图接口，直接取文件内容，避免拉大文件）。 */
+export const THUMB_MAX_BYTES = 12 * 1024 * 1024
+export function hasThumb(e: Pick<Entry, 'name' | 'mime' | 'is_dir' | 'size'>): boolean {
+  return !e.is_dir && previewKind(e) === 'image' && (e.size || 0) <= THUMB_MAX_BYTES
+}

@@ -86,16 +86,17 @@ export const Api = {
   updateStorage: (id: number, b: StorageInput) => api.patch<StorageInfo>(`/storages/${id}`, b),
   removeStorage: (id: number) => api.del(`/storages/${id}`),
   testStorage: (id: number) => api.post<{ ok?: boolean; message?: string }>(`/storages/${id}/test`),
+  /** 已有存储重新登录时可带上表单里尚未保存的配置（例如换了登录方式），不必先保存；内核不认识时忽略。 */
   loginStart: (id: number | null, driver?: string, config?: Record<string, unknown>) =>
-    id ? api.post<LoginStart>(`/storages/${id}/login/start`, {}) : api.post<LoginStart>('/storages/login/start', { driver, config }),
+    id ? api.post<LoginStart>(`/storages/${id}/login/start`, config ? { config } : {}) : api.post<LoginStart>('/storages/login/start', { driver, config }),
   loginPoll: async (id: number | null, session: string, inputs?: Record<string, string>): Promise<AuthStep> => {
     const r = await api.post<any>(id ? `/storages/${id}/login/poll` : '/storages/login/poll', { session, inputs: inputs || {} })
     return (r && r.step) || r
   },
 
   // ---- 文件 ----
-  list: (path: string, opt: { cursor?: string; limit?: number; refresh?: boolean } = {}) =>
-    api.get('/fs/list', { path, cursor: opt.cursor, limit: opt.limit, refresh: opt.refresh ? 1 : undefined }).then((r) => page<Entry>(r)),
+  list: (path: string, opt: { cursor?: string; limit?: number; refresh?: boolean; signal?: AbortSignal } = {}) =>
+    api.get('/fs/list', { path, cursor: opt.cursor, limit: opt.limit, refresh: opt.refresh ? 1 : undefined }, { signal: opt.signal }).then((r) => page<Entry>(r)),
   stat: (path: string) => api.get<Entry>('/fs/stat', { path }),
   find: (q: { path: string; name?: string; regex?: string; type?: string; limit?: number; cursor?: string }) =>
     api.get('/fs/find', q).then((r) => page<Entry>(r)),

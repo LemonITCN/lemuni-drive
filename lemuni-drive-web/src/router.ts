@@ -36,6 +36,7 @@ export const router = createRouter({
           component: () => import('@/views/SettingsLayout.vue'),
           children: [
             { path: '', name: 'settings', component: () => import('@/views/SettingsView.vue'), props: { section: 'general' } },
+            { path: 'appearance', name: 'appearance', component: () => import('@/views/AppearanceView.vue') },
             { path: 'storages', name: 'storages', component: () => import('@/views/StoragesView.vue') },
             { path: 'mounts', name: 'mounts', component: () => import('@/views/MountsView.vue'), meta: { admin: true } },
             { path: 'remotes', name: 'remotes', component: () => import('@/views/RemotesView.vue'), meta: { owner: true } },

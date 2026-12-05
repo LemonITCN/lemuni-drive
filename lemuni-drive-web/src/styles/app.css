@@ -1,6 +1,6 @@
 /* 全局通用版式：面板头、表单栅格、徽标、空状态 */
 .ld-panel-head { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
-.ld-toolbar { height: 36px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.ld-toolbar { height: 36px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .ld-toolbar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
 .ld-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 500; background: var(--bg-active); color: var(--text-2); white-space: nowrap; }
 .ld-badge.accent { background: var(--accent-soft); color: var(--accent); }
@@ -13,16 +13,16 @@
 .ld-section { margin-bottom: 28px; }
 .ld-section > h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
 .ld-section > p.desc { margin: 0 0 12px; color: var(--text-2); font-size: 13px; }
-.ld-card { border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--bg); }
+.ld-card { border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--surface); }
 .ld-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .ld-table th { text-align: left; font-weight: 500; color: var(--text-2); font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .ld-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .ld-table tr:last-child td { border-bottom: 0; }
 .ld-empty { padding: 32px 16px; text-align: center; color: var(--text-3); font-size: 13px; }
 .ld-mono { font-family: var(--font-mono); font-size: 12.5px; }
-.ld-select { height: 34px; padding: 0 8px; border-radius: var(--radius-m); border: 1px solid var(--border-strong); background: var(--bg); outline: none; width: 100%; }
+.ld-select { height: 34px; padding: 0 8px; border-radius: var(--radius-m); border: 1px solid var(--border-strong); background: var(--surface); outline: none; width: 100%; }
 .ld-select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ld-textarea { padding: 8px 10px; border-radius: var(--radius-m); border: 1px solid var(--border-strong); background: var(--bg); outline: none; width: 100%; resize: vertical; min-height: 72px; }
+.ld-textarea { padding: 8px 10px; border-radius: var(--radius-m); border: 1px solid var(--border-strong); background: var(--surface); outline: none; width: 100%; resize: vertical; min-height: 72px; }
 .ld-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ld-label { font-size: 12.5px; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; margin-bottom: 6px; }
 .ld-field { display: flex; flex-direction: column; min-width: 0; }

@@ -18,7 +18,7 @@ defineExpose({ focus: () => el.value?.focus(), select: () => el.value?.select() 
 <style scoped>
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .label { font-size: 12.5px; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
-.input { height: 34px; padding: 0 10px; border-radius: var(--radius-m); border: 1px solid var(--border-strong); background: var(--bg); outline: none;
+.input { height: 34px; padding: 0 10px; border-radius: var(--radius-m); border: 1px solid var(--border-strong); background: var(--surface); outline: none;
   transition: border-color .12s, box-shadow .12s; width: 100%; }
 .input.sm { height: 30px; font-size: 13px; }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

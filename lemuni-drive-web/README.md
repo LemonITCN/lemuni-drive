@@ -12,7 +12,21 @@ npm run dev          # 转发到本机 lemuni-drive 对外服务（默认 127.0.
 npm test             # vitest：接口客户端、权限表单、动态驱动表单、Markdown 安全渲染、cron 等
 npm run build        # vue-tsc 类型检查 + 构建到 dist/
 npm run build:embed  # 构建并复制到 ../lemuni-drive-core/internal/web/dist
+npm run selftest     # 离屏渲染自测：深浅色 × 中英文的卡片、列表、分屏、骨架、空状态、失败、外观设置、手机宽度 PNG
 ```
+
+`npm run selftest` 需要环境变量 `PLAYWRIGHT_CORE`（playwright-core 目录），可选 `CHROME`（无头 Chromium）、`OUT`（输出目录，默认 `selftest-out/`）；
+它用模拟接口（`LEMUNI_MOCK_OWNER=1` 免登录）启动 dev server，只在无头浏览器里渲染，不操控桌面。
+
+## 文件页（docs/design.md）
+
+- 侧栏是存储卡片（没有「全部文件」）：点卡片回到该存储上次打开的目录，⌘ / Ctrl 点击在新标签打开；账号型存储（`*_account`）显示「N 个存储桶」，进入后第一层是桶列表。
+- 应用内标签页与左右分屏，状态记在 localStorage（`ld.tabs.v1`，读写失败时照常工作，只是不记住）；地址栏 `/files/<路径>` 跟随有焦点的窗格。
+- 卡片视图（卡片宽 96–240 连续可调）与列表视图（点表头排序、拖表头分隔线调列宽、右键表头选列）；每个目录记住视图、排序与卡片大小（`ld.dirview.v1`，没记过的沿用上级目录）。
+- 读过的目录先显示内存缓存再后台刷新；没缓存时显示骨架，超过 10 秒显示「仍在读取」与取消。
+- 复制粘贴：⌘C / ⌘X / ⌘V 在存储之间复制、移动（/fs/copy、/fs/move，跨存储时内核转传输任务，同名时询问）；粘贴系统剪贴板里的文件、从系统拖入文件即上传；拖条目到另一个窗格或文件夹为复制，按住 Alt / ⌥ 为移动；Chrome / Edge 可把单个文件拖到桌面下载。浏览器拿不到「延迟提供的文件」，不能把存储里的文件放进系统剪贴板。
+- 快捷键：⌘1 / ⌘2 卡片 / 列表（浏览器占用时用 Alt+1 / Alt+2），⌘+ / ⌘- 或按住 ⌘ 滚轮调卡片大小，⌘\ 分屏，Alt+T / Alt+W 新建 / 关闭标签（⌘T、⌘W 多数浏览器不让网页拦截），⌘⇧[ / ] 或 Alt+Shift+[ / ] 切换标签，⌥⌘C 复制路径。Windows / Linux 上 ⌘ 换成 Ctrl。
+- 设置 → 外观：强调色五种 + 跟随系统（浏览器支持 CSS `AccentColor` 时）、主题、密度、默认视图与卡片大小、隐藏文件、扩展名。
 
 模拟接口在 `mock/plugin.ts`，只在 `vite dev` 且 `LEMUNI_MOCK=1` 时加载（`apply: 'serve'` + 动态导入），不会进入构建产物。
 

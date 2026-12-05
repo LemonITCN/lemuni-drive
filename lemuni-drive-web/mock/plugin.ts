@@ -1,6 +1,7 @@
 // 开发用的模拟接口：没有后端时也能跑通界面主要流程（npm run dev:mock）。
 // 只在 vite dev 中生效（apply: 'serve'），vite.config.ts 只在 LEMUNI_MOCK=1 时加载，不会进入构建产物。
 // 数据全部在内存里，重启 dev server 即复原。两步验证码任意 6 位数字都通过；初始化令牌为 mock-setup-token。
+// LEMUNI_MOCK_OWNER=1 时模拟本机所有者（免登录，便于离屏截图自测）。「nas-webdav/照片」故意慢 1.5 秒，用来看加载骨架。
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -15,6 +16,7 @@ interface Node {
   mod_time: string
   mime?: string
   data?: Buffer
+  extra?: Json
 }
 
 const now = () => new Date().toISOString()
@@ -86,7 +88,7 @@ const drivers: Json[] = [
   ] },
   {
     id: 'baidu', name: '百度网盘', name_en: 'Baidu Netdisk', group: 'netdisk', network: true, icon: 'baidu', account_field: 'username',
-    auth: { modes: ['web_qrcode', 'openapi_device'], mode_field: 'login_mode' },
+    auth: { modes: ['web_qrcode', 'openapi_device'], mode_field: 'login_mode', mode_actions: { web_qrcode: 'qrcode', openapi_device: 'device' } },
     fields: [
       { key: 'login_mode', label: '登录方式', label_en: 'Sign-in method', type: 'select', default: 'web_qrcode', options: [
         { value: 'web_qrcode', label: '网页扫码', label_en: 'Web QR code' }, { value: 'openapi_device', label: '开放平台设备码', label_en: 'Open platform device code' }],
@@ -103,6 +105,10 @@ const drivers: Json[] = [
     id: 'aliyundrive', name: '阿里云盘', name_en: 'Aliyun Drive', group: 'netdisk', network: true, icon: 'aliyundrive', auth: { modes: ['web_qrcode'] },
     fields: [{ key: 'refresh_token', label: 'refresh_token', label_en: 'refresh_token', type: 'password', secret: true, from_auth: true }, { key: 'drive', label: '空间', label_en: 'Drive', type: 'select', default: 'resource', options: [{ value: 'resource', label: '资源库', label_en: 'Resources' }, { value: 'backup', label: '备份盘', label_en: 'Backup' }] }],
   },
+  { id: 'cos_account', name: '腾讯云账号', name_en: 'Tencent Cloud account', group: 'object', network: true, icon: 'cos', fields: [
+    { key: 'secret_id', label: 'SecretId', label_en: 'SecretId', type: 'text', required: true },
+    { key: 'secret_key', label: 'SecretKey', label_en: 'SecretKey', type: 'password', secret: true, required: true },
+  ] },
   { id: 'webdav', name: 'WebDAV', name_en: 'WebDAV', group: 'protocol', network: true, icon: 'webdav', fields: [
     { key: 'url', label: '地址', label_en: 'URL', type: 'text', required: true, endpoint: true, placeholder: 'https://dav.jianguoyun.com/dav/' },
     { key: 'username', label: '用户名', label_en: 'Username', type: 'text' },
@@ -121,13 +127,14 @@ const drivers: Json[] = [
 ]
 
 function seed() {
-  const add = (p: string, isDir: boolean, size = 0, text?: string, mime?: string) => {
+  const add = (p: string, isDir: boolean, size = 0, text?: string, mime?: string, extra?: Json) => {
     const data = text !== undefined ? Buffer.from(text) : undefined
-    state.files.set(p.toLowerCase(), { path: p, name: p.split('/').pop()!, is_dir: isDir, size: data ? data.length : size, mod_time: new Date(Date.now() - Math.random() * 30 * 864e5).toISOString(), mime, data })
+    state.files.set(p.toLowerCase(), { path: p, name: p.split('/').pop()!, is_dir: isDir, size: data ? data.length : size, mod_time: new Date(Date.now() - Math.random() * 30 * 864e5).toISOString(), mime, data, extra })
   }
   state.storages = [
     { id: 1, name: 'oss-prod', driver: 'oss', config: { region: 'cn-hangzhou', bucket: 'prod-releases', access_key_id: 'LTAI5t...', access_key_secret: { set: true }, internal: false }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
     { id: 2, name: '百度网盘', driver: 'baidu', config: { login_mode: 'web_qrcode', cookie: { set: true }, root: '/' }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'auth_expired', status_message: 'Cookie 已失效', my_perm: 'manage', created: now(), updated: now() },
+    { id: 4, name: '腾讯云', driver: 'cos_account', config: { secret_id: 'AKID...', secret_key: { set: true } }, owner_id: 1, read_only: false, hidden_from_ai: false, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
     { id: 3, name: 'nas-webdav', driver: 'webdav', config: { url: 'http://192.168.1.10:5005/', username: 'me', password: { set: true } }, owner_id: 1, read_only: true, hidden_from_ai: true, disabled: false, status: 'ok', my_perm: 'manage', created: now(), updated: now() },
   ]
   add('/oss-prod', true)
@@ -140,10 +147,27 @@ function seed() {
   add('/oss-prod/logs/app-2026-12-01.log', false, 0, Array.from({ length: 200 }, (_, i) => `2026-12-01T02:00:${String(i % 60).padStart(2, '0')}Z INFO 请求处理完成 id=${i}`).join('\n'))
   add('/oss-prod/config.json', false, 0, JSON.stringify({ name: 'demo', replicas: 3, features: ['mcp', 'mount'] }, null, 2), 'application/json')
   add('/oss-prod/cover.svg', false, 0, '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#2f6fde"/><text x="20" y="110" font-size="28" fill="#fff">LemuniDrive</text></svg>', 'image/svg+xml')
+  add('/腾讯云', true)
+  add('/腾讯云/site-static-1250000000', true, 0, undefined, undefined, { region: 'ap-guangzhou', storage_class: 'STANDARD', created: '2024-03-02T08:00:00Z' })
+  add('/腾讯云/backup-cold-1250000000', true, 0, undefined, undefined, { region: 'ap-shanghai', storage_class: 'ARCHIVE', created: '2023-11-20T08:00:00Z' })
+  add('/腾讯云/media-1250000000', true, 0, undefined, undefined, { region: 'ap-beijing', storage_class: 'STANDARD_IA', created: '2025-06-18T08:00:00Z' })
+  add('/腾讯云/site-static-1250000000/index.html', false, 0, '<!doctype html><title>demo</title>', 'text/html')
   add('/百度网盘', true)
   add('/百度网盘/我的资源', true)
   add('/nas-webdav', true)
   add('/nas-webdav/照片', true)
+  add('/nas-webdav/文档', true)
+  add('/nas-webdav/空文件夹', true)
+  add('/nas-webdav/文档/季度报告.docx', false, 482_113)
+  add('/nas-webdav/文档/预算.xlsx', false, 91_240)
+  add('/nas-webdav/文档/产品发布.pptx', false, 6_120_000)
+  add('/nas-webdav/文档/合同.pdf', false, 1_204_000)
+  add('/nas-webdav/文档/资料.zip', false, 73_400_320)
+  add('/nas-webdav/文档/main.go', false, 0, 'package main\n\nfunc main() {}\n')
+  add('/nas-webdav/文档/录音.m4a', false, 3_400_000)
+  add('/nas-webdav/文档/演示.mp4', false, 54_000_000)
+  add('/nas-webdav/文档/说明.txt', false, 0, '说明')
+  add('/nas-webdav/文档/.DS_Store', false, 6148)
   for (let i = 1; i <= 30; i++) add(`/nas-webdav/照片/IMG_${String(1000 + i)}.jpg`, false, 2_000_000 + i * 1000)
   state.remotes = [{ id: 1, name: 'home-server', url: 'https://drive.example.com', username: 'admin', status: 'ok', is_admin: true, created: now(), last_seen: now() }]
   add('/home-server', true)
@@ -160,6 +184,12 @@ function seed() {
   for (let i = 0; i < 30; i++) state.audit.push({ id: i + 1, time: new Date(Date.now() - i * 3600e3).toISOString(), user: 'admin', source: ['web', 'mcp', 'job', 'local'][i % 4], ip: '192.168.1.' + (i + 2), action: ['login', 'fs.write', 'fs.delete', 'storage.update'][i % 4], path: i % 4 ? '/oss-prod/releases/file' + i : '', size: i % 4 === 1 ? 1024 * i : 0, result: i % 7 === 0 ? 'error' : 'ok', token_id: i % 4 === 1 ? 1 : undefined, detail: '{"request_id":"' + id() + '"}' })
 }
 seed()
+if (process.env.LEMUNI_MOCK_OWNER === '1') {
+  state.needsSetup = false
+  state.user = { id: 1, username: 'owner', display_name: '本机所有者', is_admin: true, totp_enabled: true, created: now() }
+  state.users = [state.user]
+  state.authState = 'ok'
+}
 
 // ---------------- 工具 ----------------
 function send(res: ServerResponse, status: number, body?: unknown) {
@@ -209,7 +239,7 @@ function toEntry(n: Node) {
   const remote = state.remotes.find((r) => r.name === top)
   const isRootChild = parent(n.path) === '/'
   return {
-    path: n.path, name: n.name, is_dir: n.is_dir, size: n.size, mod_time: n.mod_time, mime: n.mime, storage: top,
+    path: n.path, name: n.name, is_dir: n.is_dir, size: n.size, mod_time: n.mod_time, mime: n.mime, storage: top, extra: n.extra,
     ...(isRootChild ? { kind: remote ? 'remote' : 'storage', driver: st?.driver || (remote ? 'lemuni' : undefined), status: st?.status || remote?.status || 'ok' } : {}),
     ...(remote && n.path.split('/').length === 3 && n.is_dir ? { kind: 'storage', driver: 's3', status: 'ok' } : {}),
   }
@@ -268,7 +298,8 @@ function setCookie(res: ServerResponse) {
   res.setHeader('Set-Cookie', 'lemuni_session=mock; HttpOnly; SameSite=Strict; Path=/')
 }
 function info() {
-  return { version: '0.1.0-mock', os: process.platform === 'win32' ? 'windows' : process.platform, arch: process.arch, needs_setup: state.needsSetup, local_owner: false, user: state.user, auth_state: state.authState, csrf: state.csrf }
+  const owner = process.env.LEMUNI_MOCK_OWNER === '1'
+  return { version: '0.1.0-mock', os: process.platform === 'win32' ? 'windows' : process.platform, arch: process.arch, needs_setup: owner ? false : state.needsSetup, local_owner: owner, user: state.user, auth_state: state.authState, csrf: state.csrf }
 }
 function audit(action: string, path = '') {
   state.audit.unshift({ id: state.audit.length + 1, time: now(), user: state.user?.username || '', source: 'web', ip: '127.0.0.1', action, path, result: 'ok' })
@@ -465,6 +496,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const dir = norm(q.get('path') || '/')
     if (dir !== '/' && !getNode(dir)?.is_dir) return fail(res, 404, 'not_found', '目录不存在')
     if (dir === '/百度网盘') return fail(res, 401, 'auth_expired', '百度网盘登录已失效，请在存储管理里重新登录')
+    if (dir === '/nas-webdav/照片') await new Promise((r) => setTimeout(r, 1500))
     return send(res, 200, page(children(dir).map(toEntry), q))
   }
   if (p === '/fs/stat') {
