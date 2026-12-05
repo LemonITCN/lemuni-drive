@@ -320,6 +320,7 @@ internal static class Browse
             "cloud115" => ("115", "115", "#2777F8"),
             "quark" => ("夸", "QK", "#4A6CF7"),
             "tianyi" => ("天", "TY", "#1E8BF0"),
+            "uc" => ("UC", "UC", "#F08A24"),
             _ => ("", "", "#5C685F"),
         };
         var abbr = zh ? z : e;

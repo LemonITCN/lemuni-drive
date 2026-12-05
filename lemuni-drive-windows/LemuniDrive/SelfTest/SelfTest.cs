@@ -297,6 +297,7 @@ internal static class SelfTest
         Page("dialog-file-info", () => ExpectDialog("dialog-file-info", () => InfoDialog.Open(Json.O("name", "Q4 Report.md", "path", "/Workspace/Documents/Q4 Report.md", "size", 64, "is_dir", false))));
         Page("dialog-share", () => ExpectDialog("dialog-share", () => ShareDialog.Open(new List<string> { "/Workspace/Documents/Q4 Report.md" })));
         Page("dialog-picker", () => ExpectDialog("dialog-picker", () => RemotePicker.Pick(L.T("files.copy_to"), "/Workspace", L.T("files.copy"))));
+        SharePages();
         foreach (var id in new[] { "transfers", "trash", "jobs" })
         {
             var pid = id;
@@ -648,6 +649,60 @@ internal static class SelfTest
         host.Clear();
     }
 
+    /// <summary>
+    /// 打开分享链接（docs/spec.md §8.4）各状态：加载、目录树、已选（两个链接）、跨网盘提示、需要提取码、已失效、不支持、需要人工验证、
+    /// 没有同网盘登录存储。CI 上连不了真实网盘，接口换成固定数据（FakeShares）。
+    /// </summary>
+    private static void SharePages()
+    {
+        var saved = ShareOpenDialog.Source;
+        var zh = L.IsZh;
+        var baidu = "https://pan.baidu.com/s/1Lm3XyZ8QwErTy7uIoP9aS";
+        var baiduText = (zh ? "链接：" : "Link: ") + baidu + (zh ? " 提取码：8k2m 复制这段内容后打开百度网盘手机 App，操作更方便哦" : " code: 8k2m");
+        var aliText = "https://www.alipan.com/s/7QwErTy9UiOp";
+        void Run(string name, FakeShares fake, string text, Action<ShareOpenDialog>? after = null, bool noIdle = false)
+        {
+            ShareOpenDialog.Source = fake;
+            ShareOpenDialog.AfterOpen = after;
+            dialogNoIdle = noIdle;
+            try { Page(name, () => ExpectDialog(name, () => ShareOpenDialog.Open(text))); }
+            finally
+            {
+                ShareOpenDialog.Source = saved;
+                ShareOpenDialog.AfterOpen = null;
+                dialogNoIdle = false;
+            }
+        }
+        Prefs.SetShareDir("BaiduPan", zh ? "/来自分享" : "/From shares");
+        Run("dialog-share-loading", new FakeShares(FakeShares.BaiduLink(baidu, true)) { Hang = true }, baiduText, noIdle: true);
+        Run("dialog-share-tree", new FakeShares(FakeShares.BaiduLink(baidu, true)), baiduText, d => d.ExpandForTest(zh ? "视频教程" : "Video Lessons"));
+        Run("dialog-share-selected", new FakeShares(FakeShares.BaiduLink(baidu, true), Json.O("provider", "aliyundrive", "provider_name", zh ? "阿里云盘" : "Aliyun Drive", "supported", true, "url", aliText, "id", "7QwErTy9UiOp", "has_password", false)),
+            baiduText + "\n" + aliText, d =>
+            {
+                var v = zh ? "/视频教程" : "/Video Lessons";
+                d.ExpandForTest(zh ? "视频教程" : "Video Lessons");
+                d.CheckForTest(v, true);
+                d.CheckForTest(v + (zh ? "/03 实战.mp4" : "/03 Practice.mp4"), false);
+                d.CheckForTest(zh ? "/项目说明.pdf" : "/Project Brief.pdf", true);
+                d.CheckForTest(zh ? "/设计稿" : "/Designs", true);
+            });
+        Run("dialog-share-cross", new FakeShares(FakeShares.BaiduLink(baidu, true)), baiduText, d =>
+        {
+            d.CheckForTest(zh ? "/素材包.zip" : "/Assets.zip", true);
+            d.CheckForTest(zh ? "/项目说明.pdf" : "/Project Brief.pdf", true);
+            d.SetTarget("/Workspace/Inbox");
+        });
+        Run("dialog-share-password", new FakeShares(FakeShares.BaiduLink(baidu, false)) { Error = new ApiError(400, "share_password_required", zh ? "这个分享需要提取码" : "This share needs an access code") }, baidu);
+        Run("dialog-share-expired", new FakeShares(FakeShares.BaiduLink(baidu, true)) { Error = new ApiError(410, "share_unavailable", zh ? "分享已于 2026-11-30 过期" : "The share expired on 2026-11-30") }, baiduText);
+        Run("dialog-share-unsupported", new FakeShares(Json.O("provider", "xunlei", "provider_name", zh ? "迅雷云盘" : "Thunder Cloud", "supported", false, "url", "https://pan.xunlei.com/s/VNa1b2C3d4E5f6G7", "id", "VNa1b2C3d4E5f6G7", "has_password", false)),
+            "https://pan.xunlei.com/s/VNa1b2C3d4E5f6G7");
+        Run("dialog-share-verify", new FakeShares(FakeShares.BaiduLink(baidu, true)) { Error = new ApiError(403, "verification_required", zh ? "网盘要求完成验证" : "Verification required") }, baiduText);
+        Run("dialog-share-anonymous", new FakeShares(Json.O("provider", "quark", "provider_name", zh ? "夸克网盘" : "Quark", "supported", true, "url", "https://pan.quark.cn/s/3f8e2a1b9c0d", "id", "3f8e2a1b9c0d", "has_password", false)) { Anonymous = true },
+            "https://pan.quark.cn/s/3f8e2a1b9c0d");
+    }
+
+    private static bool dialogNoIdle;
+
     private static void ExpectDialog(string name, Action open)
     {
         expectDialog = name;
@@ -670,7 +725,13 @@ internal static class SelfTest
         // 窗口本身从不显示，它的 Loaded 不会来；对话框在 Loaded 里取数据，这里补发一次
         Ui.DoEvents();
         d.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, d));
-        WaitIdle(host.Frame, size);
+        if (dialogNoIdle)
+        {
+            Settle(host.Frame, size);
+            Ui.Pump(300);
+            Settle(host.Frame, size);
+        }
+        else WaitIdle(host.Frame, size);
         if (height <= 0) size = host.Fit(d.Width, 1000);
         Shot(FileName(name), host, size);
         host.Clear();
@@ -848,4 +909,68 @@ internal sealed class OffscreenHost : IDisposable
         }
         catch { }
     }
+}
+
+/// <summary>自测用的分享接口：固定的链接与分享内容（中英文各一套名字），可设定返回错误或一直不返回（加载中）</summary>
+internal sealed class FakeShares : IShareSource
+{
+    private readonly JArr links;
+    public ApiError? Error;
+    public bool Hang;
+    public bool Anonymous;
+
+    public FakeShares(params JObj[] links) { this.links = new JArr(links); }
+
+    public static JObj BaiduLink(string url, bool hasPassword) => Json.O("provider", "baidu", "provider_name", L.IsZh ? "百度网盘" : "Baidu Netdisk", "supported", true, "url", url, "id", "1Lm3XyZ8QwErTy7uIoP9aS", "has_password", hasPassword, "sub_path", "");
+
+    public Task<JObj> Parse(string text) => Task.FromResult(Json.O("links", links));
+
+    public Task<JObj> Inspect(JObj body)
+    {
+        if (Hang) return new TaskCompletionSource<JObj>().Task;
+        if (Error != null) return Task.FromException<JObj>(Error);
+        var zh = L.IsZh;
+        var link = links.Objs().ElementAtOrDefault(body.Int("index")) ?? links.Objs().First();
+        var path = body.Str("path", "/");
+        var cursor = body.Str("cursor");
+        static JObj F(string p, long size, string mod) => Json.O("path", p, "name", UPath.Base(p), "is_dir", false, "size", size, "mod_time", mod, "id", "f" + p.GetHashCode().ToString("x"));
+        static JObj D(string p, string mod) => Json.O("path", p, "name", UPath.Base(p), "is_dir", true, "size", -1, "mod_time", mod, "id", "d" + p.GetHashCode().ToString("x"));
+        string N(string z, string e) => zh ? z : e;
+        var video = "/" + N("视频教程", "Video Lessons");
+        var entries = new JArr();
+        var next = "";
+        if (path == "/")
+        {
+            entries.Add(D("/" + N("设计稿", "Designs"), "2026-11-20T08:12:00Z"));
+            entries.Add(D(video, "2026-11-22T13:40:00Z"));
+            entries.Add(D("/" + N("文档", "Documents"), "2026-11-25T02:05:00Z"));
+            entries.Add(F("/" + N("项目说明.pdf", "Project Brief.pdf"), 2_481_000, "2026-11-26T09:30:00Z"));
+            entries.Add(F("/" + N("素材包.zip", "Assets.zip"), 1_268_000_000, "2026-11-27T11:02:00Z"));
+            entries.Add(F("/" + N("封面.png", "Cover.png"), 3_150_000, "2026-11-27T11:05:00Z"));
+            entries.Add(F("/README.md", 4_200, "2026-11-28T01:00:00Z"));
+        }
+        else if (path == video && cursor.Length == 0)
+        {
+            entries.Add(F(video + N("/01 入门.mp4", "/01 Basics.mp4"), 440_000_000, "2026-11-21T10:00:00Z"));
+            entries.Add(F(video + N("/02 进阶.mp4", "/02 Advanced.mp4"), 536_000_000, "2026-11-21T10:20:00Z"));
+            entries.Add(F(video + N("/03 实战.mp4", "/03 Practice.mp4"), 818_000_000, "2026-11-21T10:40:00Z"));
+            entries.Add(D(video + N("/字幕", "/Subtitles"), "2026-11-21T11:00:00Z"));
+            next = "p2";
+        }
+        else if (path == video)
+        {
+            entries.Add(F(video + N("/04 总结.mp4", "/04 Summary.mp4"), 210_000_000, "2026-11-21T11:20:00Z"));
+        }
+        else entries.Add(F(path + "/" + N("说明.txt", "notes.txt"), 1_024, "2026-11-20T08:00:00Z"));
+        var canSave = Anonymous ? new JArr() : Json.A("BaiduPan");
+        return Task.FromResult(Json.O(
+            "provider", link.Str("provider"), "provider_name", link.Str("provider_name"), "link", link.Str("url"),
+            "info", Json.O("title", N("2026 年度项目资料", "2026 Project Files"), "owner", "lemon***", "created", "2026-11-28T09:30:00Z",
+                "expires", Anonymous ? null : "2026-12-28T09:30:00Z", "file_count", 128, "total_size", 3_612_000_000L),
+            "path", path, "entries", entries, "next_cursor", next, "truncated", next.Length > 0,
+            "stats", Json.O("files", entries.Objs().Count(e => !e.Bool("is_dir")), "dirs", entries.Objs().Count(e => e.Bool("is_dir")), "size", entries.Objs().Sum(e => Math.Max(0, e.Long("size")))),
+            "opened_via", Anonymous ? "anonymous" : "BaiduPan", "can_save_to", canSave));
+    }
+
+    public Task<JObj> Save(JObj body) => Task.FromResult(Json.O("task", Json.O("id", "selftest-share", "state", "queued", "spec", Json.O("kind", "share_save", "dst", body.Str("target")))));
 }

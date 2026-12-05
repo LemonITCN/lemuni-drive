@@ -459,6 +459,7 @@ internal sealed class MainWindow : Window
         if (ctrl && key == Key.Tab) { SelectTab((active + (shift ? tabs.Count - 1 : 1)) % tabs.Count); e.Handled = true; return; }
         if (ctrl && shift && key == Key.OemOpenBrackets) { SelectTab((active + tabs.Count - 1) % tabs.Count); e.Handled = true; return; }
         if (ctrl && shift && key == Key.OemCloseBrackets) { SelectTab((active + 1) % tabs.Count); e.Handled = true; return; }
+        if (ctrl && shift && key == Key.O) { ShareOpenDialog.Open(); e.Handled = true; return; }
         if (ctrl && key is Key.OemPipe or Key.OemBackslash) { if (pageId == null && ActiveTab is { } t) t.ToggleSplit(t.Current); e.Handled = true; return; }
         if (pageId != null)
         {

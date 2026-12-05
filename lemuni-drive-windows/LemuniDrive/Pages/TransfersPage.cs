@@ -103,6 +103,7 @@ internal sealed class TransfersPage : Page
             "delete" => L.T("task.delete", "name", name),
             "sync" => L.T("task.sync", "name", name, "dst", dst),
             "fetch_url" => L.T("task.fetch", "name", UPath.Base(dst)),
+            "share_save" => L.T("task.share_save", "dst", dst.Length > 0 ? dst : spec.Str("target")),
             _ => spec.Str("kind") + " " + name,
         };
     }
@@ -114,6 +115,7 @@ internal sealed class TransfersPage : Page
         "delete" => "delete",
         "move" => "move",
         "sync" => "sync",
+        "share_save" => "link",
         _ => "copy",
     };
 

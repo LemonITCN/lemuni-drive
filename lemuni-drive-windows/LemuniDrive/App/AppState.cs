@@ -94,6 +94,18 @@ internal static class Prefs
         SaveSoon();
     }
 
+    /// <summary>某个存储上次转存分享的目录（存储内路径，docs/spec.md §8.4「界面」）；没有记过为空</summary>
+    public static string ShareDir(string storage) => data.ObjOrEmpty("share_dirs").Str(storage);
+
+    public static void SetShareDir(string storage, string path)
+    {
+        if (storage.Length == 0) return;
+        var m = data.Obj("share_dirs") ?? new JObj();
+        m[storage] = path;
+        data["share_dirs"] = m;
+        SaveSoon();
+    }
+
     /// <summary>标签页与分屏（关闭重开后恢复）</summary>
     public static JObj? Session { get => data.Obj("session"); set { data["session"] = value; SaveSoon(); } }
 
