@@ -120,6 +120,9 @@ func (s *Server) desktopFeatures() []string {
 	if s.opt.Updater != nil {
 		f = append(f, "update")
 	}
+	if _, ok := s.opt.Updater.(ClientUpdater); ok {
+		f = append(f, "client_update")
+	}
 	if s.opt.Server != nil {
 		f = append(f, "server")
 	}
@@ -183,6 +186,11 @@ func (l *fpLazy) get(_ *http.Request) (*fileprovider.Service, error) {
 // desktopRoutes 注册桌面客户端专用接口（调用方已套上 needLocal）。
 func (s *Server) desktopRoutes(r chi.Router) {
 	r.Post("/client/hello", s.hClientHello)
+	r.Get("/client/update", s.hClientUpdate)
+	r.Post("/client/update", s.hClientUpdateCheck)
+	r.Post("/client/update/download", s.hClientUpdateDownload)
+	r.Delete("/client/update/download", s.hClientUpdateCancel)
+	r.Post("/client/update/apply", s.hClientUpdateApply)
 	l := &fpLazy{s: s}
 	r.Get("/fp/roots", l.hRoots)
 	r.Post("/fp/roots", l.hRootAdd)

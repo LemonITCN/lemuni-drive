@@ -9,6 +9,16 @@
 #   docker       ghcr.io/lemonitcn/lemuni-drive:<版本>（linux/amd64、linux/arm64）；正式版另打 latest，版本号带 - 的为预发布
 #   client-windows  Windows 客户端安装包 LemuniDrive-<版本>-windows-<x64|arm64>-setup.exe 与免安装 zip（暂不签名），
 #                并入 SHA256SUMS（随后一起做 Ed25519 签名）与 Release
+#   Linux 图形版   deb / rpm / AppImage（x86_64、aarch64）在 ci.yml 的 client-linux 作业里编好、自测、安装测试，release 取同一次运行的产物
+#                并进主清单 SHA256SUMS（随后一起做 Ed25519 签名）。
+#
+# 客户端整包升级（docs/desktop.md §10、spec §16）只认被 Ed25519 签名的 SHA256SUMS 里的文件，文件名必须与内核
+# internal/clientupdate.PackageName 的规则一致（release 作业最后逐个核对）：
+#   macOS        LemuniDrive-<版本>-macos-universal.dmg
+#   Windows      LemuniDrive-<版本>-windows-<x64|arm64>-setup.exe（安装版）/ -portable.zip（免安装版）
+#   Linux        LemuniDrive-<版本>-linux-<x86_64|aarch64>.AppImage；lemuni-drive_<版本>_<amd64|arm64>.deb；lemuni-drive-<版本>-1.<x86_64|aarch64>.rpm
+#                （deb / rpm 版本号里的 - 换成 ~）
+# 官网 product.lemonit.cn 的启动器会把 Release 的文件镜像到 /lemuni-drive/releases/<版本>/ 并写 current.json，客户端两边都查。
 #
 # 其余图形客户端与手机端在后续阶段加入（见文件末尾的占位注释）。
 #
@@ -364,7 +374,26 @@ jobs:
         with:
           name: client-android
           path: dist
-      - name: 打包与 SHA256SUMS（无头版各包 + macOS 客户端 DMG）
+      - name: Linux 图形客户端（ci.yml 的 client-linux 作业产物）
+        uses: actions/download-artifact@v8
+        with:
+          pattern: client-linux-*
+          path: dist-linux
+          merge-multiple: true
+      - name: 核对 Linux 图形客户端并放进 dist
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          P="${V//-/\~}"
+          cd dist-linux
+          for a in x86_64 aarch64; do
+            sha256sum -c "SHA256SUMS-linux-gui-$a"
+            test -s "LemuniDrive-${V}-linux-${a}.AppImage"
+            test -s "lemuni-drive-${P}-1.${a}.rpm"
+          done
+          test -s "lemuni-drive_${P}_amd64.deb"
+          test -s "lemuni-drive_${P}_arm64.deb"
+          cp ./*.deb ./*.rpm ./*.AppImage ../dist/
+      - name: 打包与 SHA256SUMS（无头版各包 + 全部客户端安装包）
         run: |
           scripts/build.sh --package-only --version "$GITHUB_REF_NAME" all
           V="${GITHUB_REF_NAME#v}"
@@ -377,6 +406,10 @@ jobs:
           sha256sum "${wf[@]}" >> SHA256SUMS
           test -s "LemuniDrive-${V}-android.apk" && test -s "LemuniDrive-${V}-android.aab"
           sha256sum "LemuniDrive-${V}-android.apk" "LemuniDrive-${V}-android.aab" >> SHA256SUMS
+          # Linux 图形客户端并进主清单（以前单独的 SHA256SUMS-linux-gui 不在签名范围内，客户端在线升级无法验证）
+          lf=(./*.deb ./*.rpm LemuniDrive-"$V"-linux-*.AppImage)
+          [ ${#lf[@]} -eq 6 ] || { echo "::error::Linux 图形客户端产物数量不对：${lf[*]}"; exit 1; }
+          sha256sum "${lf[@]#./}" >> SHA256SUMS
           LC_ALL=C sort -k2 -o SHA256SUMS SHA256SUMS
           cat SHA256SUMS
       - name: 发布签名（Ed25519，私钥必须与程序内置公钥匹配）
@@ -398,7 +431,16 @@ jobs:
                    windows-amd64.zip windows-arm64.zip freebsd-amd64.tar.gz freebsd-arm64.tar.gz; do
             test -s "lemuni-drive-${V}-${p}" || { echo "::error::缺少 lemuni-drive-${V}-${p}"; exit 1; }
           done
-          grep -q " LemuniDrive-${V}-macos-universal.dmg$" SHA256SUMS
+          # 客户端整包升级要用的每个安装包都必须在签名清单里，文件名与 internal/clientupdate.PackageName 一致
+          P="${V//-/\~}"
+          for f in "LemuniDrive-${V}-macos-universal.dmg" \
+                   "LemuniDrive-${V}-windows-x64-setup.exe" "LemuniDrive-${V}-windows-arm64-setup.exe" \
+                   "LemuniDrive-${V}-windows-x64-portable.zip" "LemuniDrive-${V}-windows-arm64-portable.zip" \
+                   "LemuniDrive-${V}-linux-x86_64.AppImage" "LemuniDrive-${V}-linux-aarch64.AppImage" \
+                   "lemuni-drive_${P}_amd64.deb" "lemuni-drive_${P}_arm64.deb" \
+                   "lemuni-drive-${P}-1.x86_64.rpm" "lemuni-drive-${P}-1.aarch64.rpm"; do
+            grep -qF "  ${f}" SHA256SUMS || { echo "::error::签名清单里没有客户端安装包 ${f}"; exit 1; }
+          done
           sha256sum -c SHA256SUMS
           mkdir -p "$RUNNER_TEMP/t"
           tar -xzf "$PWD/lemuni-drive-${V}-linux-amd64.tar.gz" -C "$RUNNER_TEMP/t"
@@ -427,12 +469,16 @@ jobs:
             echo "安装包用项目自己的证书签名（未经苹果公证），第一次打开时在「应用程序」里右键 LemuniDrive 选「打开」，"
             echo "或在「系统设置 → 隐私与安全性」里点「仍要打开」。"
             echo
+            echo "Windows 客户端：\`LemuniDrive-${V}-windows-x64-setup.exe\`（安装版）或 \`-portable.zip\`（免安装版），ARM64 同名 arm64。"
+            echo "Linux 图形客户端：\`.deb\` / \`.rpm\` / \`.AppImage\`（x86_64、aarch64）。"
+            echo "桌面客户端在「设置 → 关于」里检查并在线升级（校验同一份签名）。"
+            echo
             echo "Docker：\`docker pull ${IMAGE}:${V}\`（部署示例见仓库 docker/ 目录）"
             echo
             echo "校验：\`sha256sum -c SHA256SUMS\`；SHA256SUMS.sig 是 Ed25519 签名，程序在线升级（\`lemuni-drive update\`）会自动验证。"
           } > "$RUNNER_TEMP/notes.md"
           shopt -s nullglob
-          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/LemuniDrive-"$V"-macos-universal.dmg dist/LemuniDrive-"$V"-windows-*-setup.exe dist/LemuniDrive-"$V"-windows-*-portable.zip dist/LemuniDrive-"$V"-android.apk dist/LemuniDrive-"$V"-android.aab dist/SHA256SUMS dist/SHA256SUMS.sig)
+          FILES=(dist/lemuni-drive-"$V"-*.tar.gz dist/lemuni-drive-"$V"-*.zip dist/LemuniDrive-"$V"-macos-universal.dmg dist/LemuniDrive-"$V"-windows-*-setup.exe dist/LemuniDrive-"$V"-windows-*-portable.zip dist/LemuniDrive-"$V"-linux-*.AppImage dist/*.deb dist/*.rpm dist/LemuniDrive-"$V"-android.apk dist/LemuniDrive-"$V"-android.aab dist/SHA256SUMS dist/SHA256SUMS.sig)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "LemuniDrive $V" --notes-file "$RUNNER_TEMP/notes.md"
@@ -493,47 +539,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  client-linux:
-    # Linux 图形客户端（docs/desktop.md §13）：deb / rpm / AppImage（x86_64、aarch64）在 ci.yml 的 client-linux 作业里
-    # 编好、自测、安装测试，这里只取同一次运行的产物上传到 Release，附 SHA256SUMS-linux-gui（与 Release 的 SHA256SUMS 分开）。
-    name: Linux 图形客户端发布包
-    needs: [ci, release]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: client-linux-*
-          path: dist-linux
-          merge-multiple: true
-      - name: 核对（两个架构的 deb / rpm / AppImage 与校验和）
-        run: |
-          V="${GITHUB_REF_NAME#v}"
-          P="${V//-/\~}"
-          cd dist-linux
-          for a in x86_64 aarch64; do
-            sha256sum -c "SHA256SUMS-linux-gui-$a"
-            test -s "LemuniDrive-${V}-linux-${a}.AppImage"
-            test -s "lemuni-drive-${P}-1.${a}.rpm"
-          done
-          test -s "lemuni-drive_${P}_amd64.deb"
-          test -s "lemuni-drive_${P}_arm64.deb"
-          cat SHA256SUMS-linux-gui-* | LC_ALL=C sort -k2 > SHA256SUMS-linux-gui
-      - name: 上传到 Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          FILES=(dist-linux/*.deb dist-linux/*.rpm dist-linux/*.AppImage dist-linux/SHA256SUMS-linux-gui)
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
-
   # ---------- 后续阶段（docs/spec.md §18、§20），各端工程建好后在这里加作业，产物并入 release 的 SHA256SUMS ----------
   #
   # client-macos 已加入（见上）。File Provider 扩展目前与主程序同用自签名证书；改用苹果证书时给 build-macos.sh 加
   #                    --fp-sign（或环境变量 MACOS_FP_SIGN_IDENTITY），证书另用 Secrets 导入（docs/desktop.md §9.2）。
   # client-windows:    已加入（上面的 client-windows 作业）；代码签名证书就绪后在这里给 exe 与安装包签名。
-  # client-linux:      已加入（见上面的 client-linux 作业；包在 ci.yml 的 client-linux 作业里编好并自测）。
+  # client-linux:      已并入 release 作业（包在 ci.yml 的 client-linux 作业里编好并自测，并进签名清单 SHA256SUMS）。
   # client-android:    已加入（上面的 client-android 作业，正式签名并核对证书指纹）。
   # client-ios:        macos-26；lemuni-drive-ios → TestFlight（APPLE_* Secrets）。
   # client-harmony:    lemuni-drive-harmony → .app（HARMONY_* Secrets）。

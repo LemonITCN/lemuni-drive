@@ -355,22 +355,21 @@ internal static class SetupWizard
     }
 }
 
-/// <summary>关于与更新（Web views/AboutView.vue）：界面版本与后台服务版本、数据目录、日志、检查更新、重新启动后台服务</summary>
+/// <summary>关于与更新（Web views/AboutView.vue）：界面版本与后台服务版本、数据目录、日志、客户端整包升级（UpdateSection，docs/desktop.md §10）、重新启动后台服务</summary>
 internal sealed class AboutPage : Page
 {
     public override string Id => "about";
     public override string Title => L.T("nav.about");
 
     private readonly Border body = new();
-    private JObj update = new();
+    private readonly UpdateSection update = new();
 
     protected override void Build() => Content.Child = K.Scroll(body);
 
     protected override async Task Load()
     {
-        try { update = await Api.Local.Get("/update"); }
-        catch { update = new JObj(); }
         Render();
+        await update.Refresh();
     }
 
     private void Render()
@@ -380,10 +379,6 @@ internal sealed class AboutPage : Page
         var img = new Image { Source = AppIcon.Image, Width = 64, Height = 64 };
         var head = K.Row(16, img, K.Col(4, K.Title("LemuniDrive", 20), K.Muted(L.T("about.tagline")), K.Faint("MIT License · LemonIT.CN")));
         string Row2(string a, string b) => b.Length > 0 ? a + " " + b : a;
-        var updateText = update.Str("latest").Length > 0 && update.Bool("available")
-            ? L.T("about.update_available", "v", update.Str("latest"))
-            : Fmt.Time(update["checked_at"]) is { } t ? L.T("about.up_to_date", "t", Fmt.Date(t)) : L.T("about.not_checked");
-        var checkBtn = K.Button(L.T("about.check"), () => Run(async () => { update = await Api.Local.Post("/update", null, null, 60000); }, false), "refresh");
         var content = K.Col(0,
             K.Margin(head, 0, 0, 0, 24),
             K.Section(L.T("about.daemon"),
@@ -395,10 +390,7 @@ internal sealed class AboutPage : Page
                 K.FormRow(L.T("about.logs"), K.Row(8, K.Left(K.Button(L.T("about.open_logs"), () => MainWindow.Reveal(Paths.LogsDir), "doc")),
                     K.Button(L.T("about.restart_daemon"), () => Ui.Run(AppHost.RestartDaemon), "refresh"), K.Info(L.T("about.restart_info"))), labelWidth: 150),
                 K.FormRow(L.T("win.about.os"), K.Text(AppInfo.OsVersion, 12, TK.Text2), labelWidth: 150)),
-            K.Section(L.T("about.update"),
-                K.Row(10, K.Grow(K.Text(updateText, 12.5, TK.Text)), checkBtn,
-                    update.Bool("available") ? K.Button(L.T("about.download"), () => MainWindow.OpenUrl("https://github.com/LemonITCN/lemuni-drive/releases/latest"), "download", BtnKind.Primary) : null),
-                K.Row(4, K.Muted(L.T("about.update_hint"), wrap: true), K.Info(L.T("about.update_info")))));
+            K.Section(L.T("about.update"), K.Pad(update.View, 0)));
         content.MaxWidth = 760;
         content.HorizontalAlignment = HorizontalAlignment.Left;
         body.Child = K.Pad(content, 24, 20, 24, 24);

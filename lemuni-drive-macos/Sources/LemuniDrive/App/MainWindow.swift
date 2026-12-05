@@ -325,6 +325,12 @@ final class ContentController: NSViewController {
                 App.delegate?.stopManaging()
             })
         }
+        if let v = st.updateVersion, !App.selftest {
+            views.append(Banner(symbol: "arrow.down.circle", text: tr("banner.update", ["v": v]), tint: .controlAccentColor, button: tr("banner.update_view")) {
+                AppState.shared.dismissUpdate()
+                App.delegate?.showSettings("about")
+            })
+        }
         banners.setViews(views, in: .top)
         for v in views { v.widthAnchor.constraint(equalTo: banners.widthAnchor).isActive = true }
     }

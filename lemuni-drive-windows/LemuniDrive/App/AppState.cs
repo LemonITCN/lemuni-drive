@@ -149,6 +149,9 @@ internal static class AppState
     public static bool NeedsRestart;
     /// <summary>「管理服务器」模式下当前管理的远程服务器（spec §11）</summary>
     public static JObj? Managing;
+    /// <summary>后台服务发现的客户端新版本（update.available 事件或 /client/update），主窗口顶部横条提示；点过「查看」后不再提示同一版本</summary>
+    public static string? UpdateVersion;
+    private static string? updateSeen;
 
     public static List<JObj> RootEntries = new();
     public static readonly Dictionary<string, JObj> Running = new(StringComparer.Ordinal);
@@ -236,10 +239,43 @@ internal static class AppState
             case "server.status":
                 Ui.Run(RefreshServer);
                 break;
+            case "update.available":
+                if (data.Bool("available") && data.Str("latest").Length > 0 && data.Str("latest") != updateSeen && Managing == null)
+                {
+                    UpdateVersion = data.Str("latest");
+                    Changed.Notify();
+                }
+                break;
         }
         try { Event?.Invoke(type, data); }
         catch (Exception e) { Log.Error("事件处理出错：" + e); }
         if (type.StartsWith("task.", StringComparison.Ordinal) || type is "storage.status" or "mount.status" or "server.status") Changed.Notify();
+    }
+
+    // ---------- 客户端更新 ----------
+
+    /// <summary>记下 /client/update 的结果（有可以安装的新版本时横条提示）</summary>
+    public static void NoteUpdate(JObj u)
+    {
+        var v = u.Bool("available") && u.Bool("can_install") ? u.Str("latest") : "";
+        string? next = v.Length == 0 || v == updateSeen || Managing != null ? null : v;
+        if (next == UpdateVersion) return;
+        UpdateVersion = next;
+        Changed.Notify();
+    }
+
+    /// <summary>用户已经看过这个版本的提示</summary>
+    public static void DismissUpdate()
+    {
+        updateSeen = UpdateVersion;
+        UpdateVersion = null;
+        Changed.Notify();
+    }
+
+    public static async Task RefreshUpdate()
+    {
+        try { NoteUpdate(await Api.Local.Get("/client/update")); }
+        catch { }
     }
 
     // ---------- 汇总数据（侧栏、托盘） ----------

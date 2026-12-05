@@ -107,7 +107,7 @@
 | Windows | `<安装目录>\LemuniDrive.exe` | `<安装目录>\lemuni-drive-core.exe` | 同步根注册与右键菜单由 `LemuniDrive.exe` 完成；WinFsp 运行库由安装程序安装 |
 | Linux | `/opt/lemuni-drive/LemuniDrive`（deb / rpm）或 AppImage 内 | 同目录 `lemuni-drive-core` | `.desktop` 文件、图标 |
 
-- 内核在安装包里叫 `lemuni-drive-core`（spec §3），避免与界面程序在不区分大小写的文件系统上重名；它就是无头版的同一个程序，可以单独运行任何子命令。可执行文件名为 `lemuni-drive-core` 时内核拒绝单独自升级（spec §16），升级跟随客户端整包。
+- 内核在安装包里叫 `lemuni-drive-core`（spec §3），避免与界面程序在不区分大小写的文件系统上重名；它就是无头版的同一个程序，可以单独运行任何子命令。可执行文件名为 `lemuni-drive-core` 时内核拒绝单独自升级（spec §16），升级跟随客户端整包（§10）。
 - **命令行软链**：客户端在「设置 → 通用」提供「安装命令行工具」：
   - macOS：建软链 `/usr/local/bin/lemuni-drive → LemuniDrive.app/Contents/Helpers/lemuni-drive-core`（`/usr/local/bin` 不可写时改用 `~/.local/bin` 并提示加入 PATH；不提权）；
   - Windows：把安装目录里的 `bin\lemuni-drive.cmd`（转调 `lemuni-drive-core.exe`）加入用户 PATH；
@@ -157,7 +157,7 @@
 | 个人与 MCP 令牌 | `views/me/*` | `/me*`、`/me/tokens*` | 改密码、两步验证与恢复码、登录设备；MCP 令牌新建（只显示一次）、授权范围编辑、吊销；AI 客户端接入配置（Claude Code、Cursor、Codex 等）一键复制（同 `lemuni-drive token` 与交互式菜单生成的片段） |
 | 审计 | `views/admin/AuditView.vue` | `/admin/audit*` | 检索、筛选、导出 CSV |
 | 设置 | `views/SettingsView.vue` | `/settings`、`/server` | 全部内核设置（回收站天数、时区、本机目录白名单、本机默认 AI 权限、自动升级等）、对外服务开关与监听 / 反向代理（初始化流程含两步验证绑定二维码）；另有客户端自己的页：通用（开机启动、关窗行为、命令行工具）、外观 |
-| 关于与更新 | `views/AboutView.vue` | `/info`、`/update*`、`/client/hello` | 界面版本与守护进程版本、数据目录（在 Finder / 资源管理器中显示）、日志、检查更新（客户端整包升级，§10） |
+| 关于与更新 | `views/AboutView.vue` | `/info`、`/client/update*`、`/client/hello` | 界面版本与守护进程版本、数据目录（在 Finder / 资源管理器中显示）、日志、检查更新（客户端整包升级，§10） |
 
 ### 6.3 交互规范
 
@@ -318,14 +318,45 @@
 
 没有系统级占位；虚拟盘（FUSE）+ 缓存上限 +「释放缓存」等效（spec §9.2）。
 
-## 10. 客户端在线升级（二期内只出设计）
+## 10. 客户端在线升级（整包升级）
 
-- 来源与校验同内核升级（spec §16）：GitHub Releases 中 `v*` 标签里版本号最大的正式版，`SHA256SUMS` 用 Ed25519 签名（公钥编进内核），不接受降级。下载与验签由内核做（新接口在实现时加到 spec §15.1，建议 `GET /api/v1/client/update?platform=&kind=`、`POST /api/v1/client/update/download`、`POST /api/v1/client/update/apply`），界面只显示进度与按钮。
-- 安装包：macOS `LemuniDrive-<版本>-macos-universal.dmg`；Windows `LemuniDrive-<版本>-windows-<x64|arm64>-setup.exe`；Linux `.deb`、`.rpm`、`.AppImage`（spec §18）。
-- 流程：内核下载到 `<数据目录>/update/`、验签与 SHA-256 → 界面确认（列出进行中的传输与未上传的缓存）→ 内核把自己拷成替换程序独立运行 → 停止守护进程、等界面退出 → 替换（macOS：挂载 DMG、`codesign --verify --deep --strict` 且签名要求与当前 .app 一致后 `renamex_np(RENAME_SWAP)` 原子交换；Windows：静默运行安装程序；Linux deb / rpm：给出包管理器命令，AppImage 原地替换）→ 用新内核 `daemon --detach` 拉起守护进程 → 重新打开界面 → 握手（§4.3）带回结果。
-- File Provider 扩展随 .app 一起替换；替换后系统会重新加载扩展，域保持不变（`domain_id` 由根路径派生，与版本无关）。
-- 任何一步失败保留原程序，结果写 `<数据目录>/update/last.json`，界面下次启动提示。
-- 参照 Lemi `docs/desktop.md` §11.4 的已实现方案（同作者 MIT 仓库），差别只在守护进程常驻：替换前必须先停守护进程、替换后由替换程序拉起。
+内核：`internal/clientupdate`（接口与替换程序）、`internal/selfupdate`（检查、下载、验签，与无头版共用）；接口 `/api/v1/client/update*` 只在本机控制通道上提供（§12）。界面只显示状态、进度与按钮，不自己下载或校验任何东西。参照同作者 Lemon Note `docs/desktop.md` §16 的已实现方案，差别在守护进程常驻：替换前守护进程先正常退出，替换后由重新打开的界面按 §3 拉起新内核。
+
+### 10.1 检查
+
+- 来源与校验同无头版（spec §16）：**官网镜像 `product.lemonit.cn/lemuni-drive/releases/current.json` 与 GitHub Releases 两边都查，取版本号大的；一样新用官网**，官网的文件下载失败时改从 GitHub 下载同一个文件；一边失败用另一边，官网 404 当作没有；`LEMUNI_UPDATE_PORTAL=off|<地址>` 关闭或替换官网。两边都经同一把 Ed25519 公钥验签，不接受降级与同版本。
+- 守护进程每天自动检查一次（设置 `update_check`，默认开；启动后随机等 1～10 分钟），发现新版本发 `update.available`；界面收到事件、或启动时 `GET /client/update` 发现有可以安装的新版本时，在主窗口顶部横条提示「LemuniDrive <版本> 可以更新了」+「查看」（打开设置 → 关于；点过后本次运行不再提示同一版本）。「检查更新」按钮调 `POST /client/update`。
+- 安装方式（`kind`）由内核按自己（`lemuni-drive-core`）的位置判断，界面一般不用传：
+
+| 安装方式 | 判断 | 安装包（与 release.yml 一致，`clientupdate.PackageName`） | 安装动作 |
+|---|---|---|---|
+| `app_bundle` | macOS，内核在 `<X>.app/Contents/Helpers/` | `LemuniDrive-<版本>-macos-universal.dmg` | 自动替换 .app |
+| `installer` | Windows，程序目录里有 Inno Setup 的 `unins*.exe` | `LemuniDrive-<版本>-windows-<x64\|arm64>-setup.exe` | 静默运行新安装包 |
+| `portable` | Windows，没有卸载程序（免安装 zip 解压的） | `LemuniDrive-<版本>-windows-<x64\|arm64>-portable.zip` | 替换程序目录 |
+| `appimage` | Linux，界面传来 `appimage`（它的 `APPIMAGE` 环境变量）或内核继承了 `APPIMAGE` | `LemuniDrive-<版本>-linux-<x86_64\|aarch64>.AppImage` | 替换 .AppImage 文件 |
+| `deb` / `rpm` | Linux，内核是 `/opt/lemuni-drive/lemuni-drive-core`（有 `/var/lib/dpkg/info/lemuni-drive.list` 为 deb） | `lemuni-drive_<版本>_<amd64\|arm64>.deb` / `lemuni-drive-<版本>-1.<x86_64\|aarch64>.rpm`（`-` 换成 `~`） | 下载校验后给出 `sudo apt install …` / `sudo dnf install …` 等命令 |
+
+- 不能在线安装时 `can_install` 为 false、`reason` 是给人看的原因，界面显示原因与「前往下载页」：守护进程不是本客户端自带的内核（另外安装的 `lemuni-drive`，请用 `lemuni-drive update` 升级它）、开发版（内核不在 .app / 程序目录 / AppImage 里）、从 DMG 或下载位置直接运行（App Translocation）、程序所在目录不可写、这个版本没有本机的安装包或缺签名清单。
+
+### 10.2 下载
+
+`POST /client/update/download` 立即返回，下载在守护进程后台进行：先取 `SHA256SUMS` 与 `SHA256SUMS.sig` 用内置公钥验签（失败直接拒绝，不下载安装包），再把安装包下载到 `<数据目录>/update/<文件名>.part`、边下边算 SHA-256，与签名清单一致才改名留下并写 `verified.json`（文件名、版本、哈希、大小）。进度在 `GET /client/update` 的 `download`（`state: idle|downloading|ready|failed`、`done`、`total`、`error`）与事件 `client.update`（最多每 300 毫秒一次）里；界面下载中每 0.6 秒刷新一次。`DELETE /client/update/download` 取消。已下载并校验过同一个包时不重下。
+
+### 10.3 安装
+
+1. 界面点「重启并安装」：确认框列出进行中的传输与未上传完的缓存（传输在重启后继续，挂载短暂断开），然后 `POST /client/update/apply {pid: 界面进程号}`。
+2. 内核再核对一次安装包的 SHA-256（下载后被改动就删除并拒绝），把自己拷到 `<数据目录>/update/helper-*/lemuni-drive-core` 当替换程序独立启动（`desktop-update --data … --kind … --package … --sha256 … --version … --from … --target … --wait-pid <界面> --wait-pid <守护进程> --relaunch …`），返回 `{action: "quit"}`；界面停掉事件流后立即退出，守护进程 1.5 秒后正常退出（卸载挂载、上传完缓存、停任务、写快照）。deb / rpm 返回 `{action: "manual", command}`，界面显示命令，不退出。
+3. 替换程序（同一时间只运行一个，`helper.lock`）等界面与守护进程退出（最多 10 分钟，超时不安装也不重新打开），再核对一次哈希与版本号，然后：
+   - macOS：`hdiutil attach -nobrowse` 挂载 DMG（不出现在 Finder）→ `ditto` 拷出 LemuniDrive.app 到同一卷上的临时目录 → `codesign --verify --deep --strict -R=<当前 .app 的 designated 要求>`（签名完整且是同一张证书；临时签名的开发版不满足，不能在线升级）→ 新内核 `version` 对得上 → `renamex_np(RENAME_SWAP)` 原子交换 → 卸载 DMG → `open` 重新打开。File Provider 扩展随 .app 一起换，系统重新加载扩展，域不变（`domain_id` 由根路径派生）。
+   - Windows 安装版：静默运行新安装包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /MERGETASKS=!winfsp /LOG=<数据目录>\logs\update-setup.log`（按用户安装，不弹 UAC；不重复安装 WinFsp），再打开 `LemuniDrive.exe`。
+   - Windows 免安装版：zip 解压到程序目录旁边的临时目录（只接受普通文件与目录、路径不能跳出、大小与文件数有上限）→ 界面与内核都在、新内核版本对 → 整目录两次改名换掉（第二步失败改回去）→ 打开新的 `LemuniDrive.exe`。
+   - Linux AppImage：新 AppImage 拷到原文件旁边的临时目录 → `--appimage-extract opt/lemuni-drive/lemuni-drive-core` 解出内核确认版本对 → 改名替换原文件 → 打开新的 AppImage。
+4. 任何一步失败都保留原程序，原因写进 `<数据目录>/logs/update.log` 与 `<数据目录>/update/last.json`，并照样重新打开（旧的）LemuniDrive。新守护进程启动时读走 `last.json`，`GET /client/update` 的 `last_result` 带回（`{ok, from, to, message, at}`），失败时关于页显示原因；同时清理用过的替换程序、没下完的文件与不再需要的安装包。
+5. 重新打开的界面按 §3 拉起新内核的守护进程并握手（§4.3）；守护进程以开机自启服务运行时由服务管理器重新拉起，若仍是旧内核，握手结果 `restart_daemon` 横条提示重启。
+
+### 10.4 界面（三端一致，原生控件，不用 WebView）
+
+设置 → 关于 →「更新」一节：当前版本（界面版本与后台服务版本在上方表格里）、状态行（有新版本 / 已是最新（检查时间）/ 还没有检查过 / 检查失败原因）、「检查更新」、有新版本时「下载更新」→ 下载中显示进度条、已下载 / 总大小与「取消」→「重启并安装」；不能在线安装时显示原因与「前往下载页」；版本说明（`notes`）；上次更新失败的原因；一行说明「每天自动检查一次」+「i」气泡（两边查、签名校验）。实现：macOS `Pages/UpdatePane.swift`，Windows `Pages/UpdateSection.cs`，Linux `src/pages/about.rs`；横条提示在各端主窗口的横条区。
 
 ## 11. 自测（`--selftest`）
 
@@ -342,6 +373,9 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | /api/v1/client/hello | 版本协商（§4.3） |
+| GET/POST | /api/v1/client/update?kind=&appimage= | 客户端整包升级：读状态（不联网）/ 立即检查（§10） |
+| POST/DELETE | /api/v1/client/update/download | 后台下载并验签安装包 / 取消 |
+| POST | /api/v1/client/update/apply | `{pid}`：启动替换程序，返回 `quit`（界面立即退出）或 `manual`（deb / rpm 命令） |
 | GET | /api/v1/fp/roots | 占位根列表：`{items: [{domain_id, path, anchor, tracked_dirs, items, last_scan_at, created_at}]}`；同时启动守护进程里的占位同步服务（第一次调用任何 `/fp/*` 时启动） |
 | POST | /api/v1/fp/roots | `{path}` 登记根（必须是已存在的目录），已登记时直接返回 |
 | DELETE | /api/v1/fp/roots?root= | 删除根及其全部状态（标识、变更日志） |

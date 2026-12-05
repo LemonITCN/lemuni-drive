@@ -675,7 +675,7 @@ impl MainWindow {
         while let Some(c) = self.banners.first_child() {
             self.banners.remove(&c);
         }
-        let (connected, restart, managing) = state::with(|s| (s.connected, s.needs_restart, s.managing.clone()));
+        let (connected, restart, managing, update) = state::with(|s| (s.connected, s.needs_restart, s.managing.clone(), s.update_version.clone()));
         if !connected && self.booted.get() && !state::selftest() {
             self.banners.append(&banner("error", "dialog-warning-symbolic", &tr("banner.stopped"), Some((tr("banner.start"), Rc::new(crate::app::start_daemon_from_banner)))));
         }
@@ -689,6 +689,22 @@ impl MainWindow {
                 &tr_args("banner.managing", &[("name", m.s("name"))]),
                 Some((tr("banner.back_local"), Rc::new(crate::app::stop_managing))),
             ));
+        }
+        if let Some(v) = update {
+            if !state::selftest() {
+                self.banners.append(&banner(
+                    "info",
+                    "software-update-available-symbolic",
+                    &tr_args("banner.update", &[("v", v)]),
+                    Some((
+                        tr("banner.update_view"),
+                        Rc::new(|| {
+                            state::dismiss_update();
+                            crate::settings_window::open(Some("about"));
+                        }),
+                    )),
+                ));
+            }
         }
     }
 }

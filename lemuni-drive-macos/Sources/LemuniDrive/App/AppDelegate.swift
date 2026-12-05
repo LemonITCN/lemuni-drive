@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !orphans.isEmpty { askOrphanDomains(orphans) }
         }
         await st.refreshSummary()
+        await st.refreshUpdate()
         if main == nil {
             let w = MainWindowController()
             w.onCloseRequest = { [weak self] in self?.handleClose() }

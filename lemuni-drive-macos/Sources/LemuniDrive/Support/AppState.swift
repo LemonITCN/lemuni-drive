@@ -61,6 +61,9 @@ final class AppState {
     var connected = false
     /// 握手结果要求重启守护进程（版本不同但兼容）：横条提示。
     var needsRestart = false
+    /// 守护进程发现的客户端新版本（update.available 事件或 /client/update），主窗口顶部横条提示；用户点过「查看」后不再提示同一版本。
+    var updateVersion: String?
+    private var updateSeen: String?
     var rootEntries: [JSON] = []
     var running: [String: JSON] = [:]
     var server: JSON = .null
@@ -164,10 +167,38 @@ final class AppState {
             Task { await refreshServer() }
         case "fp.changed":
             FileProviderDomains.signal(domainID: data["domain_id"].str)
+        case "update.available":
+            if data["available"].bool, !data["latest"].str.isEmpty, updateSeen != data["latest"].str, managing == nil {
+                updateVersion = data["latest"].str
+                changed.emit(())
+            }
         default: break
         }
         events.emit((type, data))
         if type.hasPrefix("task.") || type == "storage.status" || type == "mount.status" || type == "server.status" { changed.emit(()) }
+    }
+
+    // MARK: 客户端更新
+
+    /// 记下 /client/update 的结果（有可以安装的新版本时横条提示）。
+    func noteUpdate(_ u: JSON) {
+        let v = (u["available"].bool && u["can_install"].bool) ? u["latest"].str : ""
+        let next: String? = (v.isEmpty || v == updateSeen || managing != nil) ? nil : v
+        if next != updateVersion {
+            updateVersion = next
+            changed.emit(())
+        }
+    }
+
+    /// 用户已经看过这个版本的提示。
+    func dismissUpdate() {
+        updateSeen = updateVersion
+        updateVersion = nil
+        changed.emit(())
+    }
+
+    func refreshUpdate() async {
+        if let u = try? await local.get("/client/update") { noteUpdate(u) }
     }
 
     // MARK: 汇总数据（侧栏、菜单栏）

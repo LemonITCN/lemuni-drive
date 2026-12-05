@@ -118,6 +118,78 @@ type Updater interface {
 	Apply(ctx context.Context) (UpdateInfo, error)
 }
 
+// ClientUpdateRequest 是桌面客户端整包升级接口的参数（docs/desktop.md §10；GET 时为查询参数）。
+type ClientUpdateRequest struct {
+	// Kind 安装方式（app_bundle / installer / portable / deb / rpm / appimage），空时由内核按程序位置判断。
+	Kind string `json:"kind,omitempty"`
+	// AppImage Linux 上正在运行的 .AppImage 文件（界面的 APPIMAGE 环境变量）。
+	AppImage string `json:"appimage,omitempty"`
+	// PID 界面进程号（apply 时替换程序等它退出）。
+	PID int `json:"pid,omitempty"`
+}
+
+// ClientUpdateDownload 是安装包的下载状态。
+type ClientUpdateDownload struct {
+	State   string `json:"state"` // idle | downloading | ready | failed
+	Version string `json:"version,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Done    int64  `json:"done"`
+	Total   int64  `json:"total"`
+	Error   string `json:"error,omitempty"`
+}
+
+// ClientUpdateResult 是上一次整包升级的结果（替换程序写下，新守护进程启动时读走）。
+type ClientUpdateResult struct {
+	OK      bool      `json:"ok"`
+	From    string    `json:"from"`
+	To      string    `json:"to"`
+	Message string    `json:"message,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// ClientUpdateInfo 是 GET/POST /api/v1/client/update 的返回。
+type ClientUpdateInfo struct {
+	Current     string     `json:"current"`
+	Latest      string     `json:"latest,omitempty"`
+	Available   bool       `json:"available"`
+	Notes       string     `json:"notes,omitempty"`
+	URL         string     `json:"url,omitempty"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+	CheckedAt   *time.Time `json:"checked_at,omitempty"`
+	Error       string     `json:"error,omitempty"`
+	// Kind 安装方式；Action：restart（自动替换后重新打开）| manual（deb / rpm：下载校验后给出包管理器命令）。
+	Kind   string `json:"kind"`
+	Action string `json:"action"`
+	// Asset 这台电脑要用的安装包文件名与大小（有新版本且能安装时）。
+	Asset string `json:"asset,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	// CanInstall 能在线安装；不能时 Reason 是给人看的原因。
+	CanInstall bool                 `json:"can_install"`
+	Reason     string               `json:"reason,omitempty"`
+	Download   ClientUpdateDownload `json:"download"`
+	LastResult *ClientUpdateResult  `json:"last_result,omitempty"`
+}
+
+// ClientUpdateApply 是 POST /api/v1/client/update/apply 的返回。
+type ClientUpdateApply struct {
+	// Action：quit（替换程序已启动，界面立即退出，守护进程随后自行退出）| manual（按 Command 手动安装）。
+	Action  string `json:"action"`
+	Version string `json:"version"`
+	Path    string `json:"path,omitempty"`
+	Command string `json:"command,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// ClientUpdater 由 internal/clientupdate 实现：桌面客户端整包升级（只在本机控制通道上提供）。
+// 实现了它的 Updater（Options.Updater）同时开放 /api/v1/client/update* 接口。
+type ClientUpdater interface {
+	ClientInfo(ctx context.Context, req ClientUpdateRequest) ClientUpdateInfo
+	ClientCheck(ctx context.Context, req ClientUpdateRequest) (ClientUpdateInfo, error)
+	ClientDownload(ctx context.Context, req ClientUpdateRequest) (ClientUpdateInfo, error)
+	ClientCancel(ctx context.Context, req ClientUpdateRequest) ClientUpdateInfo
+	ClientApply(ctx context.Context, req ClientUpdateRequest) (ClientUpdateApply, error)
+}
+
 // RemoteInput 是添加远程服务器的输入（spec §11）。
 type RemoteInput struct {
 	Name             string `json:"name"`

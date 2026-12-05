@@ -704,6 +704,11 @@ internal sealed class MainWindow : Window
         if (!AppState.Connected) banner.Child = Bar("warning", TK.Danger, TK.DangerSoft, L.T("banner.stopped"), K.Button(L.T("banner.start"), () => Ui.Run(AppHost.StartDaemonFromBanner)));
         else if (AppState.NeedsRestart) banner.Child = Bar("info", TK.Accent, TK.AccentSoft, L.T("banner.restart"), K.Button(L.T("banner.restart_now"), () => Ui.Run(AppHost.RestartDaemon)));
         else if (AppState.Managing is { } m) banner.Child = Bar("server", TK.Accent, TK.AccentSoft, L.T("banner.managing", "name", m.Str("name")), K.Button(L.T("banner.back_local"), BackToLocal));
+        else if (AppState.UpdateVersion is { } v) banner.Child = Bar("download", TK.Accent, TK.AccentSoft, L.T("banner.update", "v", v), K.Button(L.T("banner.update_view"), () =>
+        {
+            AppState.DismissUpdate();
+            SettingsWindow.Open("about");
+        }));
         else banner.Child = null;
     }
 

@@ -590,6 +590,9 @@ lemuni-drive version
 | GET | /api/v1/mounts/backends、/mounts/{id}；POST /mounts/{id}/retry | 可用挂载方式、单个挂载、重试失败的上传 |
 | POST | /api/v1/daemon/stop | 正常停止守护进程（只限本机控制通道） |
 | POST | /api/v1/client/hello | 桌面客户端握手：`{name, platform, version, protocol, core_path}` → 守护进程版本、协议版本（`protocol`、`min_client_protocol`）、可执行文件、`compatible`、`action`（`none` / `restart_daemon` / `upgrade_daemon` / `upgrade_client`）（只限本机控制通道，docs/desktop.md §4.3） |
+| GET/POST | /api/v1/client/update | 桌面客户端整包升级：GET 读最近一次检查的结果与下载状态（不联网），POST 立即检查（官网与 GitHub 两边都查）；参数 `kind?`（安装方式，空时内核按自己的位置判断）、`appimage?`（Linux 正在运行的 .AppImage）；返回 `{current, latest, available, notes, url, kind, action: restart\|manual, asset, size, can_install, reason, download: {state: idle\|downloading\|ready\|failed, version, name, done, total, error}, last_result?}`（只限本机控制通道，docs/desktop.md §10） |
+| POST/DELETE | /api/v1/client/update/download | 在后台下载并验签安装包 / 取消下载；进度看 `download` 字段与事件 `client.update` |
+| POST | /api/v1/client/update/apply | `{pid, kind?, appimage?}`：再核对一次安装包，启动替换程序（`lemuni-drive-core desktop-update`）；返回 `{action: quit}` 时界面立即退出、守护进程随后自行退出；deb / rpm 返回 `{action: manual, command, path, message}` |
 | GET/POST/DELETE | /api/v1/fp/roots（DELETE 用 `?root=`） | 系统级占位的根（File Provider 域 / Cloud Files 同步根）：列表、登记 `{path}`、删除（只限本机控制通道，下同；docs/desktop.md §9、§12） |
 | GET | /api/v1/fp/list?root=&path=\|id=&cursor=&limit= | 列目录并开始跟踪：`{items, next_cursor, anchor}`（anchor 只在第一页，取自扫描之前） |
 | GET | /api/v1/fp/item?root=&path=\|id= | 单个条目：稳定标识 `id`、`parent_id`、`content_version`、`metadata_version` 等 |
@@ -612,7 +615,7 @@ lemuni-drive version
 
 ### 15.3 事件
 
-SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）、`fp.syncroot`（Windows 同步根的新建、移除、按需下载 / 上传失败：`{id, type, path, error}`）。
+SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`client.update`（客户端安装包的下载状态，数据同 `/client/update` 的 `download`）、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）、`fp.syncroot`（Windows 同步根的新建、移除、按需下载 / 上传失败：`{id, type, path, error}`）。
 
 ### 15.4 目录缓存与 ETag（先显缓存后刷新）
 
@@ -625,8 +628,15 @@ SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `
 ## 16. 后台服务与升级
 
 - 开机自启：用 kardianos/service（复用 Lemi `cmd/lemi/service.go` 的做法），用户级为默认，`--system` 为系统级。挂载依赖用户会话（macOS / Windows），用户级服务在登录后启动。
-- 升级：复用 Lemi `selfupdate`：GitHub Releases 里 v* 标签版本号最大的正式版；`SHA256SUMS` 用 Ed25519 签名（公钥编进程序，私钥在 GitHub Secrets `LEMUNI_RELEASE_SIGNING_KEY`，本机备份 `~/.lemuni-drive-secrets/`）；不接受降级；替换后守护进程平滑重启（恢复挂载与任务）。桌面客户端整包升级（Mac 替换 .app，Windows 安装包静默升级，Linux 替换），二期实现。公钥常量在 `internal/selfupdate/pubkey.go`（已是真实公钥，对应私钥只在 Secrets 与维护者本机备份里）；签名工具 `go run ./internal/selfupdate/releasesign keygen|sign|verify|pubkey`。发布包里的程序名必须是 `lemuni-drive`（Windows `lemuni-drive.exe`），`version` 输出以 `LemuniDrive <版本> ` 开头（升级时运行新程序核对）；可执行文件名为 `lemuni-drive-core` 时视为桌面客户端内核，拒绝单独升级。
-- 守护进程每天检查一次，有新版发事件 `update.available`；自动升级默认关闭（设置里可开，无头服务器常用）。
+- 来源：**官网镜像与 GitHub 两边都查，取版本号大的**（`internal/selfupdate/portal.go`，同作者 Lemon Note / Lemi 的同款实现）。
+  - GitHub：版本列表接口里 `v*` 标签版本号最大的正式版（草稿、预发布、其他端的标签不算）。
+  - 官网：`https://product.lemonit.cn/lemuni-drive/releases/current.json`，由官网启动器在最新版的文件全部镜像到齐后才写：`{"version":"1.2.3","tag":"v1.2.3","dir":"1.2.3/","notes":"…","publishedAt":"…","files":[{"name":"SHA256SUMS","size":…},…]}`，文件在 `<镜像地址><dir><name>`。客户端校验版本号合法、`dir == version + "/"`、`tag` 与版本一致，文件名为空、含路径分隔符或以 `.` 开头的条目跳过；预发布版当作没有。
+  - 一样新时用官网的（国内访问快），每个文件带上 GitHub 同名文件的备用地址，官网没镜像的文件补 GitHub 的；官网的文件下载失败（连不上、HTTP 错误、中途断开）时改从 GitHub 下载同一个文件。一边查询失败用另一边；官网 404 当作「还没有」；两边都失败、或官网没有而 GitHub 失败时报错。
+  - 环境变量 `LEMUNI_UPDATE_PORTAL=off` 关闭官网、`=<地址>` 换镜像（测试用）。
+  - 两边都经同一把 Ed25519 公钥验签：`SHA256SUMS` 用 Ed25519 签名（公钥编进程序，私钥在 GitHub Secrets `LEMUNI_RELEASE_SIGNING_KEY`，本机备份 `~/.lemuni-drive-secrets/`），镜像只是搬运，改不了任何东西；验签失败、哈希不符一律拒装，不会换另一边再试。不接受降级与同版本重装；清单里必须有「最新版本号」对应的包名（防重放旧清单）。
+- 无头版：`lemuni-drive update` / `POST /api/v1/update/apply` 下载 `lemuni-drive-<版本>-<系统>-<架构>.tar.gz|zip`，验签、核对哈希、运行新程序的 `version` 确认后原子替换，守护进程平滑重启（恢复挂载与任务）。公钥常量在 `internal/selfupdate/pubkey.go`（已是真实公钥，对应私钥只在 Secrets 与维护者本机备份里）；签名工具 `go run ./internal/selfupdate/releasesign keygen|sign|verify|pubkey`。发布包里的程序名必须是 `lemuni-drive`（Windows `lemuni-drive.exe`），`version` 输出以 `LemuniDrive <版本> ` 开头（升级时运行新程序核对）；可执行文件名为 `lemuni-drive-core` 时视为桌面客户端内核，拒绝单独升级。
+- 桌面客户端整包升级（macOS / Windows / Linux 图形版，`internal/clientupdate`，接口 `/api/v1/client/update*`，细节见 docs/desktop.md §10）：内核检查（与无头版共用同一份检查结果）、在后台下载、验签、核对 SHA-256，再把自己拷成独立的替换程序（`lemuni-drive-core desktop-update`），等界面与守护进程退出后替换安装并重新打开——macOS 替换「应用程序」里的 .app，Windows 安装版静默运行新安装包、免安装版替换程序目录，Linux AppImage 替换文件；deb / rpm 下载校验后给出包管理器命令。客户端要用的每个安装包都进被签名的 `SHA256SUMS`（§18）。
+- 守护进程每天检查一次（启动后随机等 1～10 分钟，设置 `update_check` 默认开），有新版发事件 `update.available`，桌面客户端在主窗口顶部提示；自动升级（无头版）默认关闭（设置里可开，无头服务器常用）。
 
 ## 17. 定时任务
 
@@ -643,10 +653,11 @@ SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `
   - 无头版：`lemuni-drive-<版本>-<linux|darwin|windows|freebsd>-<amd64|arm64>.tar.gz|zip`（共 8 个，全部 CGO 关闭静态编译，包内一层目录 `lemuni-drive-<版本>-<系统>-<架构>/` 放 `lemuni-drive(.exe)`、README.md、LICENSE）；macOS 程序用下面的 20 年自签名证书签名（标识符 `cn.lemonit.lemunidrive.cli`）；`SHA256SUMS` + `SHA256SUMS.sig`。本地同样用 `scripts/build.sh --package all` 生成。
   - macOS 客户端：`LemuniDrive-<版本>-macos-universal.dmg`（作业 `client-macos`，`scripts/build-macos.sh`）：.app 里的界面、内核（标识符 `cn.lemonit.lemunidrive.core`）、File Provider 扩展与 DMG 本身都用 20 年自签名证书签名（`MACOS_CERT_P12`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`，导入临时钥匙串，用完删除），`codesign --verify --deep --strict` 通过；Gatekeeper（`spctl`）拒绝自签名包是预期，用户首次打开需右键「打开」或在系统设置里允许（README）。扩展可另用苹果证书签（`--fp-sign`，§9.2）。DMG 进 `SHA256SUMS`，随之被 Ed25519 签名。
   - Windows：安装包 `LemuniDrive-<版本>-windows-x64-setup.exe`（含 WinFsp），ARM64 版。
-  - Linux 图形版：`.deb`、`.rpm`、`.AppImage`（x86_64、ARM64）。
+  - Linux 图形版：`.deb`、`.rpm`、`.AppImage`（x86_64、ARM64），在 ci.yml 的 `client-linux` 作业里编好并自测，release 作业并进主清单 `SHA256SUMS`。
+  - 客户端整包升级只认签名清单里的文件，文件名必须与 `internal/clientupdate.PackageName` 一致（release 作业逐个核对）：`LemuniDrive-<版本>-macos-universal.dmg`、`LemuniDrive-<版本>-windows-<x64|arm64>-setup.exe` / `-portable.zip`、`LemuniDrive-<版本>-linux-<x86_64|aarch64>.AppImage`、`lemuni-drive_<版本>_<amd64|arm64>.deb`、`lemuni-drive-<版本>-1.<x86_64|aarch64>.rpm`（deb / rpm 版本号里的 `-` 换成 `~`）。
   - Android：APK + AAB（keystore 在 Secrets）；iOS：TestFlight（后续）；HarmonyOS：.app（后续）。
   - Docker 镜像（ghcr.io/lemonitcn/lemuni-drive:<版本>，正式版另打 latest；linux/amd64 + arm64），无头版 + 对外服务：非 root（10001）、数据卷 /data、`LEMUNI_SERVER_ENABLED=true`、默认监听 0.0.0.0:7800，仍需 `LEMUNI_TRUSTED_PROXIES` 或 `LEMUNI_ALLOW_PLAIN_HTTP` 才会真正对外（§10.2）。
-  - 当前 release.yml 发布无头版、macOS 客户端、安卓 APK / AAB（作业 `client-android`，Secrets `LEMUNI_ANDROID_KEYSTORE_BASE64` / `_PASSWORD` / `LEMUNI_ANDROID_KEY_ALIAS` / `LEMUNI_ANDROID_KEY_PASSWORD`）与 Docker 镜像；Windows / Linux 图形版、iOS、HarmonyOS 的作业在文件末尾以注释占位。
+  - 当前 release.yml 发布无头版、macOS / Windows / Linux 图形客户端、安卓 APK / AAB（作业 `client-android`，Secrets `LEMUNI_ANDROID_KEYSTORE_BASE64` / `_PASSWORD` / `LEMUNI_ANDROID_KEY_ALIAS` / `LEMUNI_ANDROID_KEY_PASSWORD`）与 Docker 镜像；iOS、HarmonyOS 的作业在文件末尾以注释占位。
 - 所有密钥只在 Secrets；本机备份在 `~/.lemuni-drive-secrets/`（0700）。
 
 ## 19. 测试

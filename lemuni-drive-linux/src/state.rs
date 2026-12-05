@@ -25,6 +25,9 @@ pub struct State {
     pub connected: bool,
     /// 握手结果要求重启守护进程（版本不同但兼容）：横条提示。
     pub needs_restart: bool,
+    /// 后台服务发现的客户端新版本（update.available 事件或 /client/update），主窗口顶部横条提示；点过「查看」后不再提示同一版本。
+    pub update_version: Option<String>,
+    update_seen: Option<String>,
     pub root_entries: Vec<Value>,
     pub running: BTreeMap<String, Value>,
     pub server: Value,
@@ -68,6 +71,8 @@ pub fn init(data_dir: PathBuf, selftest: bool) {
             info: Value::Null,
             connected: false,
             needs_restart: false,
+            update_version: None,
+            update_seen: None,
             root_entries: Vec::new(),
             running: BTreeMap::new(),
             server: Value::Null,
@@ -277,11 +282,47 @@ fn dispatch(t: &str, d: &Value) {
         "server.status" => {
             glib::spawn_future_local(refresh_server());
         }
+        "update.available" => {
+            let v = d.s("latest");
+            let show = d.b("available") && !v.is_empty() && with(|s| s.update_seen.as_deref() != Some(v.as_str()) && s.managing.is_none());
+            if show {
+                with_mut(|s| s.update_version = Some(v));
+                emit_changed();
+            }
+        }
         _ => {}
     }
     emit_event(t, d);
     if t.starts_with("task.") || matches!(t, "storage.status" | "mount.status" | "server.status") {
         emit_changed();
+    }
+}
+
+// ---------- 客户端更新 ----------
+
+/// 记下 /client/update 的结果（有可以安装的新版本时横条提示）。
+pub fn note_update(u: &Value) {
+    let v = if u.b("available") && u.b("can_install") { u.s("latest") } else { String::new() };
+    let next = with(|s| if v.is_empty() || s.update_seen.as_deref() == Some(v.as_str()) || s.managing.is_some() { None } else { Some(v.clone()) });
+    if with(|s| s.update_version != next) {
+        with_mut(|s| s.update_version = next);
+        emit_changed();
+    }
+}
+
+/// 用户已经看过这个版本的提示。
+pub fn dismiss_update() {
+    with_mut(|s| s.update_seen = s.update_version.take());
+    emit_changed();
+}
+
+pub async fn refresh_update() {
+    let q: api::Q = match std::env::var("APPIMAGE") {
+        Ok(a) if !a.is_empty() => vec![("appimage", Some(a))],
+        _ => vec![],
+    };
+    if let Ok(u) = api::lget("/client/update", q).await {
+        note_update(&u);
     }
 }
 

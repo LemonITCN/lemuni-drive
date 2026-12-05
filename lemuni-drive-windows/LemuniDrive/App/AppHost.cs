@@ -116,6 +116,7 @@ internal static class AppHost
         AppState.Connected = true;
         AppState.StartEvents();
         await AppState.RefreshSummary();
+        await AppState.RefreshUpdate();
         if (MainWindow.Instance == null)
         {
             var w = new MainWindow();

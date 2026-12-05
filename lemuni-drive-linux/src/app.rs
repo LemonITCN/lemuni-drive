@@ -75,6 +75,7 @@ pub fn after_boot(w: &Rc<MainWindow>, r: BootResult) {
                 state::refresh_root().await;
                 w.enter_main();
                 state::refresh_summary().await;
+                state::refresh_update().await;
                 // 第一次调用 /fp/roots 让守护进程开始后台比对（Linux 没有系统级占位，这里不调用）
             });
             if !state::selftest() {

@@ -419,9 +419,9 @@ enum CLITool {
     }
 }
 
-/// 关于与更新（对照 Web AboutView）：界面版本与守护进程版本、数据目录、日志、检查更新。
+/// 关于与更新（对照 Web AboutView）：界面版本与守护进程版本、数据目录、日志、客户端整包升级（UpdatePane，desktop.md §10）。
 final class AboutPage: Page {
-    private let updateBox = NSStackView()
+    private var updatePane: UpdatePane?
 
     init() { super.init("about") }
     required init?(coder: NSCoder) { fatalError() }
@@ -431,12 +431,11 @@ final class AboutPage: Page {
     override func reload() {
         load { [weak self] in
             guard let self else { return }
-            let update = (try? await AppState.shared.local.get("/update")) ?? .null
-            self.render(update)
+            self.render()
         }
     }
 
-    private func render(_ update: JSON) {
+    private func render() {
         view.subviews.filter { $0 !== stateView }.forEach { $0.removeFromSuperview() }
         let st = AppState.shared
         let h = st.hello?.raw ?? .null
@@ -455,14 +454,13 @@ final class AboutPage: Page {
             (tr("about.logs"), UI.hstack([UI.button(tr("about.open_logs")) { NSWorkspace.shared.open(URL(fileURLWithPath: DaemonPaths.logsDir(dataDir: st.dataDir))) },
                                          UI.button(tr("boot.view_log")) { App.delegate?.openConsoleLog() }])),
         ]
-        updateBox.orientation = .vertical
-        updateBox.alignment = .leading
-        updateBox.spacing = 8
-        fillUpdate(update)
+        let pane = UpdatePane(window: view.window)
+        updatePane = pane
+        pane.load()
         let restart = UI.button(tr("about.restart_daemon")) { Task { await App.delegate?.restartDaemon() } }
         restart.isEnabled = h["bundled_core"].bool
         let content = UI.vstack([head, UI.separator(), UI.form(rows, labelWidth: 150), UI.separator(),
-                                 UI.label(tr("about.update"), size: 13, weight: .semibold), updateBox, UI.separator(),
+                                 UI.label(tr("about.update"), size: 13, weight: .semibold), pane.view, UI.separator(),
                                  UI.hstack([restart, InfoButton(tr("about.restart_info")), UI.spacer(),
                                             UI.button(tr("menu.quit_stop")) { App.delegate?.quitAndStopDaemon(nil) }])], spacing: 16)
         for v in content.arrangedSubviews where v is NSBox { v.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
@@ -473,33 +471,5 @@ final class AboutPage: Page {
         NSLayoutConstraint.activate([sv.leadingAnchor.constraint(equalTo: view.leadingAnchor), sv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                                      sv.topAnchor.constraint(equalTo: view.topAnchor), sv.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
         stateView.hide()
-    }
-
-    /// 客户端整包升级在内核里还没有实现（desktop.md §10 只出了设计）：这里显示最新版本，并给出下载页。
-    private func fillUpdate(_ u: JSON) {
-        updateBox.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        var line: String
-        if let e = u["error"].string, !e.isEmpty { line = e }
-        else if u["available"].bool { line = tr("about.update_available", ["v": u["latest"].str]) }
-        else if !u["checked_at"].isNull { line = tr("about.up_to_date", ["t": Fmt.date(u["checked_at"].date)]) }
-        else { line = tr("about.not_checked") }
-        let check = UI.button(tr("about.check")) { [weak self] in
-            Task {
-                do { self?.fillUpdate(try await AppState.shared.local.post("/update", timeout: 60)) } catch { Dialog.error(error, in: self?.window) }
-            }
-        }
-        var row: [NSView] = [UI.label(line, size: 12), UI.spacer(), check]
-        if u["available"].bool {
-            row.append(UI.button(tr("about.download"), primary: true) {
-                NSWorkspace.shared.open(URL(string: u["url"].string ?? "https://github.com/LemonITCN/lemuni-drive/releases/latest")!)
-            })
-        }
-        updateBox.addArrangedSubview(UI.hstack(row))
-        updateBox.addArrangedSubview(labeled(UI.secondary(tr("about.update_hint"), size: 11.5), info: tr("about.update_info")))
-        if let n = u["notes"].string, !n.isEmpty, u["available"].bool {
-            let t = UI.label(n, size: 11.5, color: .secondaryLabelColor, wrap: true)
-            t.preferredMaxLayoutWidth = 560
-            updateBox.addArrangedSubview(t)
-        }
     }
 }

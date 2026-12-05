@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/api"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/clientupdate"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/daemon"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/datadir"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/localctl"
@@ -18,12 +19,22 @@ import (
 
 func init() {
 	register(command{Name: "update", Usage: "update [--check] [--yes] [--json]            检查并升级到最新正式版（校验发布签名，守护进程平滑重启）", Run: cmdUpdate})
+	// 桌面客户端整包升级的替换程序（只由 /api/v1/client/update/apply 拷出并启动，docs/desktop.md §10）
+	register(command{Name: "desktop-update", Hidden: true, Run: func(_ string, args []string) int {
+		if err := clientupdate.RunHelper(args); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	}})
 }
 
-// updaterHook 把在线升级接进守护进程（daemon.Hooks.Updater）：每天检查、发 update.available 事件、
-// /api/v1/update 接口、升级后平滑重启。
+// updaterHook 把在线升级接进守护进程（daemon.Hooks.Updater）：每天检查（官网与 GitHub 两边都查）、发 update.available 事件、
+// /api/v1/update 接口、升级后平滑重启；桌面客户端整包升级（/api/v1/client/update*，internal/clientupdate）共用同一份检查结果。
 func updaterHook(c *daemon.Core) api.Updater {
+	u := selfupdate.New()
 	m := selfupdate.NewManager(selfupdate.ManagerOptions{
+		Updater:      u,
 		Settings:     c.Store,
 		Events:       c.Engine.Events(),
 		CheckEnabled: c.Config.UpdateCheck(),
@@ -34,7 +45,18 @@ func updaterHook(c *daemon.Core) api.Updater {
 		Log:          c.Log.With("mod", "update"),
 	})
 	go m.Run(context.Background())
-	return m
+	cu := clientupdate.New(clientupdate.Options{
+		Updater: u,
+		Check: func(ctx context.Context) error {
+			_, err := m.Check(ctx)
+			return err
+		},
+		DataDir:  c.Dir.Root,
+		Events:   c.Engine.Events(),
+		Shutdown: c.Stop,
+		Log:      c.Log.With("mod", "client-update"),
+	})
+	return clientupdate.Combine(m, cu)
 }
 
 func printUpdate(info *api.UpdateInfo, asJSON bool) error {

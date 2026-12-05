@@ -131,3 +131,21 @@ func TestFileProviderAPI(t *testing.T) {
 	}
 
 }
+
+// 客户端整包升级接口：只在本机控制通道上；守护进程没有接入整包升级时 GET 给出原因、其余返回 not_supported。
+func TestClientUpdateRoutes(t *testing.T) {
+	f := newFixture(t)
+	c := f.localClient()
+	var info ClientUpdateInfo
+	r := c.get("/api/v1/client/update?kind=app_bundle")
+	want(t, r, 200, "")
+	r.json(t, &info)
+	if info.Current != version.Version || info.CanInstall || info.Reason == "" || info.Download.State != "idle" {
+		t.Fatalf("没有接入时：%+v", info)
+	}
+	want(t, c.post("/api/v1/client/update", map[string]any{}), 501, "not_supported")
+	want(t, c.post("/api/v1/client/update/download", map[string]any{}), 501, "not_supported")
+	want(t, c.post("/api/v1/client/update/apply", map[string]any{"pid": 1}), 501, "not_supported")
+	u, _ := f.bindUser("admin1", true)
+	want(t, f.sessionFor(u).get("/api/v1/client/update"), 403, "forbidden")
+}

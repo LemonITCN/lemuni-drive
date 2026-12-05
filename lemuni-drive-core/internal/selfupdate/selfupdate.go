@@ -1,6 +1,7 @@
 // Package selfupdate 实现在线升级（docs/spec.md §16，改编自同作者 MIT 仓库 Lemi 的 internal/selfupdate）：
 //
-//  1. 检查：请求 GitHub 版本列表，取 v* 标签里版本号最大的正式版，与编进程序的版本比较。
+//  1. 检查：同时查官网镜像（product.lemonit.cn，portal.go）与 GitHub 版本列表（v* 标签里版本号最大的正式版），取较新的，
+//     一样新用官网；与编进程序的版本比较。官网的文件下载失败时改从 GitHub 下载同一个文件。
 //  2. 下载：对应平台的发布包 lemuni-drive-<版本>-<系统>-<架构>.tar.gz|zip、SHA256SUMS、SHA256SUMS.sig。
 //  3. 校验：用编进程序的 Ed25519 公钥验证 SHA256SUMS 的签名，再核对发布包的 SHA-256；
 //     清单里必须有「最新版本号」对应的包名，旧版本的清单拿来冒充新版本会因找不到包名被拒绝；不接受降级与同版本重装。
@@ -68,6 +69,8 @@ type Asset struct {
 	Name string
 	URL  string
 	Size int64
+	// Fallback 是同一个文件的备用地址（URL 是官网镜像时为 GitHub 的地址），URL 下载失败时改用它。
+	Fallback string
 }
 
 // Release 是一个已发布的正式版。
@@ -81,7 +84,10 @@ type Release struct {
 	Assets      []Asset   `json:"-"`
 }
 
-func (r *Release) asset(name string) *Asset {
+func (r *Release) asset(name string) *Asset { return r.Asset(name) }
+
+// Asset 按文件名找 Release 里的文件，没有时为 nil。
+func (r *Release) Asset(name string) *Asset {
 	for i := range r.Assets {
 		if r.Assets[i].Name == name {
 			return &r.Assets[i]
@@ -99,12 +105,14 @@ type Result struct {
 
 // Updater 检查并安装新版本。零值不可用，用 New 创建；测试可改各字段。
 type Updater struct {
-	APIURL    string
-	Client    *http.Client
-	PublicKey ed25519.PublicKey
-	Current   string // 当前版本
-	GOOS      string
-	GOARCH    string
+	APIURL string
+	// PortalBase 是官网发布镜像地址（以 / 结尾，见 portal.go）；为空时只查 GitHub。
+	PortalBase string
+	Client     *http.Client
+	PublicKey  ed25519.PublicKey
+	Current    string // 当前版本
+	GOOS       string
+	GOARCH     string
 	// ExePath 要替换的可执行文件，空时取当前进程的可执行文件（解析符号链接）
 	ExePath string
 	// SkipExecCheck 跳过「运行新程序的 version 确认版本号」这一步（测试用假程序时）
@@ -120,12 +128,13 @@ type Updater struct {
 // New 创建使用 GitHub 与内置公钥的升级器。
 func New() *Updater {
 	return &Updater{
-		APIURL:    DefaultAPIURL,
-		Client:    DefaultClient(),
-		PublicKey: ReleasePublicKey(),
-		Current:   version.Version,
-		GOOS:      runtime.GOOS,
-		GOARCH:    runtime.GOARCH,
+		APIURL:     DefaultAPIURL,
+		PortalBase: PortalBase(),
+		Client:     DefaultClient(),
+		PublicKey:  ReleasePublicKey(),
+		Current:    version.Version,
+		GOOS:       runtime.GOOS,
+		GOARCH:     runtime.GOARCH,
 	}
 }
 
@@ -179,7 +188,7 @@ func BinaryName(goos string) string {
 // Platform 返回「系统-架构」。
 func (u *Updater) Platform() string { return u.GOOS + "-" + u.GOARCH }
 
-// Check 查询最新正式版并缓存结果。还没有任何正式版时返回 (nil, nil)。
+// Check 查询最新正式版（官网与 GitHub 两边都查，见 portal.go 的 fetchLatest）并缓存结果。还没有任何正式版时返回 (nil, nil)。
 func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	rel, err := u.fetchLatest(ctx)
 	u.mu.Lock()
@@ -207,7 +216,8 @@ func (u *Updater) Newer(rel *Release) bool {
 // Applying 是否正在升级。
 func (u *Updater) Applying() bool { return u.applying.Load() }
 
-func (u *Updater) fetchLatest(ctx context.Context) (*Release, error) {
+// checkGitHub 查 GitHub 版本列表里 v* 标签版本号最大的正式版。
+func (u *Updater) checkGitHub(ctx context.Context) (*Release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.APIURL, nil)
 	if err != nil {
 		return nil, err
@@ -323,11 +333,11 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (*Result, error) {
 	}
 
 	// 先验签名清单，再下载大文件
-	sums, err := u.download(ctx, sumsA.URL, maxSumsSize)
+	sums, err := u.FetchAsset(ctx, sumsA, maxSumsSize)
 	if err != nil {
 		return nil, err
 	}
-	sig, err := u.download(ctx, sigA.URL, maxSigSize)
+	sig, err := u.FetchAsset(ctx, sigA, maxSigSize)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +361,7 @@ func (u *Updater) Apply(ctx context.Context, rel *Release) (*Result, error) {
 		archive.Close()
 		os.Remove(archive.Name())
 	}()
-	got, err := u.downloadTo(ctx, pkg.URL, archive, maxPackageSize)
+	got, _, err := u.DownloadAssetTo(ctx, pkg, archive, maxPackageSize, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -421,22 +431,62 @@ func (u *Updater) download(ctx context.Context, url string, limit int64) ([]byte
 	return b, nil
 }
 
+// FetchAsset 下载一个小文件（清单、签名）：先从 a.URL 取，失败且有备用地址时改从 a.Fallback 取。
+func (u *Updater) FetchAsset(ctx context.Context, a *Asset, limit int64) ([]byte, error) {
+	b, err := u.download(ctx, a.URL, limit)
+	if err != nil && a.Fallback != "" && a.Fallback != a.URL && ctx.Err() == nil {
+		return u.download(ctx, a.Fallback, limit)
+	}
+	return b, err
+}
+
+// DownloadAssetTo 把文件下载到 f（从头写，写之前清空）并返回 SHA-256（小写十六进制）与字节数；
+// progress 不为 nil 时每读到一块数据回调一次累计字节数。a.URL 下载失败（连不上、HTTP 错误、中途断开）且有备用地址时，
+// 清空 f 改从 a.Fallback 重新下载。
+func (u *Updater) DownloadAssetTo(ctx context.Context, a *Asset, f *os.File, limit int64, progress func(done int64)) (string, int64, error) {
+	sum, n, err := u.downloadTo(ctx, a.URL, f, limit, progress)
+	if err != nil && a.Fallback != "" && a.Fallback != a.URL && ctx.Err() == nil {
+		return u.downloadTo(ctx, a.Fallback, f, limit, progress)
+	}
+	return sum, n, err
+}
+
+type progressWriter struct {
+	n  int64
+	fn func(int64)
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	p.n += int64(len(b))
+	if p.fn != nil {
+		p.fn(p.n)
+	}
+	return len(b), nil
+}
+
 // downloadTo 下载到文件并返回 SHA-256（小写十六进制）。
-func (u *Updater) downloadTo(ctx context.Context, url string, f *os.File, limit int64) (string, error) {
+func (u *Updater) downloadTo(ctx context.Context, url string, f *os.File, limit int64, progress func(int64)) (string, int64, error) {
+	if err := f.Truncate(0); err != nil {
+		return "", 0, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", 0, err
+	}
 	resp, err := u.get(ctx, url)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, limit+1))
+	pw := &progressWriter{fn: progress}
+	n, err := io.Copy(io.MultiWriter(f, h, pw), io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return "", fmt.Errorf("下载 %s 失败：%w", path.Base(url), err)
+		return "", n, fmt.Errorf("下载 %s 失败：%w", path.Base(url), err)
 	}
 	if n > limit {
-		return "", fmt.Errorf("%s 超过大小上限", path.Base(url))
+		return "", n, fmt.Errorf("%s 超过大小上限", path.Base(url))
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
 // extractBinary 从发布包里取出可执行文件，写到 dir 下的临时文件（与目标同一文件系统，替换时才是原子改名）。
@@ -557,3 +607,9 @@ func (u *Updater) CleanupOld() {
 		}
 	}
 }
+
+// ReplaceExecutable 用同目录下的新文件替换可执行文件（Windows 上先把运行中的旧文件改名为 .old）。
+func ReplaceExecutable(exe, newFile string) error { return replaceExecutable(exe, newFile) }
+
+// UserAgent 是升级请求的 User-Agent。
+func UserAgent() string { return userAgent() }
