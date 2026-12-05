@@ -292,7 +292,8 @@ impl Pane {
         skel.append(&slow);
         let skel_host = ui::vbox(0);
         skel.append(&skel_host);
-        let skel_scroll = gtk::ScrolledWindow::builder().child(&skel).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+        // 骨架行宽度固定，用 External 让它不撑大窗格的最小宽度（分屏时两个窗格都要放得下）
+        let skel_scroll = gtk::ScrolledWindow::builder().child(&skel).vexpand(true).hscrollbar_policy(gtk::PolicyType::External).build();
 
         // ---- 状态（空、失败、取消） ----
         let st = ui::vbox(10);
@@ -322,6 +323,9 @@ impl Pane {
         st.append(&st_buttons);
 
         let content = gtk::Stack::new();
+        // 各页大小不互相影响（默认 homogeneous 时最宽的一页会撑大最小宽度）
+        content.set_hhomogeneous(false);
+        content.set_vhomogeneous(false);
         content.set_vexpand(true);
         content.set_hexpand(true);
         content.add_named(&grid_scroll, Some("cards"));
@@ -337,6 +341,7 @@ impl Pane {
         status.set_hexpand(true);
         let status_right = ui::label("");
         status_right.add_css_class("lmd-num");
+        ui::ellipsize(&status_right);
         status_bar.append(&status);
         status_bar.append(&status_right);
 
