@@ -26,7 +26,7 @@ struct LemuniDriveApp: App {
 /// 键盘快捷键（iPad 外接键盘，按住 ⌘ 可以看到列表）。窗格相关的经 focusedSceneValue 交给当前窗口有焦点的窗格；
 /// 拷贝 / 剪切 / 粘贴 / 全选走系统「编辑」菜单与响应链（见 KeyResponder）。
 enum AppCommand: String {
-    case newFolder, upload, refresh, settings, toggleSidebar
+    case newFolder, upload, refresh, settings, toggleSidebar, delete
 
     static let notification = Notification.Name("cn.lemonit.lemunidrive.command")
 
@@ -45,6 +45,8 @@ struct AppCommands: Commands {
         }
         CommandGroup(after: .pasteboard) {
             Button(L("复制路径", "Copy Path")) { pane?.copyPath() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(pane == nil)
+            // 删除选中的条目（⌘⌫，与「文件」App 一致）：同样先弹删除确认框
+            Button(L("删除", "Delete")) { AppCommand.delete.post() }.keyboardShortcut(.delete, modifiers: .command).disabled(pane == nil)
         }
         CommandGroup(before: .sidebar) {
             Button(L("卡片", "as Cards")) { pane?.setMode(.cards) }.keyboardShortcut("1", modifiers: .command).disabled(pane == nil)

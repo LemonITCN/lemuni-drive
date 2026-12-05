@@ -61,7 +61,9 @@ struct BrowserPane: View {
     @State private var picking: PickAction?
     @State private var infoEntry: JSON?
     @State private var shareLinkPaths: [String]?
-    @State private var deleting: [JSON]?
+    /// 删除确认框（取到 /fs/delete-info 后弹出）。
+    @State private var deleting: DeleteRequest?
+    @State private var preparingDelete = false
     @State private var preview: LocalFile?
     @State private var share: LocalFile?
     @State private var export: LocalFile?
@@ -73,6 +75,13 @@ struct BrowserPane: View {
     @State private var dropTargeted = false
     @State private var conflicts: [PasteOp] = []
     @State private var cutPaths: Set<String> = []
+
+    /// 一次删除：要删的条目与确认框内容。
+    struct DeleteRequest: Identifiable {
+        let id = UUID()
+        let items: [JSON]
+        let plan: DeletePlan
+    }
 
     struct PickAction: Identifiable {
         let id = UUID()
@@ -96,6 +105,7 @@ struct BrowserPane: View {
             switch c {
             case .newFolder where canWrite: newName = ""; newFolder = true
             case .upload where canWrite: importShown = true
+            case .delete where canWrite: requestDelete(pane.selectedEntries)
             default: break
             }
         }
@@ -119,10 +129,10 @@ struct BrowserPane: View {
             Button(L("取消", "Cancel"), role: .cancel) {}
             Button(L("重命名", "Rename")) { rename() }
         }
-        .confirmationDialog(deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button(L("删除", "Delete"), role: .destructive) { delete() }
-        } message: {
-            Text(L("删除的项目会进入回收站，可以在回收站里还原。", "Deleted items go to the trash, where you can restore them."))
+        .sheet(item: $deleting) { r in
+            DeleteConfirmView(plan: r.plan, onDelete: { permanent in deleting = nil; delete(r.items, permanent: permanent) },
+                              onCancel: { deleting = nil })
+                .deleteSheetSizing()
         }
         .confirmationDialog(conflictTitle, isPresented: Binding(get: { !conflicts.isEmpty }, set: { if !$0 { conflicts = [] } }),
                             titleVisibility: .visible) {
@@ -285,7 +295,7 @@ struct BrowserPane: View {
                 Spacer()
                 barButton("link.badge.plus", L("分享链接", "Share Link")) { shareLinkPaths = items.map { $0["path"].str } }
                 Spacer()
-                barButton("trash", L("删除", "Delete"), destructive: true) { deleting = items }
+                barButton("trash", L("删除", "Delete"), destructive: true) { requestDelete(items) }
             }
         }
         .padding(.horizontal, 24)
@@ -345,7 +355,7 @@ struct BrowserPane: View {
         }
         if !fixed {
             Divider()
-            Button(role: .destructive) { deleting = items } label: { Label(L("删除", "Delete"), systemImage: "trash") }
+            Button(role: .destructive) { requestDelete(items) } label: { Label(L("删除", "Delete"), systemImage: "trash") }
         }
     }
 
@@ -368,11 +378,6 @@ struct BrowserPane: View {
         }
         .padding(24)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var deleteTitle: String {
-        guard let d = deleting else { return "" }
-        return d.count == 1 ? L("删除「\(d[0]["name"].str)」？", "Delete “\(d[0]["name"].str)”?") : L("删除 \(d.count) 个项目？", "Delete \(d.count) items?")
     }
 
     private var conflictTitle: String {
@@ -462,13 +467,32 @@ struct BrowserPane: View {
         }
     }
 
-    private func delete() {
-        guard let items = deleting else { return }
-        deleting = nil
+    /// 点了「删除」：先取删除说明（失败时照样给两个按钮），再弹确认框。
+    private func requestDelete(_ items: [JSON]) {
+        guard !items.isEmpty, !preparingDelete, deleting == nil, !pane.isBucketList else { return }
+        preparingDelete = true
+        let client = model.client
+        Task { @MainActor in
+            defer { preparingDelete = false }
+            let info = await DeleteInfo.fetch(client, paths: items.map { $0["path"].str })
+            deleting = DeleteRequest(items: items, plan: DeletePlan(names: items.map { $0["name"].str }, info: info))
+        }
+    }
+
+    /// 逐个调 /fs/delete；多项时显示进度（可取消），单个失败不影响其余条目。
+    private func delete(_ items: [JSON], permanent: Bool) {
         pane.selection = []
-        model.run {
-            for e in items { _ = try await model.client.post("/fs/delete", ["path": JSON(e["path"].str)], timeout: 120) }
-            model.show(items.count == 1 ? L("已移到回收站", "Moved to Trash") : L("\(items.count) 个项目已移到回收站", "\(items.count) items moved to Trash"))
+        let client = model.client
+        let total = items.count
+        let verb = permanent ? L("正在彻底删除", "Deleting permanently") : L("正在移到回收站", "Moving to Trash")
+        if total > 1 { busyText = "\(verb) 0/\(total)…" }
+        busyTask = Task { @MainActor in
+            let out = await DeleteRunner.run(paths: items.map { $0["path"].str }, permanent: permanent, delete: { path, perm in
+                _ = try await client.post("/fs/delete", ["path": JSON(path), "permanent": JSON(perm)], timeout: 120)
+            }, message: { errorText($0) }, progress: { n in if total > 1 && n < total { busyText = "\(verb) \(n)/\(total)…" } })
+            busyText = nil
+            let s = out.summary(permanent: permanent)
+            model.show(s.text, error: s.error)
             for d in Set(items.map { Paths.parent($0["path"].str) }) { model.notifyChanged(d) }
         }
     }

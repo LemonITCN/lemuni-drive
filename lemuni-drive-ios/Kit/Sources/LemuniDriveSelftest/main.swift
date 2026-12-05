@@ -59,6 +59,10 @@ enum Selftest {
                 try save("share-phone-cross", phone, accent: .ocean, ShareHost(model: ShareScene.model(.cross), compact: true))
                 try save("share-phone-password", phone, ShareHost(model: ShareScene.model(.password(wrong: true)), compact: true))
                 try save("share-clipboard-banner", CGSize(width: 390, height: 90), ClipboardBannerHost())
+                // 删除确认框：网盘自带回收站、LemuniDrive 模拟的回收站（说明展开）、多个存储混合、回收站关闭
+                for (name, scene) in DeleteScene.all {
+                    try save("delete-\(name)", CGSize(width: 390, height: scene.height), scene.view)
+                }
                 try save("appearance", CGSize(width: 720, height: 900), AppearanceHost(prefs: AppearancePrefs()))
                 try save("appearance-phone", CGSize(width: 390, height: 1000), accent: .coral,
                          AppearanceHost(prefs: AppearancePrefs(accent: .coral, density: .compact, defaultView: .list, defaultCardSize: 120, showHidden: true, showExtensions: false)))
@@ -425,6 +429,45 @@ struct ClipboardBannerHost: View {
         ClipboardLinkBanner(onDismiss: {}) { PasteMock() }
             .padding(12)
             .background(t.win)
+    }
+}
+
+/// 删除确认框的样例状态（数据是自测用的假返回，相当于 /fs/delete-info 的几种典型结果）。
+enum DeleteScene {
+    struct Scene {
+        var plan: DeletePlan
+        var infoShown = false
+        var height: CGFloat
+        var view: some View { Host(scene: self) }
+    }
+
+    /// 模拟 sheet 底色，内容靠上。
+    struct Host: View {
+        let scene: Scene
+        @Environment(\.lmTheme) private var t
+        var body: some View {
+            DeleteConfirmView(plan: scene.plan, infoShown: scene.infoShown, onDelete: { _ in }, onCancel: {})
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(t.win)
+        }
+    }
+
+    static func info(_ mode: TrashMode, days: Int = 30, purge: Bool = true, _ items: [(String, TrashMode)]) -> DeleteInfo {
+        DeleteInfo(mode: mode, days: days, canPurge: purge, items: items.map { DeleteInfoItem(path: $0.0, mode: $0.1, days: days, canPurge: purge) })
+    }
+
+    static var all: [(String, Scene)] {
+        let doc = KitText.t("服务协议（终版）.pdf", "Service agreement (final).pdf")
+        return [
+            ("native", Scene(plan: DeletePlan(names: [doc], info: info(.native, [("/baidu/" + doc, .native)])), height: 330)),
+            ("emulated", Scene(plan: DeletePlan(names: [doc], info: info(.emulated, [("/oss/" + doc, .emulated)])), infoShown: true, height: 440)),
+            ("emulated-closed", Scene(plan: DeletePlan(names: [doc], info: info(.emulated, [("/oss/" + doc, .emulated)])), height: 330)),
+            ("mixed", Scene(plan: DeletePlan(names: ["a", "b", "c", "d", "e"], info: info(.mixed, days: 14, [
+                ("/baidu/a", .native), ("/oss/b", .emulated), ("/backup/c", .emulated), ("/cos/d", .emulated), ("/r2/e", .emulated),
+            ])), infoShown: true, height: 440)),
+            ("off", Scene(plan: DeletePlan(names: [doc], info: info(.off, days: 0, [("/nas/" + doc, .off)])), height: 300)),
+            ("unknown", Scene(plan: DeletePlan(names: ["a", "b", "c"], info: nil), height: 330)),
+        ]
     }
 }
 
