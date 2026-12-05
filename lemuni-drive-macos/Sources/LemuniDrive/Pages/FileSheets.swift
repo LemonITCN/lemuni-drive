@@ -139,3 +139,95 @@ final class ShareSheet: SheetController {
         }
     }
 }
+
+/// 删除确认（spec §8.3「删除确认」）：「移到回收站」（默认）/「彻底删除」/「取消」。
+/// 打开前先调 POST /fs/delete-info：回收站是 LemuniDrive 模拟的（存储没有可用的自带回收站）时，
+/// 在回收站说明旁放「i」说明文件其实还在存储的隐藏目录里；网盘自带回收站不显示「i」。
+final class DeleteSheet: SheetController {
+    enum Choice { case trash, purge }
+
+    private let items: [JSON]
+    private let info: JSON
+    private let preferPurge: Bool
+    private let purgeButton = NSButton(title: tr("files.delete_purge"), target: nil, action: nil)
+    var onChoice: ((Choice) -> Void)?
+
+    /// info 为 /fs/delete-info 的结果；取不到时传 .null（照样给两个按钮，不显示「i」）。
+    init(items: [JSON], info: JSON, preferPurge: Bool = false) {
+        self.items = items
+        self.info = info
+        self.preferPurge = preferPurge
+        let title = items.count == 1 ? tr("files.delete_one", ["name": items[0]["name"].str]) : tr("files.delete_many", ["n": items.count])
+        super.init(title: title, ok: tr("files.delete_to_trash"))
+        width = 440
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    var mode: String { info["mode"].str }
+    var trashOff: Bool { mode == "off" }
+    /// 取不到说明时按可以彻底删除处理（真没有权限时内核会拒绝并报错）。
+    var canPurge: Bool { info.isNull || info["can_purge"].bool }
+    var days: Int { max(0, Int(info["days"].int64)) }
+
+    /// 用模拟回收站的存储名（统一路径第一段，去重，保持顺序）。
+    var emulatedStorages: [String] {
+        var seen = Set<String>(), out: [String] = []
+        for it in info["items"].array where it["mode"].str == "emulated" {
+            let name = it["path"].str.split(separator: "/").first.map(String.init) ?? ""
+            if !name.isEmpty, seen.insert(name).inserted { out.append(name) }
+        }
+        return out
+    }
+
+    static func emulatedText(storages: [String], days: Int, mixed: Bool) -> String {
+        let d = days > 0 ? days : 30
+        let shown = storages.prefix(3).joined(separator: L10n.isZh ? "、" : ", ") + (storages.count > 3 ? (L10n.isZh ? " 等" : ", …") : "")
+        let head = mixed && !storages.isEmpty ? tr("files.delete_emulated_some", ["names": shown]) : tr("files.delete_emulated_all")
+        return head + tr("files.delete_emulated_detail", ["days": d])
+    }
+
+    override func build() {
+        let trashLine: NSView
+        if trashOff {
+            trashLine = UI.label(tr("files.delete_trash_off"), size: 12, color: .secondaryLabelColor, wrap: true)
+        } else {
+            let text = days > 0 ? tr("files.delete_trash_detail", ["days": days]) : tr("files.delete_trash_detail_nodays")
+            let l = UI.label(text, size: 12, color: .secondaryLabelColor, wrap: true)
+            let emu = emulatedStorages
+            if !emu.isEmpty {
+                trashLine = UI.hstack([l, InfoButton(Self.emulatedText(storages: emu, days: days, mixed: mode == "mixed")), UI.spacer()], spacing: 4)
+            } else {
+                trashLine = l
+            }
+        }
+        body.addArrangedSubview(trashLine)
+        if canPurge && !trashOff {
+            body.addArrangedSubview(UI.label(tr("files.delete_purge_detail"), size: 12, color: .secondaryLabelColor, wrap: true))
+        }
+        purgeButton.bezelStyle = .rounded
+        purgeButton.hasDestructiveAction = true
+        purgeButton.contentTintColor = .systemRed
+        purgeButton.onAction { [weak self] _ in self?.choose(.purge) }
+        purgeButton.isHidden = !canPurge
+        if trashOff {
+            // 回收站关闭：只能彻底删除，主按钮就是它
+            okButton.title = tr("files.delete_purge")
+            okButton.hasDestructiveAction = true
+            purgeButton.isHidden = true
+        } else if preferPurge && canPurge {
+            okButton.keyEquivalent = ""
+            purgeButton.keyEquivalent = "\r"
+        }
+        footer.insertView(purgeButton, at: 0, in: .leading)
+        onOK = { [weak self] in
+            guard let self else { return true }
+            self.choose(self.trashOff ? .purge : .trash)
+            return false
+        }
+    }
+
+    private func choose(_ c: Choice) {
+        close()
+        onChoice?(c)
+    }
+}

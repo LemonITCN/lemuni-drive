@@ -853,18 +853,27 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         }
     }
 
-    func deleteSelection() { delete(selection) }
+    func deleteSelection(permanent: Bool = false) { delete(selection, preferPurge: permanent) }
 
-    private func delete(_ items: [JSON]) {
+    /// 删除：先问内核每个条目进哪种回收站（/fs/delete-info），再弹确认框选「移到回收站」或「彻底删除」。
+    private func delete(_ items: [JSON], preferPurge: Bool = false) {
         let list = items.filter { $0["kind"].isNull }
         guard !list.isEmpty else { return }
         Task {
-            let msg = list.count == 1 ? tr("files.delete_one", ["name": list[0]["name"].str]) : tr("files.delete_many", ["n": list.count])
-            guard await Dialog.confirm(msg, tr("files.delete_detail"), ok: tr("files.delete"), in: window) else { return }
-            do {
-                for e in list { _ = try await api.post("/fs/delete", ["path": JSON(e["path"].str)]) }
-            } catch { Dialog.error(error, in: window) }
-            reload(quiet: true)
+            let info = (try? await api.post("/fs/delete-info", ["paths": .array(list.map { .string($0["path"].str) })])) ?? .null
+            let sheet = DeleteSheet(items: list, info: info, preferPurge: preferPurge)
+            sheet.onChoice = { [weak self] choice in
+                guard let self else { return }
+                Task {
+                    do {
+                        for e in list {
+                            _ = try await self.api.post("/fs/delete", ["path": JSON(e["path"].str), "permanent": .bool(choice == .purge)])
+                        }
+                    } catch { Dialog.error(error, in: self.window) }
+                    self.reload(quiet: true)
+                }
+            }
+            sheet.present(in: window)
         }
     }
 
@@ -1255,7 +1264,7 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         switch event.keyCode {
         case 49: quickLook(); return true
         case 36, 76: if selection.count == 1 { open(selection[0]) }; return true
-        case 51 where event.modifierFlags.contains(.command): deleteSelection(); return true
+        case 51 where event.modifierFlags.contains(.command): deleteSelection(permanent: event.modifierFlags.contains(.option)); return true
         default: return false
         }
     }

@@ -343,6 +343,7 @@ enum SelfTest {
             }
             await sheet(ShareSheet(paths: ["/Workspace/Documents/Q4 Report.md"]), "05b-share")
             await sheet(RemotePicker(title: tr("files.copy_to"), start: "/Archive", ok: tr("files.copy")), "05c-folder-picker", wait: 900)
+            await deleteDialogs()
         }
         await clipboardCheck()
         await shareDialogs()
@@ -464,6 +465,35 @@ enum SelfTest {
     private static var sheetWindows: [ObjectIdentifier: NSWindow] = [:]
 
     /// 对话框：放进一个不上屏的窗口取图。
+    /// 删除确认框：内核实际返回（自测存储是本机目录 → 模拟回收站）、网盘自带回收站、混合、回收站关闭、彻底删除为默认。
+    static func deleteDialogs() async {
+        let one: [JSON] = [["name": "Q4 Report.md", "path": "/Workspace/Documents/Q4 Report.md"]]
+        let real = (try? await AppState.shared.local.post("/fs/delete-info", ["paths": ["/Workspace/Documents/Q4 Report.md"]])) ?? .null
+        if real["mode"].str != "emulated" {
+            fail("05d-delete-emulated", "delete-info 返回 \(real.text())")
+        }
+        await sheet(DeleteSheet(items: one, info: real), "05d-delete-emulated")
+        let emu = DeleteSheet.emulatedText(storages: ["Workspace"], days: 30, mixed: false)
+        await infoShot(emu, "05e-delete-emulated-info")
+        let native: JSON = ["mode": "native", "days": 30, "can_purge": true, "items": [["path": "/百度网盘/a.mp4", "mode": "native"]]]
+        await sheet(DeleteSheet(items: [["name": "a.mp4", "path": "/百度网盘/a.mp4"]], info: native), "05f-delete-native")
+        let many: [JSON] = [["name": "a.mp4", "path": "/百度网盘/a.mp4"], ["name": "b.zip", "path": "/VRTalk腾讯云COS/bucket/b.zip"]]
+        let mixed: JSON = ["mode": "mixed", "days": 30, "can_purge": true, "items": [["path": "/百度网盘/a.mp4", "mode": "native"], ["path": "/VRTalk腾讯云COS/bucket/b.zip", "mode": "emulated"]]]
+        await sheet(DeleteSheet(items: many, info: mixed), "05g-delete-mixed")
+        await infoShot(DeleteSheet.emulatedText(storages: ["VRTalk腾讯云COS"], days: 30, mixed: true), "05h-delete-mixed-info")
+        let off: JSON = ["mode": "off", "days": 0, "can_purge": true, "items": [["path": "/Workspace/a", "mode": "off"]]]
+        await sheet(DeleteSheet(items: one, info: off), "05i-delete-off")
+        await sheet(DeleteSheet(items: one, info: native, preferPurge: true), "05j-delete-prefer-purge")
+    }
+
+    /// 「i」气泡内容（与点按钮时弹出的是同一个视图）。
+    static func infoShot(_ text: String, _ name: String) async {
+        let v = InfoButton.content(text)
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: v.frame.size), styleMask: [.borderless], backing: .buffered, defer: true)
+        w.contentView = v
+        await snapshot(v, name, window: w)
+    }
+
     static func sheet(_ vc: SheetController, _ name: String, wait ms: UInt64 = 350, reuse: Bool = false) async {
         let w: NSWindow
         if reuse, let old = sheetWindows[ObjectIdentifier(vc)] { w = old } else {

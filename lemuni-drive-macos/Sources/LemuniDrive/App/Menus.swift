@@ -46,6 +46,8 @@ enum MainMenu {
         file.addItem(NSMenuItem(tr("files.get_info"), key: "i") { files?.showInfo() })
         file.addItem(NSMenuItem(tr("files.rename")) { files?.renameSelection() })
         file.addItem(NSMenuItem(tr("files.delete"), key: "\u{8}") { if !editingText { files?.deleteSelection() } })
+        // 与访达「立即删除」相同的快捷键：打开同一个确认框，默认按钮是「彻底删除」
+        file.addItem(NSMenuItem(tr("files.delete_now"), key: "\u{8}", mods: [.command, .option]) { if !editingText { files?.deleteSelection(permanent: true) } })
         file.addItem(.separator())
         file.addItem(NSMenuItem(tr("files.close_tab"), key: "w") {
             // 主窗口有多个标签时关标签，否则关窗口
