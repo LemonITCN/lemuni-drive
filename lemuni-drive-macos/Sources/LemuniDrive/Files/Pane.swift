@@ -960,6 +960,15 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
     }
 
     @objc func paste(_ sender: Any?) {
+        // 剪贴板里没有文件而有文字、且是分享链接：打开「打开分享链接」（spec §8.4；先 /shares/parse，不联网）
+        if ShareOpen.clipboardHasText {
+            let here = isRoot ? nil : state.path
+            Task {
+                if await ShareOpen.handlePaste(suggestedTarget: here, in: window) { return }
+                if isRoot { flash(tr("files.pick_storage_first")) }
+            }
+            return
+        }
         guard !isRoot else { flash(tr("files.pick_storage_first")); return }
         let dir = state.path
         Task {
@@ -977,7 +986,7 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(copy(_:)), #selector(cut(_:)): return selection.contains { $0["kind"].isNull }
-        case #selector(paste(_:)): return !isRoot && FileClipboard.canPaste
+        case #selector(paste(_:)): return (!isRoot && FileClipboard.canPaste) || ShareOpen.clipboardHasText
         default: return true
         }
     }

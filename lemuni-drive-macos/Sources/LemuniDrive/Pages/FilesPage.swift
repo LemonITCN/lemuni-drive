@@ -52,7 +52,11 @@ final class FilesPage: Page {
         upload.menu?.addItem(NSMenuItem(tr("files.upload_folder")) { [weak self] in self?.pane?.chooseUpload(folders: true) })
         upload.toolTip = tr("files.upload")
         (upload.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
-        return [UI.iconButton("folder.badge.plus", tip: tr("files.new_folder")) { [weak self] in self?.pane?.newFolder() }, upload]
+        let share = UI.iconButton("link.badge.plus", tip: tr("sopen.menu_tip")) { [weak self] in
+            let p = self?.pane?.path ?? "/"
+            ShareOpen.present(suggestedTarget: p == "/" ? nil : p, in: self?.view.window)
+        }
+        return [UI.iconButton("folder.badge.plus", tip: tr("files.new_folder")) { [weak self] in self?.pane?.newFolder() }, upload, share]
     }()
 
     // MARK: 界面
