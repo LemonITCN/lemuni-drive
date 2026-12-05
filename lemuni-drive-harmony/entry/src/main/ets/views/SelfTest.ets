@@ -9,6 +9,8 @@ import { browser, Pane, TabState } from '../model/Browser';
 import { theme, Type } from '../theme/Theme';
 import { Shell } from './Shell';
 import { MenuHost, DialogHost, ToastHost } from '../components/Overlays';
+import { shareHost, ShareOpenState } from '../model/ShareOpen';
+import { ShareItem, ShareLinkRef } from '../core/ShareTree';
 
 const TAG = 'LemuniDrive';
 
@@ -153,6 +155,70 @@ function oneTab(panes: Pane[], focus: number): void {
   browser.active = 1;
 }
 
+
+// ---------------- 打开分享链接（固定数据，不联网） ----------------
+
+const SHARE_TEXT: string = '通过百度网盘分享的文件：2026 设计素材合集\n链接：https://pan.baidu.com/s/1AbCdEfGhIjK 提取码：x7k2';
+const SHARE_URL: string = 'https://pan.baidu.com/s/1AbCdEfGhIjK';
+
+function sItem(p: string, dir: boolean, size: number, days: number): ShareItem {
+  const it: ShareItem = {
+    path: p, name: p.substring(p.lastIndexOf('/') + 1), is_dir: dir, size: dir ? -1 : size,
+    mod_time: new Date(Date.UTC(2026, 10, 20, 8, 0) - days * 86400000).toISOString()
+  };
+  return it;
+}
+
+function shareLink(provider: string, name: string, url: string, supported: boolean): ShareLinkRef {
+  const l: ShareLinkRef = { provider: provider, provider_name: name, supported: supported, url: url, has_password: true };
+  return l;
+}
+
+/** 分享对话框的固定状态：phase / error 按场景给，ready 时带目录树（展开一个目录、部分勾选、有「加载更多」）。 */
+function shareFixture(phase: string, error: string, text: string): ShareOpenState {
+  const s = new ShareOpenState(text);
+  s.autoStart = false;
+  s.provider = 'baidu';
+  s.providerName = '百度网盘';
+  s.link = SHARE_URL;
+  s.links = [shareLink('baidu', '百度网盘', SHARE_URL, true)];
+  s.index = 0;
+  s.phase = phase;
+  s.error = error;
+  if (phase !== 'ready') {
+    return s;
+  }
+  s.info = {
+    title: '2026 设计素材合集', owner: '林**', created: '2026-11-28T10:00:00Z', expires: '2026-12-28T10:00:00Z',
+    file_count: 128, total_size: 6652000000
+  };
+  s.openedVia = '百度网盘';
+  s.canSaveTo = ['百度网盘'];
+  s.target = '/百度网盘/我的转存/设计素材';
+  s.relay = '百度网盘';
+  const tr = s.tree;
+  tr.totalFiles = 128;
+  tr.totalSize = 6652000000;
+  tr.setPage('/', [
+    sItem('/UI 设计稿', true, 0, 2), sItem('/品牌规范', true, 0, 5), sItem('/插画', true, 0, 9),
+    sItem('/字体包.zip', false, 1240000000, 12), sItem('/使用说明.pdf', false, 2380000, 1), sItem('/封面.png', false, 4100000, 3)
+  ], '', false);
+  tr.setPage('/UI 设计稿', [
+    sItem('/UI 设计稿/首页.fig', false, 86000000, 2), sItem('/UI 设计稿/设置页.fig', false, 42000000, 2),
+    sItem('/UI 设计稿/图标', true, 0, 4), sItem('/UI 设计稿/动效演示.mp4', false, 734000000, 6)
+  ], 'next-page', false);
+  const n = tr.node('/UI 设计稿');
+  if (n !== undefined) {
+    n.expanded = true;
+  }
+  tr.toggle('/UI 设计稿/首页.fig');
+  tr.toggle('/UI 设计稿/动效演示.mp4');
+  tr.toggle('/品牌规范');
+  tr.toggle('/使用说明.pdf');
+  s.refresh();
+  return s;
+}
+
 /** 场景列表：卡片、列表、分屏、加载骨架（含「较慢」）、空目录、失败、存储总览、存储桶、外观设置、同名冲突对话框。 */
 function scenes(): Scene[] {
   const wide = (name: string, setup: () => void): Scene => new Scene(name, 1280, 800, setup);
@@ -226,6 +292,58 @@ function scenes(): Scene[] {
     phone('16-phone-appearance', () => {
       oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
       app.section = PageId.APPEARANCE;
+    }),
+    phone('17-share-loading-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('loading', '', SHARE_TEXT);
+    }),
+    wide('18-share-tree-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('ready', '', SHARE_TEXT);
+    }),
+    phone('19-share-selected-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('ready', '', SHARE_TEXT);
+    }),
+    wide('20-share-cross-drive-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'list', 140)], 0);
+      const st = shareFixture('ready', '', SHARE_TEXT);
+      st.canSaveTo = ['百度网盘', '百度网盘-工作'];
+      st.setTarget('/NAS/素材/2026');
+      shareHost.cur = st;
+    }),
+    phone('21-share-password-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('error', 'password', 'https://pan.baidu.com/s/1AbCdEfGhIjK');
+    }),
+    phone('22-share-unavailable-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('error', 'unavailable', SHARE_TEXT);
+    }),
+    wide('23-share-unsupported-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      const st = shareFixture('error', 'unsupported', 'https://pan.xunlei.com/s/VNa1b2c3d4e5f6');
+      st.provider = 'thunder';
+      st.providerName = '迅雷云盘';
+      st.link = 'https://pan.xunlei.com/s/VNa1b2c3d4e5f6';
+      st.links = [shareLink('thunder', '迅雷云盘', st.link, false)];
+      shareHost.cur = st;
+    }),
+    phone('24-share-verify-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('error', 'verify', SHARE_TEXT);
+    }),
+    wide('25-share-no-storage-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      const st = shareFixture('error', 'nostorage', 'https://pan.quark.cn/s/0a1b2c3d4e5f');
+      st.provider = 'quark';
+      st.providerName = '夸克网盘';
+      st.link = 'https://pan.quark.cn/s/0a1b2c3d4e5f';
+      shareHost.cur = st;
+    }),
+    phone('26-share-idle-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      shareHost.cur = shareFixture('input', '', '');
     }),
   ];
 }
@@ -303,6 +421,7 @@ export struct SelfTestPage {
             app.dialog = null;
             app.menu = null;
             app.toast = null;
+            shareHost.cur = null;
             app.section = PageId.FILES;
             theme.accent = 'lemon';
             theme.compact = false;

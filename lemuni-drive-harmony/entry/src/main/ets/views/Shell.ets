@@ -12,6 +12,7 @@ import { TransfersView } from './TransfersView';
 import { TrashView } from './TrashView';
 import { StoragesView } from './storages/StoragesView';
 import { StorageRequestHost } from './storages/StorageRequests';
+import { ShareOpenHost } from './files/ShareOpenSheet';
 import { AddStorageButton, PlaceItem, placeItems, SideStorageCard } from './files/StorageCards';
 import { AppearanceView } from './AppearanceView';
 import { RemotesView } from './RemotesView';
@@ -252,9 +253,18 @@ export struct Shell {
         .width('100%')
         .height('100%')
       }
+      ShareOpenHost()
       if (app.storageReq !== null) {
         StorageRequestHost()
       }
+      // 打开分享链接：Ctrl+Shift+O（外接键盘）
+      Row()
+        .width(1)
+        .height(1)
+        .opacity(0)
+        .position({ x: 0, y: 0 })
+        .hitTestBehavior(HitTestMode.None)
+        .keyboardShortcut('o', [ModifierKey.CTRL, ModifierKey.SHIFT], () => app.requestShare(''))
     }
     .width('100%')
     .height('100%')

@@ -33,7 +33,9 @@
           {
             "actions": ["ohos.want.action.sendData"],
             "uris": [
-              { "scheme": "file", "utd": "general.object", "maxFileSupported": 50 }
+              { "scheme": "file", "utd": "general.object", "maxFileSupported": 50 },
+              { "scheme": "file", "utd": "general.text", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "general.hyperlink", "maxFileSupported": 1 }
             ]
           }
         ]

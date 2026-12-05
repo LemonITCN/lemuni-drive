@@ -65,13 +65,14 @@ function compile(rel) {
   fs.writeFileSync(dst, out.outputText);
 }
 ['core/DriverForm.ets', 'core/WebLogin.ets', 'core/Format.ets', 'core/I18n.ets', 'core/Strings.ets', 'core/Types.ets',
-  'core/Browse.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
+  'core/Browse.ets', 'core/ShareTree.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
 const req = (rel) => require(path.join(OUT, rel));
 const DF = req('core/DriverForm.js');
 const WL = req('core/WebLogin.js');
 const FM = req('core/Format.js');
 const BR = req('core/Browse.js');
 const TH = req('theme/Theme.js');
+const ST = req('core/ShareTree.js');
 
 // ---- 用例 ----
 let passed = 0;
@@ -407,6 +408,141 @@ test('Theme：五种强调色与跟随系统在深浅色下都可读', () => {
   assert.equal(def.background, '#EEF1EE');
   assert.equal(TH.buildColors(true, 'lemon', '').surface, '#1C221E');
   assert.equal(TH.buildColors(false, 'system', '').accent, '#2F9E57', '读不到系统强调色时退回柠檬绿');
+});
+
+// ---- 打开分享链接（spec §8.4）----
+test('提取码识别：地址参数优先，其次「提取码」后 4–8 位', () => {
+  assert.equal(ST.extractSharePassword('链接: https://pan.baidu.com/s/1AbC?pwd=x7k2 提取码: zzzz'), 'x7k2');
+  assert.equal(ST.extractSharePassword('通过网盘分享的文件：资料\n链接: https://pan.baidu.com/s/1AbCdEf 提取码: 9a8b'), '9a8b');
+  assert.equal(ST.extractSharePassword('https://www.aliyundrive.com/s/abcdEFG 提取码：ab12'), 'ab12');
+  assert.equal(ST.extractSharePassword('https://cloud.189.cn/t/AbCd（访问码：k3m9）'), 'k3m9');
+  assert.equal(ST.extractSharePassword('https://pan.quark.cn/s/0123456789ab'), '');
+  assert.equal(ST.extractSharePassword('密码 123'), '', '少于 4 位不算');
+  assert.equal(ST.extractSharePassword('提取码: abcdefghij'), '', '超过 8 位不算');
+});
+
+test('粘贴时本地粗判是否有网址', () => {
+  assert.ok(ST.mayContainLink('看这个 https://pan.baidu.com/s/1x'));
+  assert.ok(ST.mayContainLink('pan.baidu.com/s/1x 提取码 abcd'));
+  assert.ok(!ST.mayContainLink('/百度网盘/项目资料'));
+  assert.ok(!ST.mayContainLink('普通文字'));
+});
+
+test('第一个可支持的链接', () => {
+  assert.equal(ST.firstSupported([{ provider: 'thunder', supported: false, url: 'a' }, { provider: 'baidu', supported: true, url: 'b' }]), 1);
+  assert.equal(ST.firstSupported([{ provider: 'thunder', supported: false, url: 'a' }]), -1);
+});
+
+function item(p, dir, size) {
+  return { path: p, name: p.substring(p.lastIndexOf('/') + 1), is_dir: dir, size: dir ? -1 : size };
+}
+
+function sampleTree() {
+  const tr = new ST.ShareTree('/');
+  tr.setPage('/', [item('/资料', true), item('/a.pdf', false, 100), item('/b.zip', false, 300)], '', false);
+  tr.setPage('/资料', [item('/资料/c.txt', false, 10), item('/资料/d.txt', false, 20), item('/资料/子目录', true)], '', false);
+  return tr;
+}
+
+test('勾选：目录整体、子项继承、三态', () => {
+  const tr = sampleTree();
+  tr.toggle('/资料');
+  assert.deepEqual(tr.selectedPaths(), ['/资料']);
+  assert.equal(tr.check('/资料/c.txt'), ST.Check.ON);
+  assert.equal(tr.check('/a.pdf'), ST.Check.OFF);
+  tr.toggle('/资料/c.txt');
+  assert.deepEqual(tr.selectedPaths(), ['/资料/d.txt', '/资料/子目录']);
+  assert.equal(tr.check('/资料'), ST.Check.PARTIAL);
+  tr.toggle('/资料/c.txt');
+  assert.deepEqual(tr.selectedPaths(), ['/资料'], '子项全选后合并为整个目录');
+});
+
+test('勾选：全部子项勾上后合并到根即全选', () => {
+  const tr = sampleTree();
+  tr.toggle('/资料');
+  tr.toggle('/a.pdf');
+  assert.ok(!tr.allSelected);
+  tr.toggle('/b.zip');
+  assert.ok(tr.allSelected);
+  assert.deepEqual(tr.selectedPaths(), ['/']);
+  tr.toggle('/a.pdf');
+  assert.deepEqual(tr.selectedPaths(), ['/b.zip', '/资料']);
+});
+
+test('勾选：上级没读完时不能单独取消子项', () => {
+  const tr = new ST.ShareTree('/');
+  tr.setPage('/', [item('/x', true), item('/y', false, 5)], '', false);
+  tr.setPage('/x', [item('/x/1', false, 1), item('/x/2', false, 2)], 'cursor2', false);
+  tr.toggle('/x');
+  assert.ok(!tr.canToggle('/x/1'));
+  assert.equal(tr.toggle('/x/1'), false);
+  assert.deepEqual(tr.selectedPaths(), ['/x']);
+  tr.setPage('/x', [item('/x/3', false, 3)], '', true);
+  assert.ok(tr.canToggle('/x/1'));
+  assert.ok(tr.toggle('/x/1'));
+  assert.deepEqual(tr.selectedPaths(), ['/x/2', '/x/3']);
+});
+
+test('已选汇总：文件数、大小、目录没读完时不精确', () => {
+  const tr = sampleTree();
+  tr.toggle('/a.pdf');
+  let s = tr.summary();
+  assert.equal(s.items, 1);
+  assert.equal(s.files, 1);
+  assert.equal(s.bytes, 100);
+  assert.ok(s.exact);
+  tr.toggle('/资料');
+  s = tr.summary();
+  assert.equal(s.items, 2);
+  assert.equal(s.bytes, 130);
+  assert.ok(!s.exact, '子目录还没读');
+  tr.totalFiles = 9;
+  tr.totalSize = 5000;
+  tr.selectAll();
+  s = tr.summary();
+  assert.ok(s.exact);
+  assert.equal(s.files, 9);
+  assert.equal(s.bytes, 5000);
+  assert.equal(s.items, 3);
+});
+
+test('可见行：展开、加载更多、读取中、空目录', () => {
+  const tr = sampleTree();
+  let rows = tr.rows();
+  assert.deepEqual(rows.map((r) => r.path), ['/资料', '/a.pdf', '/b.zip']);
+  tr.node('/资料').expanded = true;
+  tr.node('/资料').next = 'n2';
+  rows = tr.rows();
+  assert.deepEqual(rows.map((r) => r.kind + ':' + r.path + ':' + r.depth),
+    ['item:/资料:0', 'item:/资料/c.txt:1', 'item:/资料/d.txt:1', 'item:/资料/子目录:1', 'more:/资料:1', 'item:/a.pdf:0', 'item:/b.zip:0']);
+  tr.node('/资料/子目录').expanded = true;
+  tr.node('/资料/子目录').loading = true;
+  rows = tr.rows();
+  assert.ok(rows.some((r) => r.kind === 'loading' && r.path === '/资料/子目录' && r.depth === 2));
+  tr.setPage('/资料/子目录', [], '', false);
+  rows = tr.rows();
+  assert.ok(rows.some((r) => r.kind === 'empty' && r.path === '/资料/子目录'));
+  const keys = rows.map((r) => r.key);
+  assert.equal(new Set(keys).size, keys.length, '行的键不重复');
+});
+
+test('转存请求体：全选用 all，提取码与中转存储为空不发', () => {
+  const a = new ST.SaveBody('t', '', 0, true, ['/'], '/百度网盘/转存', 'rename', '');
+  assert.equal(a.all, true);
+  assert.equal(a.paths, undefined);
+  assert.equal(a.password, undefined);
+  assert.equal(a.conflict, undefined);
+  assert.equal(a.via_storage, undefined);
+  const b = new ST.SaveBody('t', 'ab12', 1, false, ['/a.pdf'], '/NAS/x', 'skip', '百度网盘');
+  assert.deepEqual(b.paths, ['/a.pdf']);
+  assert.equal(b.password, 'ab12');
+  assert.equal(b.conflict, 'skip');
+  assert.equal(b.via_storage, '百度网盘');
+  const i = new ST.InspectBody('t', '', -1, '/', '', 'anonymous');
+  assert.equal(i.path, undefined);
+  assert.equal(i.index, undefined);
+  assert.equal(i.via_storage, undefined);
+  assert.equal(i.depth, 1);
 });
 
 if (failed.length > 0) {

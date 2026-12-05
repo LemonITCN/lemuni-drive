@@ -92,7 +92,8 @@ export class Transfers {
     });
   }
 
-  private applyTask(tk: Task): void {
+  /** 收到任务（事件流推送或刚创建）：按 ID 更新或加到最前。 */
+  applyTask(tk: Task): void {
     if (tk === undefined || tk === null || tk.id === undefined) {
       return;
     }

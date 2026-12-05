@@ -156,6 +156,11 @@ export class AppModel {
   storagesHook: ((list: StorageInfo[]) => void) | null = null;
   /** 文件页打开目录（由文件浏览模型注册：在有焦点的窗格打开） */
   openHandler: ((path: string) => void) | null = null;
+  /** 打开「打开分享链接」对话框（由 Shell 注册；注册前收到的文本先存在 pendingShare） */
+  shareOpener: ((text: string) => void) | null = null;
+  pendingShare: string | null = null;
+  /** 覆盖在页面上的面板（分享链接对话框等）先处理返回键：返回 true 表示已处理 */
+  overlayBack: (() => boolean) | null = null;
   /** 返回键交给当前页处理（文件页回上一级等）：返回 true 表示已处理 */
   backHandlers: Map<string, () => boolean> = new Map();
 
@@ -197,7 +202,16 @@ export class AppModel {
     return this.section === PageId.SETTINGS_HOME || SETTINGS_PAGES.includes(this.section);
   }
 
-  /** 启动参数：自测；别的应用分享进来的文件（系统分享面板 → 本应用）。 */
+  /** 打开「打开分享链接」对话框（text 可为空）。界面还没就绪时先存起来，Shell 出现后打开。 */
+  requestShare(text: string): void {
+    if (this.shareOpener !== null) {
+      this.shareOpener(text);
+    } else {
+      this.pendingShare = text;
+    }
+  }
+
+  /** 启动参数：自测；别的应用分享进来的文件（系统分享面板 → 本应用）；分享进来的文字（里面有网盘分享链接时打开分享链接对话框）。 */
   handleWant(want: Want): void {
     const ps = want.parameters;
     if (ps !== undefined && ps !== null && (ps['selftest'] === '1' || ps['selftest'] === true || ps['selftest'] === 'true')) {
@@ -207,14 +221,24 @@ export class AppModel {
     if (want.action === 'ohos.want.action.sendData') {
       systemShare.getSharedData(want).then((d: systemShare.SharedData) => {
         const uris: string[] = [];
+        const texts: string[] = [];
         d.getRecords().forEach((r: systemShare.SharedRecord) => {
           if (r.uri !== undefined && r.uri.length > 0) {
             uris.push(r.uri);
+          } else if (r.content !== undefined && r.content.length > 0) {
+            // 文字与网址：分享标题（如「我用百度网盘分享了…」）也带上，里面可能有提取码
+            if (r.title !== undefined && r.title.length > 0 && !r.content.includes(r.title)) {
+              texts.push(r.title);
+            }
+            texts.push(r.content);
           }
         });
         this.incoming = uris;
         if (uris.length > 0) {
           this.go(PageId.FILES);
+        }
+        if (texts.length > 0) {
+          this.requestShare(texts.join('\n'));
         }
       }).catch(() => {
         hilog.warn(0x4c44, TAG, 'shared data unavailable');
@@ -441,6 +465,9 @@ export class AppModel {
     if (this.dialog !== null) {
       this.dialog.resolve(null);
       this.dialog = null;
+      return true;
+    }
+    if (this.overlayBack !== null && this.overlayBack()) {
       return true;
     }
     if (this.storageReq !== null) {
