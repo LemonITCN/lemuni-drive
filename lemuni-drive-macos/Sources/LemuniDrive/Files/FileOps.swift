@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 // 复制、粘贴与拖拽（design.md §7）：
 //   存储 → 存储：粘贴 / 拖放时调 /fs/copy（剪切或按住 ⌥ 拖为 /fs/move），跨存储或大文件由内核转为传输任务；
 //   存储 → 访达：剪贴板里每项是 NSPasteboardItem，public.file-url 由 dataProvider 延迟提供——访达真正粘贴时才下载到临时目录；
+//              访达的粘贴不接受文件承诺，只能先下到临时目录再由访达复制过去（拖出才能直接写到目标位置）。
+//              复制时限定本机（不进通用剪贴板）并标记 org.nspasteboard.ConcealedType：否则通用剪贴板、
+//              输入法 / 剪贴板历史等程序一复制就来读 file-url，下载在复制时就开始了（2026-12 实测微信输入法会读）。
 //              拖出到访达用 NSFilePromiseProvider（放下时才下载）；
 //   访达 → 存储：读剪贴板 / 拖入的文件 URL，本机所有者建 upload 传输任务（文件夹递归），管理服务器时改为界面里流式上传；
 //   同名时询问「替换 / 保留两者 / 跳过」，可勾选「对其余项同样处理」。
@@ -12,6 +15,8 @@ import UniformTypeIdentifiers
 enum FileClipboard {
     /// 剪贴板与拖拽里的 LemuniDrive 条目（JSON：entry、client、cut）。
     nonisolated static let entryType = NSPasteboard.PasteboardType("cn.lemonit.lemunidrive.entry")
+    /// nspasteboard.org 约定：剪贴板历史、输入法等后台读取剪贴板的程序看到它就不读内容。
+    nonisolated static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     /// 剪切后尚未粘贴的条目（界面里半透明显示）。
     static var cutPaths: Set<String> = []
     private static var cutChange = -1
@@ -27,12 +32,13 @@ enum FileClipboard {
     static func write(_ entries: [JSON], cut: Bool, api: LemuniClient, to pb: NSPasteboard = .general) {
         let list = entries.filter { $0["kind"].isNull }
         guard !list.isEmpty else { return }
-        pb.clearContents()
+        pb.prepareForNewContents(with: .currentHostOnly)
         var items: [NSPasteboardItem] = []
         for e in list {
             let it = NSPasteboardItem()
             it.setString(payload(e, client: api.prefix, cut: cut), forType: entryType)
             it.setString(e["path"].str, forType: .string)
+            it.setString("", forType: concealedType)
             // 剪切的条目不给访达：访达那边只能复制，源不会被删除，容易让人以为已经移走
             if !cut { it.setDataProvider(provider, forTypes: [.fileURL]) }
             items.append(it)

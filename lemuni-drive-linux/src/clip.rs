@@ -4,7 +4,8 @@
 //!   纯文本（统一路径），以及 text/uri-list 与 x-special/gnome-copied-files。后两种是延迟提供的：
 //!   复制时什么都不下载，文件管理器真正粘贴、来要这两种数据时才把条目下载到缓存目录，下载完再把本机地址交过去
 //!   （本机模式用 download 传输任务，进度在「传输」与浮层里）。同一次复制只下载一次，之后再粘贴直接给缓存里的副本。
-//!   这两种类型不列入「可保存的类型」，剪贴板管理器保存剪贴板时不会因此触发下载。
+//!   这两种类型不列入「可保存的类型」，剪贴板管理器保存剪贴板时不会因此触发下载；另带 x-kde-passwordManagerHint=secret，
+//!   让 Klipper 等剪贴板历史不在复制时来读。
 //! - Ctrl+X：只放私有类型与纯文本（剪切只在应用内有效，文件管理器那边只能复制，源不会被删除）。
 //! - Ctrl+V：剪贴板里有统一路径时调 /fs/copy（剪切为 /fs/move，跨存储内核自动转传输任务）；
 //!   否则读文件管理器放的 text/uri-list / x-special/gnome-copied-files / 纯文本路径，作为上传；
@@ -31,6 +32,9 @@ use crate::ui;
 
 const URI_LIST: &str = "text/uri-list";
 const GNOME_COPIED: &str = "x-special/gnome-copied-files";
+/// KDE 约定（Klipper 与多数剪贴板历史扩展遵守）：值为 secret 时不读取、不记录内容，
+/// 否则它们一复制就来要 text/uri-list，下载在复制时就开始了。
+const SECRET_HINT: &str = "x-kde-passwordManagerHint";
 
 fn clipboard() -> Option<gdk::Clipboard> {
     gdk::Display::default().map(|d| d.clipboard())
@@ -200,6 +204,7 @@ mod imp {
                 .add_mime_type(MIME_PATHS)
                 .add_mime_type(GNOME_COPIED)
                 .add_mime_type(URI_LIST)
+                .add_mime_type(SECRET_HINT)
                 .add_type(String::static_type())
                 .build()
         }
@@ -225,6 +230,8 @@ mod imp {
             Box::pin(async move {
                 let bytes = if mime == MIME_PATHS {
                     d.paths_text.clone().into_bytes()
+                } else if mime == SECRET_HINT {
+                    b"secret".to_vec()
                 } else if mime == GNOME_COPIED || mime == URI_LIST {
                     // 文件管理器真正来要文件时才下载
                     let files = d.files().await.map_err(|e| glib::Error::new(gio::IOErrorEnum::Failed, &e))?;

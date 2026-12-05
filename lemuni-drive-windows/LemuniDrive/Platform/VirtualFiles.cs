@@ -22,6 +22,11 @@ internal sealed class VirtualFileDataObject : ComTypes.IDataObject, IDataObjectA
     private static readonly short CfContents = (short)RegisterClipboardFormat("FileContents");
     private static readonly short CfDropEffect = (short)RegisterClipboardFormat("Preferred DropEffect");
     private static readonly short CfOwn = (short)RegisterClipboardFormat(OwnFormat);
+    // 不进剪贴板历史（Win+V）、不同步到云剪贴板、剪贴板监听程序不处理：
+    // 这些程序一复制就会来读内容，会让按需下载在复制时就开始
+    private static readonly short CfNoMonitor = (short)RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+    private static readonly short CfNoHistory = (short)RegisterClipboardFormat("CanIncludeInClipboardHistory");
+    private static readonly short CfNoCloud = (short)RegisterClipboardFormat("CanUploadToCloudClipboard");
 
     private readonly Api api;
     private readonly List<JObj> roots;
@@ -34,6 +39,9 @@ internal sealed class VirtualFileDataObject : ComTypes.IDataObject, IDataObjectA
     {
         this.api = api;
         roots = items;
+        extra[CfNoMonitor] = new byte[4];
+        extra[CfNoHistory] = new byte[4];
+        extra[CfNoCloud] = new byte[4];
         ownJson = Json.Stringify(Json.O("api", api.Prefix, "cut", cut, "items", Json.A(items.Select(i => Json.O("path", i.Str("path"), "name", i.Str("name"), "is_dir", i.Bool("is_dir"), "size", i.Long("size"))))));
     }
 
@@ -164,6 +172,7 @@ internal sealed class VirtualFileDataObject : ComTypes.IDataObject, IDataObjectA
         {
             F(CfDescriptor, ComTypes.TYMED.TYMED_HGLOBAL), F(CfContents, ComTypes.TYMED.TYMED_ISTREAM),
             F(CfDropEffect, ComTypes.TYMED.TYMED_HGLOBAL), F(CfOwn, ComTypes.TYMED.TYMED_HGLOBAL),
+            F(CfNoMonitor, ComTypes.TYMED.TYMED_HGLOBAL), F(CfNoHistory, ComTypes.TYMED.TYMED_HGLOBAL), F(CfNoCloud, ComTypes.TYMED.TYMED_HGLOBAL),
         });
     }
 
