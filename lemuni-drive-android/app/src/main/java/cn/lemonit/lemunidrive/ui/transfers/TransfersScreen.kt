@@ -159,6 +159,7 @@ private fun TaskRow(t: Task, onCancel: () -> Unit, onRetry: () -> Unit) {
         "delete" -> R.string.task_delete
         "sync" -> R.string.task_sync
         "fetch_url" -> R.string.task_fetch
+        "share_save" -> R.string.task_share_save
         else -> R.string.task_transfer
     }
     val state = when (t.state) {

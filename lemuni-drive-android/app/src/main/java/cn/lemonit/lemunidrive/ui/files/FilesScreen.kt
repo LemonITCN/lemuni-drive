@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddLink
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
@@ -149,6 +150,9 @@ import cn.lemonit.lemunidrive.ui.common.act
 import cn.lemonit.lemunidrive.ui.common.errorText
 import cn.lemonit.lemunidrive.ui.common.io
 import cn.lemonit.lemunidrive.ui.theme.Lemuni
+import cn.lemonit.lemunidrive.logic.ShareText
+import cn.lemonit.lemunidrive.ui.shares.ShareLinkInbox
+import cn.lemonit.lemunidrive.ui.shares.readClipboard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -282,7 +286,11 @@ fun FilesScreen(
             }
 
             override fun paste(p: BrowserPane) {
-                val clip = ws.clip ?: return
+                val clip = ws.clip ?: run {
+                    // 应用内剪贴板为空：系统剪贴板里是分享链接时打开「打开分享链接」（只在用户按 Ctrl+V 时读）
+                    readClipboard(ctx)?.takeIf { ShareText.mightContainLink(it) }?.let { ShareLinkInbox.offer(it) }
+                    return
+                }
                 val (ops, problems) = Paste.plan(clip, p.path)
                 problems.firstOrNull()?.let { (_, why) ->
                     Toasts.show(
@@ -331,6 +339,8 @@ fun FilesScreen(
             }
 
             override fun addStorage() = onAddStorage()
+
+            override fun openShareLink() = ShareLinkInbox.openBlank()
 
             fun runPaste(ops: List<Paste.Op>, cut: Boolean, dst: String, decisions: Map<Paste.Op, ConflictPolicy>) {
                 scope.act {
@@ -464,6 +474,7 @@ interface PaneActions {
     fun cardSize(p: BrowserPane)
     fun uploadInbox(p: BrowserPane)
     fun addStorage()
+    fun openShareLink() {}
     fun finishConflicts(d: FileDialog.Conflicts, decisions: Map<Paste.Op, ConflictPolicy>) {}
 }
 
@@ -625,6 +636,9 @@ private fun PaneTopBar(ws: Workspace, pane: BrowserPane, actions: PaneActions, a
                 ViewToggle(pane.view.mode, Modifier.padding(start = 6.dp)) { pane.setMode(it) }
                 if (wide && pane.view.mode == ViewMode.CARD && barW >= 700.dp) CardSizeSlider(pane, Modifier.width(112.dp).padding(start = 8.dp))
             }
+            if (wide) IconButton(onClick = { actions.openShareLink() }) {
+                Icon(Icons.Outlined.AddLink, stringResource(R.string.shares_open), tint = c.fg2)
+            }
             if (allowSplit) IconButton(onClick = { ws.toggleSplit() }) {
                 Icon(Icons.Outlined.VerticalSplit, stringResource(if (ws.split) R.string.files_unsplit else R.string.files_split), tint = if (ws.split) c.accent else c.fg2)
             }
@@ -749,6 +763,7 @@ private fun PaneMenu(ws: Workspace, pane: BrowserPane, actions: PaneActions, sho
                 DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null) }, enabled = enabled, onClick = { open = false; f() })
             if (!pane.isBucketList) item(R.string.files_new_folder, Icons.Outlined.CreateNewFolder) { actions.newFolder(pane) }
             if (ws.clip != null) item(R.string.clip_paste_here, Icons.Outlined.ContentPaste) { actions.paste(pane) }
+            item(R.string.shares_open, Icons.Outlined.AddLink) { actions.openShareLink() }
             item(R.string.common_refresh, Icons.Outlined.Refresh) { pane.load(refresh = true) }
             item(R.string.files_select, Icons.Outlined.SelectAll) { pane.selectAll() }
             if (showCardSize && pane.view.mode == ViewMode.CARD) item(R.string.files_card_size, Icons.Outlined.PhotoSizeSelectLarge) { actions.cardSize(pane) }
