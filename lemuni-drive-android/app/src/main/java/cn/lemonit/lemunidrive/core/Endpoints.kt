@@ -56,6 +56,9 @@ fun Api.transfer(move: Boolean, src: String, dst: String, conflict: String): Tas
     return (r["task"] as? JsonObject)?.let(Task::from)
 }
 
+/** 删除确认框打开前调：每个条目「移到回收站」的去向、保留天数、能否彻底删除（只读）。 */
+fun Api.deleteInfo(paths: List<String>): DeleteInfo = DeleteInfo.from(post("/fs/delete-info", jsonOf("paths" to paths)))
+
 fun Api.remove(path: String, permanent: Boolean = false) { post("/fs/delete", jsonOf("path" to path, "permanent" to permanent)) }
 fun Api.quota(path: String): Quota = Quota.from(get("/quota", mapOf("path" to path)))
 

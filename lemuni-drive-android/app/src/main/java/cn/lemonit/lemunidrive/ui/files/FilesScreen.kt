@@ -126,6 +126,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import cn.lemonit.lemunidrive.R
+import cn.lemonit.lemunidrive.core.DeleteInfo
 import cn.lemonit.lemunidrive.core.Entry
 import cn.lemonit.lemunidrive.core.list
 import cn.lemonit.lemunidrive.core.mkdir
@@ -140,7 +141,6 @@ import cn.lemonit.lemunidrive.logic.SortOrder
 import cn.lemonit.lemunidrive.logic.ViewMode
 import cn.lemonit.lemunidrive.transfer.FileCache
 import cn.lemonit.lemunidrive.transfer.TransferManager
-import cn.lemonit.lemunidrive.ui.common.ConfirmDialog
 import cn.lemonit.lemunidrive.ui.common.EmptyState
 import cn.lemonit.lemunidrive.ui.common.ErrorState
 import cn.lemonit.lemunidrive.ui.common.Loading
@@ -314,7 +314,18 @@ fun FilesScreen(
             }
 
             override fun delete(paths: List<String>) {
-                dialog = FileDialog.Delete(paths)
+                if (paths.isEmpty()) return
+                // 先问内核「移到回收站」去哪、能否彻底删除；失败时照样弹框（两个按钮都在，不显示说明图标）
+                scope.launch {
+                    val info = try {
+                        ws.deleteInfo(paths)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    dialog = FileDialog.Delete(paths, info)
+                }
             }
 
             override fun rename(e: Entry) {
@@ -414,10 +425,9 @@ fun FilesScreen(
             stringResource(R.string.files_rename), stringResource(R.string.files_name), initial = d.entry.name, confirm = stringResource(R.string.common_save),
             validate = { Paths.validName(it) && it != d.entry.name }, onDismiss = { dialog = null },
         ) { name -> scope.act { ws.rename(d.entry, name) } }
-        is FileDialog.Delete -> ConfirmDialog(
-            stringResource(R.string.files_delete_title, d.paths.size),
-            stringResource(R.string.files_delete_text), stringResource(R.string.common_delete), danger = true, onDismiss = { dialog = null },
-        ) { scope.act(ok = ctx.getString(R.string.files_deleted)) { ws.delete(d.paths) } }
+        is FileDialog.Delete -> DeleteConfirmDialog(d.paths, d.info, onDismiss = { dialog = null }, onDelete = { permanent ->
+            scope.act(ok = ctx.getString(if (permanent) R.string.files_purged else R.string.files_deleted)) { ws.delete(d.paths, permanent) }
+        })
         is FileDialog.Transfer -> FolderPickerDialog(
             title = stringResource(if (d.move) R.string.files_move_to else R.string.files_copy_to),
             start = d.from, onDismiss = { dialog = null },
@@ -438,7 +448,7 @@ fun FilesScreen(
             onRename = { dialog = FileDialog.Rename(d.entry) },
             onCopyTo = { dialog = FileDialog.Transfer(false, listOf(d.entry.path), d.pane.path) },
             onMoveTo = { dialog = FileDialog.Transfer(true, listOf(d.entry.path), d.pane.path) },
-            onDelete = { dialog = FileDialog.Delete(listOf(d.entry.path)) },
+            onDelete = { dialog = null; actions.delete(listOf(d.entry.path)) },
         )
         is FileDialog.Conflicts -> ConflictDialog(d, onCancel = { dialog = null }) { actions.finishConflicts(d, it) }
         is FileDialog.CardSize -> CardSizeDialog(d.pane) { dialog = null }
@@ -931,7 +941,8 @@ private data class ShareProgress(val total: Long, val done: Long)
 sealed interface FileDialog {
     data class NewFolder(val pane: BrowserPane) : FileDialog
     data class Rename(val entry: Entry) : FileDialog
-    data class Delete(val paths: List<String>) : FileDialog
+    /** info 为 null 表示 delete-info 调用失败。 */
+    data class Delete(val paths: List<String>, val info: DeleteInfo?) : FileDialog
     data class Transfer(val move: Boolean, val paths: List<String>, val from: String) : FileDialog
     data class Menu(val pane: BrowserPane, val entry: Entry) : FileDialog
     data class Conflicts(val ops: List<Paste.Op>, val conflicts: List<Paste.Op>, val cut: Boolean, val dst: String) : FileDialog

@@ -180,4 +180,30 @@ class WorkspaceTest {
         assertEquals(listOf(Triple("/百度网盘/main.go", "/NAS/main.go", "overwrite")), src.transfers)
         assertNull(w.clip)
     }
+
+    @Test
+    fun deletePassesPermanentAndDeleteInfoParses() = runTest {
+        val src = FakeSource()
+        val w = ws(src)
+        w.loadStorages()
+        advanceUntilIdle()
+        w.delete(listOf("/百度网盘/main.go", "/百度网盘/notes.md"), permanent = true)
+        w.delete(listOf("/百度网盘/README"))
+        assertEquals(listOf("/百度网盘/main.go" to true, "/百度网盘/notes.md" to true, "/百度网盘/README" to false), src.removed)
+
+        val info = cn.lemonit.lemunidrive.core.DeleteInfo.from(
+            cn.lemonit.lemunidrive.core.parseJsonOrNull(
+                """{"mode":"mixed","days":30,"can_purge":false,"items":[
+                  {"path":"/OSS/a","mode":"emulated","days":30,"can_purge":false},
+                  {"path":"/OSS/b","mode":"emulated","days":30,"can_purge":false},
+                  {"path":"/百度网盘/c","mode":"native","days":30,"can_purge":false}]}""".toByteArray(),
+            ),
+        )
+        assertEquals("mixed", info.mode)
+        assertFalse(info.canPurge)
+        assertTrue(info.hasEmulated)
+        assertEquals(listOf("OSS"), info.emulatedStorages)
+        assertEquals(30, info.emulatedDays)
+        assertFalse(cn.lemonit.lemunidrive.core.DeleteInfo("native", 30, true, emptyList()).hasEmulated)
+    }
 }
