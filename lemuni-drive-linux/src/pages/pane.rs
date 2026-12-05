@@ -487,7 +487,7 @@ impl Pane {
         let w = self.weak();
         *self.table.on_delete.borrow_mut() = Some(Rc::new(move |sel| {
             if let Some(p) = w.upgrade() {
-                p.delete(sel);
+                p.delete(sel, ui::modifiers().contains(gdk::ModifierType::SHIFT_MASK));
             }
         }));
         let w = self.weak();
@@ -634,7 +634,7 @@ impl Pane {
                 gdk::Key::c | gdk::Key::C if ctrl && !alt && !shift => p.copy_selection(false),
                 gdk::Key::x | gdk::Key::X if ctrl && !alt && !shift => p.copy_selection(true),
                 gdk::Key::v | gdk::Key::V if ctrl && !alt && !shift => crate::clip::paste(&p),
-                gdk::Key::Delete | gdk::Key::KP_Delete if !ctrl => p.delete_selection(),
+                gdk::Key::Delete | gdk::Key::KP_Delete if !ctrl && !alt => p.delete_selection(shift),
                 gdk::Key::BackSpace if !ctrl && !alt => p.go_up(),
                 gdk::Key::Return | gdk::Key::KP_Enter if !ctrl => {
                     let sel = p.selection();
@@ -1458,32 +1458,16 @@ impl Pane {
         });
     }
 
-    pub fn delete_selection(self: &Rc<Self>) {
-        self.delete(self.selection());
+    /// purge：Shift+Delete 进来，确认框的默认按钮是「彻底删除」。
+    pub fn delete_selection(self: &Rc<Self>, purge: bool) {
+        self.delete(self.selection(), purge);
     }
 
-    fn delete(self: &Rc<Self>, items: Vec<Value>) {
+    /// 删除（spec §8.3「删除确认」）：确认框里选「移到回收站」或「彻底删除」。
+    fn delete(self: &Rc<Self>, items: Vec<Value>, purge: bool) {
         let list: Vec<Value> = items.into_iter().filter(|e| e.at("kind").is_null()).collect();
-        if list.is_empty() {
-            return;
-        }
         let me = self.clone();
-        ui::spawn(async move {
-            let msg = if list.len() == 1 { tr_args("files.delete_one", &[("name", list[0].s("name"))]) } else { tr_args("files.delete_many", &[("n", list.len().to_string())]) };
-            if !ui::confirm(&msg, &tr("files.delete_detail"), &tr("files.delete"), false).await {
-                return;
-            }
-            let m2 = me.clone();
-            super::run_op(
-                async move {
-                    for e in list {
-                        api::post("/fs/delete", json!({"path": e.s("path")})).await?;
-                    }
-                    Ok(())
-                },
-                move || m2.reload_quiet_now(),
-            );
-        });
+        super::delete::delete_entries(list, purge, move || me.reload_quiet_now());
     }
 
     pub fn copy_path(self: &Rc<Self>) {
@@ -1893,7 +1877,7 @@ impl Pane {
         let (a, f) = (me.clone(), files.clone());
         m.push(ui::mi_danger(&tr("files.delete"), "user-trash-symbolic", move || {
             if let Some(p) = a() {
-                p.delete(f.clone());
+                p.delete(f.clone(), false);
             }
         }));
         m
