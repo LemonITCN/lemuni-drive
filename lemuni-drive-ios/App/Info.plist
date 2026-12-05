@@ -52,6 +52,18 @@
 			<dict/>
 		</dict>
 	</array>
+	<!-- lemunidrive://share：分享扩展转交链接后拉起主 App（地址本身不带内容，文字在 App Group 里，见 ShareLinkOpen.swift） -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>cn.lemonit.lemunidrive</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lemunidrive</string>
+			</array>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

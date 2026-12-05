@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 分享扩展：只用 App Group 把收到的文字转交主 App（不访问内核、不需要钥匙串）。 -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.cn.lemonit.lemunidrive</string>
+	</array>
+</dict>
+</plist>

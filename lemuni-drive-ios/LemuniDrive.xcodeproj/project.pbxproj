@@ -51,6 +51,15 @@
 			isa = PBXBuildFile;
 			fileRef = D862A1F0D3F0AB95535475DA;
 		};
+		30482D6812E5030AA6CEC97A = {
+			isa = PBXBuildFile;
+			fileRef = 8D097626C3533BA3AF8F2583;
+			settings = {
+				ATTRIBUTES = (
+					RemoveHeadersOnCopy,
+				);
+			};
+		};
 		3097BEE11627B37478750718 = {
 			isa = PBXBuildFile;
 			fileRef = 16461BD7FC88614FE3ECC0AC;
@@ -88,6 +97,10 @@
 			isa = PBXBuildFile;
 			productRef = 724E35B2F07F623B4ED1250D;
 		};
+		70E7D67502216D5014F4CC41 = {
+			isa = PBXBuildFile;
+			fileRef = DE4F2EBFE028978C03C1D240;
+		};
 		821A8E04B84AE681E358BADF = {
 			isa = PBXBuildFile;
 			productRef = 30C61805402D9FA1DA01BF4B;
@@ -95,6 +108,10 @@
 		82ED62AEB69E0AE4DC656EA1 = {
 			isa = PBXBuildFile;
 			fileRef = ED339E5821F3785612BB5EC9;
+		};
+		8A43095D70685B5CA905E898 = {
+			isa = PBXBuildFile;
+			fileRef = FDBEEFB5409934C93C831DCB;
 		};
 		93E54EBBA1ED2B16EBBFCF72 = {
 			isa = PBXBuildFile;
@@ -119,6 +136,10 @@
 		A9B185D86702EE9E413092CA = {
 			isa = PBXBuildFile;
 			productRef = 619DDA4A525783427E97EC32;
+		};
+		AA9010A057F109DA71284BF2 = {
+			isa = PBXBuildFile;
+			fileRef = 8B5DFC51257436E3ED1CD3F0;
 		};
 		AE3C1D48EB3945B51D84AD59 = {
 			isa = PBXBuildFile;
@@ -195,6 +216,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		559AEB93EF7AE87F4136DCDD = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595;
+			proxyType = 1;
+			remoteGlobalIDString = 96015B1B0DE82A5558416372;
+			remoteInfo = LemuniDriveShare;
+		};
 		6DE1494D6B9BC63E3D72F64D = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 46F86FAA6BBF9AC94A7E4595;
@@ -212,6 +240,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				3C3876C6DB7BD5302F463832,
+				30482D6812E5030AA6CEC97A,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -348,6 +377,25 @@
 			path = L10n.swift;
 			sourceTree = "<group>";
 		};
+		8BB4977AD2C65CC2DCF6EBB5 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		8D097626C3533BA3AF8F2583 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.app-extension;
+			includeInIndex = 0;
+			path = LemuniDriveShare.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		907246C39FDCF6C8CDD88186 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = LemuniDriveShare.entitlements;
+			sourceTree = "<group>";
+		};
 		92C210444C4D0953CA3B6407 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -383,6 +431,13 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = BrowseStores.swift;
+			sourceTree = "<group>";
+		};
+		B3D6C6DEC1A655A7ABB97CA6 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = en;
+			path = en.lproj/InfoPlist.strings;
 			sourceTree = "<group>";
 		};
 		B65E6B5D75F2A5923980D107 = {
@@ -460,6 +515,19 @@
 			path = FilesAppIntegration.swift;
 			sourceTree = "<group>";
 		};
+		DE4F2EBFE028978C03C1D240 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ShareLinkOpen.swift;
+			sourceTree = "<group>";
+		};
+		DFE6A5BB4CA23DAF8CC180FE = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.strings;
+			name = zh-Hans;
+			path = zh-Hans.lproj/InfoPlist.strings;
+			sourceTree = "<group>";
+		};
 		E602A499817464D797B7C906 = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.app-extension;
@@ -498,6 +566,12 @@
 			path = LemuniDrive.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		FDBEEFB5409934C93C831DCB = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ShareViewController.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -508,6 +582,13 @@
 				4C23F46C3628B484B06F1A38,
 				26F8CF583445EB580916F360,
 				A9B185D86702EE9E413092CA,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		193177FE711B916A0CC4DBBD = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -540,6 +621,7 @@
 			children = (
 				F91288DB192297DC903FE08C,
 				E602A499817464D797B7C906,
+				8D097626C3533BA3AF8F2583,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -551,6 +633,7 @@
 				810B4C3E1A1731D8D63BD191,
 				119B745B4A52125AAF7184FE,
 				E4F8E0A06A5B0A077EF3D800,
+				5BEA3A960EB93E3400BED69C,
 				5A559843A90E30B141C300FB,
 				2AC8BA37DAC32D5437812408,
 			);
@@ -562,6 +645,17 @@
 				A24BD780BB592EBDBC4C1588,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		5BEA3A960EB93E3400BED69C = {
+			isa = PBXGroup;
+			children = (
+				FDBEEFB5409934C93C831DCB,
+				7A5673368F460C9446AB8716,
+				8BB4977AD2C65CC2DCF6EBB5,
+				907246C39FDCF6C8CDD88186,
+			);
+			path = ShareExtension;
 			sourceTree = "<group>";
 		};
 		798A50D08DAD32D599A3663F = {
@@ -579,6 +673,14 @@
 			isa = PBXGroup;
 			children = (
 				AC68585CB541596F9FBA6E62,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		7A5673368F460C9446AB8716 = {
+			isa = PBXGroup;
+			children = (
+				8B5DFC51257436E3ED1CD3F0,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -630,6 +732,7 @@
 				EF796013575D99E93F28549A,
 				92C210444C4D0953CA3B6407,
 				E6723D6C0B118B9E778288DA,
+				DE4F2EBFE028978C03C1D240,
 				D862A1F0D3F0AB95535475DA,
 				0BB5F86BBA6A891C060185AB,
 				6EF527FA77652F5D58B73713,
@@ -680,6 +783,25 @@
 			productReference = E602A499817464D797B7C906;
 			productType = com.apple.product-type.app-extension;
 		};
+		96015B1B0DE82A5558416372 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2F0894E879A0EADFE954EF0B;
+			buildPhases = (
+				18DCC63285F2E60F72DEE524,
+				193177FE711B916A0CC4DBBD,
+				4E4BAEE0202B235BE800B29E,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LemuniDriveShare;
+			packageProductDependencies = (
+			);
+			productName = LemuniDriveShare;
+			productReference = 8D097626C3533BA3AF8F2583;
+			productType = com.apple.product-type.app-extension;
+		};
 		ACC9652797AB670E77D9DAEA = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1ED00BBC0099E0D70106FB20;
@@ -693,6 +815,7 @@
 			);
 			dependencies = (
 				FAEDFC77E30439AB033F06E1,
+				BBD24FC2E0010C3CB1954308,
 			);
 			name = LemuniDrive;
 			packageProductDependencies = (
@@ -732,6 +855,7 @@
 			targets = (
 				ACC9652797AB670E77D9DAEA,
 				5DC61D677659CB93EE502EBC,
+				96015B1B0DE82A5558416372,
 			);
 		};
 /* End PBXProject section */
@@ -743,6 +867,14 @@
 			files = (
 				93F02619655345DC0FC38C73,
 				A40A2C330690210AF74E9F36,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E4BAEE0202B235BE800B29E = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA9010A057F109DA71284BF2,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -758,6 +890,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		18DCC63285F2E60F72DEE524 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8A43095D70685B5CA905E898,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4685E8B8D0D77E7DE5A8F53B = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -794,6 +934,7 @@
 				E83397D9655DAC6C6308586A,
 				FAC4AC74602255C706D41E8C,
 				C88F7B47E910DC0D14B90A4D,
+				70E7D67502216D5014F4CC41,
 				3028984BF68DEEDEF061F474,
 				E85129066368E0EF070F831F,
 				1C16E8DB4805241D02EFD59C,
@@ -807,6 +948,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		BBD24FC2E0010C3CB1954308 = {
+			isa = PBXTargetDependency;
+			target = 96015B1B0DE82A5558416372;
+			targetProxy = 559AEB93EF7AE87F4136DCDD;
+		};
 		FAEDFC77E30439AB033F06E1 = {
 			isa = PBXTargetDependency;
 			target = 5DC61D677659CB93EE502EBC;
@@ -822,6 +968,15 @@
 				697656283CA2666373A75DBE,
 			);
 			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		8B5DFC51257436E3ED1CD3F0 = {
+			isa = PBXVariantGroup;
+			children = (
+				B3D6C6DEC1A655A7ABB97CA6,
+				DFE6A5BB4CA23DAF8CC180FE,
+			);
+			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
 		A1BC4F07F262BE2FB21ECF67 = {
@@ -989,6 +1144,58 @@
 			};
 			name = Debug;
 		};
+		99F7174238DD552C4F27374E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/LemuniDriveShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.lemunidrive.share;
+				PRODUCT_NAME = LemuniDriveShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AB44E460F7F0FAE1D9C3764B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/LemuniDriveShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.lemunidrive.share;
+				PRODUCT_NAME = LemuniDriveShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -997,6 +1204,15 @@
 			buildConfigurations = (
 				98E398162C206F89866DBAA5,
 				31F573C1C1732BCE6B7B4EEB,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2F0894E879A0EADFE954EF0B = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				99F7174238DD552C4F27374E,
+				AB44E460F7F0FAE1D9C3764B,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

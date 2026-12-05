@@ -69,6 +69,7 @@ struct RootView: View {
             }
         }
         .animation(.spring(duration: 0.3), value: model.toast)
+        .modifier(ShareLinkHost())
     }
 }
 

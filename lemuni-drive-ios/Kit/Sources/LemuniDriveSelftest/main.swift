@@ -49,6 +49,16 @@ enum Selftest {
                 try save("iphone-cards", CGSize(width: 390, height: 844), PhoneScreen(list: false))
                 try save("iphone-list", CGSize(width: 390, height: 844), accent: .graphite, PhoneScreen(list: true))
                 try save("iphone-storages", CGSize(width: 390, height: 844), PhoneStorages())
+                // 打开分享链接对话框的各个状态（iPad sheet 尺寸 + iPhone 全屏）
+                let sheet = CGSize(width: 680, height: 760)
+                let phone = CGSize(width: 390, height: 844)
+                for (name, scene) in ShareScene.all {
+                    try save("share-\(name)", sheet, ShareHost(model: ShareScene.model(scene), compact: false))
+                }
+                try save("share-phone-tree", phone, ShareHost(model: ShareScene.model(.selected), compact: true))
+                try save("share-phone-cross", phone, accent: .ocean, ShareHost(model: ShareScene.model(.cross), compact: true))
+                try save("share-phone-password", phone, ShareHost(model: ShareScene.model(.password(wrong: true)), compact: true))
+                try save("share-clipboard-banner", CGSize(width: 390, height: 90), ClipboardBannerHost())
                 try save("appearance", CGSize(width: 720, height: 900), AppearanceHost(prefs: AppearancePrefs()))
                 try save("appearance-phone", CGSize(width: 390, height: 1000), accent: .coral,
                          AppearanceHost(prefs: AppearancePrefs(accent: .coral, density: .compact, defaultView: .list, defaultCardSize: 120, showHidden: true, showExtensions: false)))
@@ -272,6 +282,150 @@ struct TabBarMock: View {
 struct AppearanceHost: View {
     @State var prefs: AppearancePrefs
     var body: some View { AppearancePanel(prefs: $prefs) }
+}
+
+// MARK: - 分享链接对话框
+
+enum ShareScene: Equatable {
+    case empty, loading, tree, selected, cross, readOnly, password(wrong: Bool), unavailable, unsupported, verification, noStorage
+
+    static var all: [(String, ShareScene)] {
+        [("empty", .empty), ("loading", .loading), ("tree", .tree), ("selected", .selected), ("cross", .cross), ("readonly", .readOnly),
+         ("password", .password(wrong: false)), ("password-wrong", .password(wrong: true)), ("unavailable", .unavailable),
+         ("unsupported", .unsupported), ("verification", .verification), ("nostorage", .noStorage)]
+    }
+
+    static let text = "链接: https://pan.baidu.com/s/1AbCdEfGhIjKlMn 提取码: 7k2q 复制这段内容后打开百度网盘手机App，操作更方便哦"
+
+    static func n(_ path: String, dir: Bool = false, size: Int64 = 0, days: Double = 3) -> ShareNode {
+        ShareNode(path: path, name: Paths.base(path), isDir: dir, size: size, modified: Date().addingTimeInterval(-days * 86400))
+    }
+
+    @MainActor static func model(_ scene: ShareScene) -> ShareDialogModel {
+        let m = ShareDialogModel(service: nil, memory: ShareTargetMemory(defaults: nil))
+        m.storages = [ShareStorage(name: KitText.t("百度网盘", "Baidu"), driver: "baidu", driverName: "百度网盘"),
+                      ShareStorage(name: KitText.t("百度网盘-工作", "Baidu-Work"), driver: "baidu", driverName: "百度网盘"),
+                      ShareStorage(name: KitText.t("阿里云盘", "Aliyun"), driver: "aliyundrive", driverName: "阿里云盘"),
+                      ShareStorage(name: "nas", driver: "webdav", driverName: "WebDAV")]
+        if case .empty = scene { return m }
+        m.text = text
+        m.password = "7k2q"
+        m.autoPassword = "7k2q"
+        m.links = [ShareLink(provider: "baidu", providerName: KitText.t("百度网盘", "Baidu Netdisk"), supported: true,
+                             url: "https://pan.baidu.com/s/1AbCdEfGhIjKlMn", id: "1AbCdEfGhIjKlMn", hasPassword: true)]
+        m.provider = "baidu"
+        m.providerName = KitText.t("百度网盘", "Baidu Netdisk")
+        m.linkURL = "https://pan.baidu.com/s/1AbCdEfGhIjKlMn"
+        switch scene {
+        case .loading:
+            m.phase = .opening
+        case .password(let wrong):
+            if !wrong { m.password = ""; m.autoPassword = "" } else { m.password = "1234"; m.autoPassword = "" }
+            m.phase = .needsPassword(wrong: wrong, message: wrong ? KitText.t("提取码错误，请检查后重试。", "The access code is wrong. Check it and try again.") : "")
+        case .unavailable:
+            m.phase = .unavailable(message: KitText.t("此链接分享内容可能因为涉及侵权、色情、反动、低俗等信息，无法访问！", "This share has been cancelled or has expired."))
+        case .unsupported:
+            m.links = [ShareLink(provider: "lanzou", providerName: KitText.t("蓝奏云", "Lanzou Cloud"), supported: false, url: "https://wwi.lanzoui.com/iAbc123")]
+            m.text = "https://wwi.lanzoui.com/iAbc123 密码:8fj2"
+            m.provider = "lanzou"
+            m.providerName = KitText.t("蓝奏云", "Lanzou Cloud")
+            m.linkURL = "https://wwi.lanzoui.com/iAbc123"
+            m.password = "8fj2"
+            m.autoPassword = "8fj2"
+            m.phase = .unsupported(name: m.providerName)
+        case .verification:
+            m.phase = .verification(message: KitText.t("百度网盘要求完成安全验证。", "Baidu asks for a security check."), url: m.linkURL)
+        case .noStorage:
+            m.links = [ShareLink(provider: "quark", providerName: KitText.t("夸克网盘", "Quark"), supported: true, url: "https://pan.quark.cn/s/3f9a0c1b2d4e")]
+            m.provider = "quark"
+            m.providerName = KitText.t("夸克网盘", "Quark")
+            m.linkURL = "https://pan.quark.cn/s/3f9a0c1b2d4e"
+            m.text = "「我用夸克网盘分享了「课程资料」」链接：https://pan.quark.cn/s/3f9a0c1b2d4e"
+            m.password = ""
+            m.autoPassword = ""
+            m.phase = .noStorage(provider: "quark", name: m.providerName, message: "")
+        case .tree, .selected, .cross, .readOnly:
+            fillTree(m, scene)
+        case .empty:
+            break
+        }
+        return m
+    }
+
+    @MainActor static func fillTree(_ m: ShareDialogModel, _ scene: ShareScene) {
+        let course = KitText.t("/2026 春季课程", "/Spring 2026 Course")
+        let video = course + KitText.t("/课程视频", "/Videos")
+        m.info = ShareInfo(title: KitText.t("2026 春季课程全套资料", "Spring 2026 course materials"), owner: KitText.t("林小雨", "Lin Xiaoyu"),
+                           created: Date().addingTimeInterval(-2 * 86400), expires: Date().addingTimeInterval(5 * 86400), fileCount: 86, totalSize: 23_400_000_000)
+        m.openedVia = scene == .readOnly ? "anonymous" : KitText.t("百度网盘", "Baidu")
+        m.canSaveTo = scene == .readOnly ? [] : [KitText.t("百度网盘", "Baidu"), KitText.t("百度网盘-工作", "Baidu-Work")]
+        var t = ShareTree(root: "/")
+        t.receive(dir: "/", entries: [n(course, dir: true, days: 2), n(KitText.t("/参考书籍", "/Reference books"), dir: true, days: 9),
+                                       n(KitText.t("/课程大纲.pdf", "/Syllabus.pdf"), size: 2_400_000), n(KitText.t("/讲义合集.zip", "/Handouts.zip"), size: 386_000_000, days: 5)],
+                  next: "", append: false)
+        t.receive(dir: course, entries: [n(video, dir: true), n(course + KitText.t("/第一讲 导论.pptx", "/Lecture 1 Introduction.pptx"), size: 18_200_000),
+                                         n(course + KitText.t("/第二讲 方法.pptx", "/Lecture 2 Methods.pptx"), size: 22_600_000),
+                                         n(course + KitText.t("/作业要求.docx", "/Assignments.docx"), size: 84_000),
+                                         n(course + "/dataset.csv", size: 5_300_000)], next: "c2", append: false)
+        t.expanded = [course, video]
+        t.loading = [video]
+        if scene == .selected || scene == .cross {
+            t.toggle(course + KitText.t("/第一讲 导论.pptx", "/Lecture 1 Introduction.pptx"))
+            t.toggle(course + KitText.t("/第二讲 方法.pptx", "/Lecture 2 Methods.pptx"))
+            t.toggle(KitText.t("/讲义合集.zip", "/Handouts.zip"))
+            t.toggle(KitText.t("/参考书籍", "/Reference books"))
+        }
+        m.tree = t
+        m.phase = .ready
+        m.chooseDefaultTarget()
+        if scene == .tree || scene == .selected {
+            m.target = "/" + KitText.t("百度网盘", "Baidu") + KitText.t("/转存/课程", "/Saved/Course")
+        }
+        if scene == .cross {
+            m.setTarget("/" + KitText.t("阿里云盘", "Aliyun") + KitText.t("/学习资料", "/Study"))
+        }
+    }
+}
+
+struct ShareHost: View {
+    @StateObject var model: ShareDialogModel
+    let compact: Bool
+    @Environment(\.lmTheme) private var t
+
+    init(model: ShareDialogModel, compact: Bool) {
+        _model = StateObject(wrappedValue: model)
+        self.compact = compact
+    }
+
+    var body: some View {
+        ShareDialogView(model: model, actions: ShareDialogActions(), compact: compact) { PasteMock() }
+            .padding(.top, compact ? 47 : 0)
+            .background(t.surface)
+    }
+}
+
+/// 离屏渲染画不出系统 PasteButton：画一个外观相近的。
+struct PasteMock: View {
+    @Environment(\.lmTheme) private var t
+    var body: some View {
+        HStack(spacing: 5) {
+            LMIcon("doc.on.clipboard", size: 12)
+            Text(KitText.t("粘贴", "Paste")).font(.system(size: 13, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(t.accent, in: Capsule())
+    }
+}
+
+struct ClipboardBannerHost: View {
+    @Environment(\.lmTheme) private var t
+    var body: some View {
+        ClipboardLinkBanner(onDismiss: {}) { PasteMock() }
+            .padding(12)
+            .background(t.win)
+    }
 }
 
 let args = CommandLine.arguments

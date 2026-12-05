@@ -53,6 +53,7 @@ struct BrowserPane: View {
     @EnvironmentObject var transfers: LocalTransfers
     @ObservedObject private var thumbs = Thumbnails.shared
     @ObservedObject private var appearance = AppearanceStore.shared
+    @Environment(\.openShare) private var openShare
 
     @State private var newFolder = false
     @State private var renaming: JSON?
@@ -225,6 +226,7 @@ struct BrowserPane: View {
                     Divider()
                     Button { paste() } label: { Label(L("粘贴", "Paste"), systemImage: "doc.on.clipboard") }
                 }
+                Button { openShare?() } label: { Label(L("打开分享链接…", "Open Share Link…"), systemImage: "link.badge.plus") }
                 if compact {
                     Divider()
                     Menu {
@@ -395,9 +397,13 @@ struct BrowserPane: View {
         FilePasteboard.copy(items, cut: cut && !pane.isBucketList)
     }
 
+    /// 粘贴：剪贴板里是分享链接文字时打开「打开分享链接」对话框（先调 /shares/parse，不联网），否则按文件粘贴。
     private func paste() {
-        guard canWrite else { return }
-        FilePasteboard.paste(into: pane.dir) { conflicts.append($0) }
+        Task { @MainActor in
+            if await SharePaste.tryOpen(openShare) { return }
+            guard canWrite else { return }
+            FilePasteboard.paste(into: pane.dir) { conflicts.append($0) }
+        }
     }
 
     private func resolve(_ how: String, all: Bool) {

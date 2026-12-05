@@ -65,6 +65,7 @@ struct ExportPicker: UIViewControllerRepresentable {
 enum Clipboard {
     static func copy(_ s: String) {
         UIPasteboard.general.string = s
+        FilePasteboard.ownChangeCount = UIPasteboard.general.changeCount
         AppModel.shared.show(L("已复制", "Copied"))
     }
 }

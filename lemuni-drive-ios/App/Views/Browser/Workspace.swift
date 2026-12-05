@@ -321,6 +321,7 @@ struct CompactRoot: View {
                 .badge(model.needsLoginCount > 0 ? "!" : nil)
                 .tag(Section.general)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lemuniShowTransfers)) { _ in tab = .transfers }
     }
 }
 
@@ -330,6 +331,7 @@ struct PhoneFiles: View {
     @SceneStorage("phone.storage") private var opened = ""
     @State private var path: [String] = []
     @State private var sheets = StorageSheets.State()
+    @Environment(\.openShare) private var openShare
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -342,7 +344,8 @@ struct PhoneFiles: View {
                 .refreshable { await model.refreshRoot(); await model.refreshStorageMeta() }
                 .navigationDestination(for: String.self) { name in PhoneBrowser(storage: name) }
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button { openShare?() } label: { Label(L("打开分享链接", "Open Share Link"), systemImage: "link.badge.plus") }
                         Button { sheets.adding = true } label: { Label(L("添加存储", "Add Storage"), systemImage: "plus") }
                     }
                 }
