@@ -23,6 +23,10 @@ export class Prefs {
   views: Record<string, ViewState> = {};
   /** 每个存储上次打开的目录（键：存储或远程服务器名） */
   lastDirs: Record<string, string> = {};
+  /** 打开分享链接：每个存储上次转存到的目录（键：存储名，值：统一路径） */
+  shareDirs: Record<string, string> = {};
+  /** 上次转存到的目录（任意存储，同网盘没有可写存储时作为默认目标） */
+  shareLastTarget: string = '';
   /** 标签页（JSON，见 core/Browse.ets SavedTabs） */
   tabs: string = '';
   /** 列表视图显示的可选列与列宽（JSON） */
@@ -44,6 +48,8 @@ export class Prefs {
       this.showExt = this.store.getSync('show_ext', true) as boolean;
       this.views = parseViews(this.store.getSync('dir_views', '{}') as string);
       this.lastDirs = parseStringMap(this.store.getSync('last_dirs', '{}') as string);
+      this.shareDirs = parseStringMap(this.store.getSync('share_dirs', '{}') as string);
+      this.shareLastTarget = this.store.getSync('share_last_target', '') as string;
       this.tabs = this.store.getSync('tabs', '') as string;
       this.columns = this.store.getSync('list_columns', '') as string;
       this.masterKeyMode = this.store.getSync('master_key_mode', '') as string;
@@ -119,6 +125,16 @@ export class Prefs {
     }
     this.lastDirs[top] = path;
     this.put('last_dirs', JSON.stringify(this.lastDirs));
+  }
+
+  setShareDir(storage: string, path: string): void {
+    if (storage.length === 0) {
+      return;
+    }
+    this.shareDirs[storage] = path;
+    this.shareLastTarget = path;
+    this.put('share_dirs', JSON.stringify(this.shareDirs));
+    this.put('share_last_target', path);
   }
 
   setTabs(json: string): void {

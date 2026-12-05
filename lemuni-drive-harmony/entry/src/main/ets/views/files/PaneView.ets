@@ -1,7 +1,8 @@
 import { app, MenuItem } from '../../model/AppModel';
 import { browser, Pane } from '../../model/Browser';
 import { pickFilesAndUpload, shareFiles } from '../../model/FileActions';
-import { CARD_MAX, CARD_MIN, depthOf, tabTitle } from '../../core/Browse';
+import { CARD_MAX, CARD_MIN, depthOf, parsePathList, tabTitle } from '../../core/Browse';
+import { openShare, openShareIfLink } from '../../model/ShareOpen';
 import { Crumb, crumbs, formatSize } from '../../core/Format';
 import { t } from '../../core/I18n';
 import { Entry } from '../../core/Types';
@@ -95,6 +96,7 @@ export struct PaneView {
       items.push(new MenuItem(t('clip.paste'), Icons.paste, () => browser.paste(p)));
       items.push(new MenuItem(t('clip.copyDirPath'), Icons.link, () => app.copy(p.path, t('clip.pathCopied'))));
     }
+    items.push(new MenuItem(t('shareOpen.title'), Icons.link, () => openShare('')));
     items.push(new MenuItem(t('common.refresh'), Icons.refresh, () => {
       if (p.atRoot) {
         app.refreshStorages();
@@ -253,6 +255,7 @@ export struct PaneView {
         IconBtn({ icon: Icons.columns, active: this.split, label: this.split ? t('split.close') : t('split.open'),
           onTap: () => browser.toggleSplit() })
       }
+      IconBtn({ icon: Icons.link, label: t('shareOpen.title'), onTap: () => openShare('') })
       if (!this.pane.atRoot && !this.pane.bucketList) {
         IconBtn({ icon: Icons.plus, label: t('files.add'), onTap: () => addMenu(this.pane) })
       }
@@ -496,7 +499,13 @@ export struct PaneView {
           if (r !== PasteButtonOnClickResult.SUCCESS) {
             return;
           }
-          const paths = await browser.readPasteboardPaths();
+          const text = await browser.readPasteboardText();
+          const paths = parsePathList(text);
+          // 粘贴的是网盘分享链接：打开分享链接对话框（先经 /shares/parse 识别，不联网）
+          if (paths.length === 0 && await openShareIfLink(text)) {
+            browser.sysPastePane = 0;
+            return;
+          }
           browser.paste(this.pane, paths);
         })
       IconBtn({ icon: Icons.close, label: t('common.cancel'), onTap: () => {

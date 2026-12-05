@@ -794,13 +794,18 @@ export class Browser {
 
   /** 读系统剪贴板里的统一路径。只能在系统「粘贴」控件（PasteButton）授权后调用。 */
   async readPasteboardPaths(): Promise<string[]> {
+    return parsePathList(await this.readPasteboardText());
+  }
+
+  /** 读系统剪贴板的文字（统一路径或分享链接）。只能在系统「粘贴」控件（PasteButton）授权后调用。 */
+  async readPasteboardText(): Promise<string> {
     try {
       const pb = pasteboard.getSystemPasteboard();
       const data = await pb.getData();
       const text = data.getPrimaryText();
-      return text !== undefined && text !== null ? parsePathList(text) : [];
+      return text !== undefined && text !== null ? text : '';
     } catch (e) {
-      return [];
+      return '';
     }
   }
 

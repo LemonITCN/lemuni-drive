@@ -267,7 +267,8 @@ export function brandColor(driver: string, name: string): string {
     'cos': '#1E6FE8', 'cos_account': '#1E6FE8', 'oss': '#EF6A1E', 'oss_account': '#EF6A1E',
     's3': '#D78A14', 's3_account': '#D78A14', 'webdav': '#5A6B78', 'sftp': '#3E7C6B', 'ftp': '#6B5E8C',
     'smb': '#4B6FA8', 'local': '#2F9E57', 'lemuni': '#2F9E57', 'onedrive': '#2B78D4', 'quark': '#4F5BD5',
-    '115': '#2E7BEA', 'pikpak': '#3E6BF2', 'tianyi': '#E0522E', 'google_drive': '#1E8E3E'
+    '115': '#2E7BEA', 'cloud115': '#2E7BEA', 'pan123': '#3D7BF7', 'uc': '#E8643C', 'pikpak': '#3E6BF2',
+    'tianyi': '#E0522E', 'google_drive': '#1E8E3E', 'thunder': '#1D86F0', 'lanzou': '#3A8EE6'
   };
   const v = m[driver];
   if (v !== undefined) {
