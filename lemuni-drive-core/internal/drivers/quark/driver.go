@@ -51,6 +51,10 @@ type Variant struct {
 	Pan string
 	// QRClientID 是扫码登录的 client_id（网页版公开常量）。
 	QRClientID string
+	// ShareBase 是分享页的网页根地址（规范化分享链接用，如 https://pan.quark.cn）。
+	ShareBase string
+	// ShareHosts 是分享链接出现过的全部域名（vfs.ShareProvider.Hosts）。
+	ShareHosts []string
 	// OSSHost 由 bucket 与接口给出的上传地址得出分片上传的根地址；nil 表示 https://<bucket>.<上传地址主机>。
 	OSSHost func(bucket, uploadURL string) string
 }
@@ -70,6 +74,10 @@ func Quark() Variant {
 		UOP:          "https://uop.quark.cn",
 		Pan:          "https://pan.quark.cn",
 		QRClientID:   "532",
+		ShareBase:    "https://pan.quark.cn",
+		// pan.quark.cn 是网页版与 App 分享出来的地址；drive.quark.cn、drive-h.quark.cn 是网盘的其他网页域名，
+		// 见过同样的 /s/<pwd_id> 地址（Parse 只认 /s/ 路径，多写域名不会误判首页）。
+		ShareHosts: []string{"pan.quark.cn", "drive.quark.cn", "drive-h.quark.cn"},
 	}
 }
 
@@ -79,7 +87,10 @@ type Driver struct{ v Variant }
 // NewDriver 按接口参数创建驱动（uc 包与测试使用）。
 func NewDriver(v Variant) Driver { return Driver{v: v} }
 
-func init() { vfs.Register(NewDriver(Quark())) }
+func init() {
+	vfs.Register(NewDriver(Quark()))
+	vfs.RegisterShareProvider(ShareProvider(Quark()))
+}
 
 var (
 	_ vfs.Driver        = Driver{}
@@ -187,8 +198,13 @@ func (d Driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.St
 	}
 	c := &client{v: d.v, hc: deps.HTTPClient, deps: deps, cookie: normalizeCookie(cookie)}
 	b := &backend{c: c, root: root}
-	return netdisk.New(b, netdisk.Options{Name: d.v.Name, ListLimit: 100, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
-		Log: deps.Log, AccountRoot: root == "0"}), nil
+	st := netdisk.New(b, netdisk.Options{Name: d.v.Name, ListLimit: 100, SpoolDir: deps.SpoolDir, HTTPClient: deps.HTTPClient,
+		Log: deps.Log, AccountRoot: root == "0"})
+	if ns, ok := st.(*netdisk.Storage); ok {
+		// 在框架存储外面加上分享链接的打开与转存（share.go）
+		return &Storage{Storage: ns, c: c}, nil
+	}
+	return st, nil
 }
 
 // webHeaders 设置网页端请求共有的头。

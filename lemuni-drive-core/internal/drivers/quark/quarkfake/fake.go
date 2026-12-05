@@ -54,11 +54,16 @@ type Fake struct {
 	PartPuts int
 	// Calls 统计各接口调用次数。
 	Calls map[string]int
+
+	shareState // 别人的分享（share.go）
 }
 
 type task struct {
 	polls   int
 	shareID string
+	// saveTop 是转存任务完成后返回的新条目 fid；saveErr 非空时任务以失败结束。
+	saveTop []string
+	saveErr string
 }
 
 type upload struct {
@@ -84,6 +89,7 @@ func New(t testing.TB, v quark.Variant) (*Fake, quark.Variant) {
 	f := &Fake{Disk: fakedisk.New("0", 7000), PR: v.PR, sessions: map[string]bool{}, tasks: map[string]*task{},
 		uploads: map[string]*upload{}, Calls: map[string]int{}, puus: "puus-0"}
 	f.Disk.AutoRename = true
+	f.initShares()
 	f.Srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.Srv.Close)
 	v.API = f.Srv.URL + "/1/clouddrive"
@@ -184,6 +190,9 @@ func (f *Fake) handle(w http.ResponseWriter, r *http.Request) {
 		reply(w, 1, "bad pr", nil, nil)
 		return
 	}
+	if f.sharePage(w, r) {
+		return
+	}
 	if !f.loggedIn(r) {
 		reply(w, 31001, "require login [guest]", nil, nil)
 		return
@@ -266,7 +275,17 @@ func (f *Fake) handle(w http.ResponseWriter, r *http.Request) {
 			reply(w, 1, "task not exist", nil, nil)
 			return
 		}
-		ok(w, map[string]any{"task_id": q.Get("task_id"), "status": st, "share_id": sid})
+		if st == 2 && tk.saveErr != "" {
+			ok(w, map[string]any{"task_id": q.Get("task_id"), "status": 3, "message": tk.saveErr})
+			return
+		}
+		data := map[string]any{"task_id": q.Get("task_id"), "status": st, "share_id": sid}
+		if st == 2 && tk.saveTop != nil {
+			data["save_as"] = map[string]any{"save_as_top_fids": tk.saveTop}
+		}
+		ok(w, data)
+	case "/share/sharepage/save":
+		f.shareSave(w, body)
 	case "/file/recycle/list":
 		var list []map[string]any
 		for _, n := range f.Disk.Trashed() {

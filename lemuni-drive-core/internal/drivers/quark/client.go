@@ -162,6 +162,12 @@ func (c *client) classify(status, code int, msg string) error {
 
 // call 调用网页端接口（path 相对 Variant.API，也可以是完整地址）。out 接收 data，meta 接收 metadata（都可为 nil）。
 func (c *client) call(ctx context.Context, method, path string, q url.Values, body any, out, meta any, idempotent bool) error {
+	return c.callAs(ctx, method, path, q, body, out, meta, idempotent, c.classify)
+}
+
+// callAs 与 call 相同，但用 cls 归类接口错误（分享接口有自己的错误语义）。
+func (c *client) callAs(ctx context.Context, method, path string, q url.Values, body any, out, meta any, idempotent bool,
+	cls func(status, code int, msg string) error) error {
 	u := path
 	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		u = c.v.API + path
@@ -193,7 +199,9 @@ func (c *client) call(ctx context.Context, method, path string, q url.Values, bo
 			return nil, err
 		}
 		c.v.webHeaders(req.Header)
-		req.Header.Set("Cookie", cookie)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
 		if raw != nil {
 			req.Header.Set("Content-Type", "application/json;charset=UTF-8")
 		}
@@ -202,11 +210,13 @@ func (c *client) call(ctx context.Context, method, path string, q url.Values, bo
 	if err != nil {
 		return err
 	}
-	c.absorbCookies(ctx, resp.Cookies)
+	if cookie != "" {
+		c.absorbCookies(ctx, resp.Cookies)
+	}
 	var env envelope
 	if json.Unmarshal(resp.Body, &env) != nil {
 		if resp.Status == http.StatusUnauthorized {
-			return c.classify(resp.Status, 0, "未登录")
+			return cls(resp.Status, 0, "未登录")
 		}
 		return vfs.Errorf("api", "", vfs.ErrUnavailable, "%s返回了无法识别的内容（HTTP %d）", c.v.Name, resp.Status)
 	}
@@ -215,7 +225,7 @@ func (c *client) call(ctx context.Context, method, path string, q url.Values, bo
 		if st < 400 && env.Status >= 400 {
 			st = env.Status
 		}
-		return c.classify(st, env.Code, env.Message)
+		return cls(st, env.Code, env.Message)
 	}
 	if out != nil && len(env.Data) > 0 && string(env.Data) != "null" {
 		if err := json.Unmarshal(env.Data, out); err != nil {

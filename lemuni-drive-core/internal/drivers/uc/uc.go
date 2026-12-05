@@ -2,6 +2,8 @@
 // 实现完全复用 internal/drivers/quark，这里只给出 UC 的接口地址、pr 参数、来源页与 User-Agent。
 //
 // 登录方式：内嵌官方登录页（web_login，只有图形客户端能用）与粘贴 Cookie（paste_cookie）。
+// 分享链接（打开别人的分享、转存到本账号）同样复用 quark 的实现（quark/share.go）。
+//
 // UC 网盘没有查证到可用的网页扫码登录接口，所以不单独提供扫码方式（官方登录页里如有扫码，用户可以在页面里扫）。
 package uc
 
@@ -21,7 +23,13 @@ func Variant() quark.Variant {
 		LoginURL:     "https://drive.uc.cn/",
 		CookieDomain: "uc.cn",
 		CookieURLs:   []string{"https://drive.uc.cn/", "https://pc-api.uc.cn/"},
+		// 分享链接形如 https://drive.uc.cn/s/<id>?public=1，接口与夸克同源（share/sharepage/*）。
+		ShareBase:  "https://drive.uc.cn",
+		ShareHosts: []string{"drive.uc.cn"},
 	}
 }
 
-func init() { vfs.Register(quark.NewDriver(Variant())) }
+func init() {
+	vfs.Register(quark.NewDriver(Variant()))
+	vfs.RegisterShareProvider(quark.ShareProvider(Variant()))
+}
