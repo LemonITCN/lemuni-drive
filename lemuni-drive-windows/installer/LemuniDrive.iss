@@ -42,6 +42,11 @@
 #endif
 
 [Setup]
+; 安装包与卸载程序用固定证书签名（build-windows.sh 有证书时传 /DSignTool=lemuni 与 /Slemuni=…，见 scripts/win-sign.ps1）
+#ifdef SignTool
+SignTool={#SignTool}
+SignedUninstaller=yes
+#endif
 AppId={{3B8D0C6E-5F27-4C1B-9E44-6A1D2F7B9C51}
 AppName=LemuniDrive
 AppVersion={#AppVersion}

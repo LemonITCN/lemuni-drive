@@ -28,6 +28,8 @@
 #   MACOS_CERT_P12               macOS 自签名代码签名证书（20 年有效，PKCS#12，base64）
 #   MACOS_CERT_PASSWORD          上面 p12 的口令
 #   MACOS_SIGN_IDENTITY          codesign 使用的签名身份（证书通用名，"LemuniDrive Code Signing"）；无头版与客户端共用
+#   WINDOWS_CERT_PFX_BASE64      Windows 自签名代码签名证书（20 年有效到 2046-12-05，PFX，base64；指纹 A3CFC9FD…F8AB 写在 scripts/win-sign.ps1）
+#   WINDOWS_CERT_PASSWORD        上面 PFX 的口令
 #   GITHUB_TOKEN                 Actions 自带，用于创建 Release 与推送 ghcr.io 镜像
 #
 # 脚本注意：macOS 自带 bash 3.2 会把紧跟在 $变量 后面的中文字节当成变量名的一部分，变量后接中文一律写 ${V}。
@@ -152,6 +154,41 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  windows-sign:
+    name: Windows 无头版签名
+    needs: packages
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-all
+          path: dist/build
+      - name: 导入 Windows 签名证书（固定证书，scripts/win-sign.ps1）
+        env:
+          PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if [ -z "$PFX" ]; then echo "::error::发布版本必须用固定证书签名（检查 Secrets WINDOWS_CERT_PFX_BASE64 / WINDOWS_CERT_PASSWORD）"; exit 1; fi
+          echo "$PFX" | base64 --decode > "$RUNNER_TEMP/codesign.pfx"
+          echo "LEMUNI_WIN_CERT_PFX=$RUNNER_TEMP/codesign.pfx" >> "$GITHUB_ENV"
+      - name: 签名（固定证书）
+        env:
+          LEMUNI_WIN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          files=()
+          for a in amd64 arm64; do files+=("$(cygpath -w "dist/build/windows-$a/lemuni-drive.exe")"); done
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w scripts/win-sign.ps1)" "${files[@]}"
+          dist/build/windows-amd64/lemuni-drive.exe version
+      - name: 删除签名证书
+        if: always()
+        run: rm -f "$RUNNER_TEMP/codesign.pfx"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-windows-signed
+          path: dist/build/windows-*
+          if-no-files-found: error
+          retention-days: 5
+
   client-macos:
     name: macOS 客户端（签名、DMG、自测）
     needs: packages
@@ -264,8 +301,32 @@ jobs:
           else
             choco install innosetup -y --no-progress
           fi
-      - name: 构建安装包
-        run: OUT="$PWD/dist-client" bash scripts/build-windows.sh --version "$GITHUB_REF_NAME" --installer
+      - name: 导入 Windows 签名证书（固定证书，scripts/win-sign.ps1）
+        env:
+          PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if [ -z "$PFX" ]; then echo "::error::发布版本必须用固定证书签名（检查 Secrets WINDOWS_CERT_PFX_BASE64 / WINDOWS_CERT_PASSWORD）"; exit 1; fi
+          echo "$PFX" | base64 --decode > "$RUNNER_TEMP/codesign.pfx"
+          echo "LEMUNI_WIN_CERT_PFX=$RUNNER_TEMP/codesign.pfx" >> "$GITHUB_ENV"
+      - name: 构建安装包（固定证书签名）
+        env:
+          LEMUNI_WIN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: OUT="$PWD/dist-client" bash scripts/build-windows.sh --version "$GITHUB_REF_NAME" --installer --require-sign
+      - name: 核对签名（证书指纹）
+        if: env.LEMUNI_WIN_CERT_PFX != ''
+        shell: pwsh
+        run: |
+          $want = 'A3CFC9FD68FFFDA8850131266F6FA2835F36F8AB'
+          $files = @(Get-ChildItem dist-client -Recurse -Include LemuniDrive.exe, lemuni-drive-core.exe, *-setup.exe)
+          if ($files.Count -eq 0) { throw '没有找到要核对的程序' }
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            if ($s.Status -notin @('Valid', 'UnknownError') -or $s.SignerCertificate.Thumbprint -ne $want) { throw "签名不对：$($f.FullName) $($s.Status) $($s.SignerCertificate.Thumbprint)" }
+            Write-Host ("签名正确：{0}" -f $f.Name)
+          }
+      - name: 删除签名证书
+        if: always()
+        run: rm -f "$RUNNER_TEMP/codesign.pfx"
       - uses: actions/upload-artifact@v7
         with:
           name: release-client-windows
@@ -339,7 +400,7 @@ jobs:
 
   release:
     name: 打包、签名并发布 Release
-    needs: [packages, macos-sign, client-macos, client-windows, client-android]
+    needs: [packages, macos-sign, windows-sign, client-macos, client-windows, client-android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -358,6 +419,11 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: bin-darwin-signed
+          path: dist/build
+      - name: 换上签名后的 Windows 无头版
+        uses: actions/download-artifact@v8
+        with:
+          name: bin-windows-signed
           path: dist/build
       - name: macOS 客户端 DMG
         uses: actions/download-artifact@v8
@@ -543,7 +609,7 @@ jobs:
   #
   # client-macos 已加入（见上）。File Provider 扩展目前与主程序同用自签名证书；改用苹果证书时给 build-macos.sh 加
   #                    --fp-sign（或环境变量 MACOS_FP_SIGN_IDENTITY），证书另用 Secrets 导入（docs/desktop.md §9.2）。
-  # client-windows:    已加入（上面的 client-windows 作业）；代码签名证书就绪后在这里给 exe 与安装包签名。
+  # client-windows:    已加入（上面的 client-windows 作业，固定证书签名 exe、安装包与卸载程序并核对指纹；无头版在 windows-sign 作业签名）。
   # client-linux:      已并入 release 作业（包在 ci.yml 的 client-linux 作业里编好并自测，并进签名清单 SHA256SUMS）。
   # client-android:    已加入（上面的 client-android 作业，正式签名并核对证书指纹）。
   # client-ios:        macos-26；lemuni-drive-ios → TestFlight（APPLE_* Secrets）。

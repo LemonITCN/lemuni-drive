@@ -13,6 +13,11 @@
 #                          内置 WebView2 运行库引导程序与 WinFsp 安装包（下载后校验微软 / WinFsp 的代码签名）
 #   --selftest             用本机架构那一份跑 LemuniDrive.exe --selftest，截图与 report.json 放在 <输出目录>/selftest-<架构>/
 #   --test                 只编译并运行界面的单元测试（lemuni-drive-windows/Tests，任意系统）
+#   --require-sign         没有签名证书就失败（发版用）
+# 代码签名（scripts/win-sign.ps1，只在 Windows 上做）：LemuniDrive.exe、lemuni-drive-core.exe、安装包与卸载程序都用
+#   固定的 20 年自签证书「LemuniDrive Code Signing」（指纹 A3CFC9FD…F8AB，与发版、GitHub Secrets WINDOWS_CERT_PFX_BASE64 同一张）。
+#   证书取 LEMUNI_WIN_CERT_PFX + LEMUNI_WIN_CERT_PASSWORD，没有时取 ~/.lemuni-drive-secrets/windows/codesign.pfx 与 codesign.pass；
+#   都没有（CI）时不签名并打印提示。
 # 环境变量：
 #   OUT       输出目录（默认 lemuni-drive-windows/dist，已在 .gitignore）
 #   DOTNET    dotnet 命令（默认 PATH 里的 dotnet，没有时用 ~/.dotnet/dotnet）
@@ -39,6 +44,7 @@ CORE_DIR=""
 INSTALLER=0
 SELFTEST=0
 TEST_ONLY=0
+REQUIRE_SIGN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch) ARCH="${2:-}"; shift ;;
@@ -47,6 +53,7 @@ while [ $# -gt 0 ]; do
     --installer) INSTALLER=1 ;;
     --selftest) SELFTEST=1 ;;
     --test) TEST_ONLY=1 ;;
+    --require-sign) REQUIRE_SIGN=1 ;;
     -h|--help) sed -n '4,/^set -euo pipefail/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "未知参数：$1" >&2; exit 2 ;;
   esac
@@ -61,6 +68,30 @@ esac
 IS_WINDOWS=0
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1 ;; esac
 winpath() { if [ $IS_WINDOWS = 1 ]; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+
+# ---------- 代码签名证书（固定的一张，见文件头） ----------
+SIGN=0
+if [ -z "${LEMUNI_WIN_CERT_PFX:-}" ] && [ -f "$HOME/.lemuni-drive-secrets/windows/codesign.pfx" ] && [ -f "$HOME/.lemuni-drive-secrets/windows/codesign.pass" ]; then
+  LEMUNI_WIN_CERT_PFX="$HOME/.lemuni-drive-secrets/windows/codesign.pfx"
+  LEMUNI_WIN_CERT_PASSWORD="$(cat "$HOME/.lemuni-drive-secrets/windows/codesign.pass")"
+fi
+if [ -n "${LEMUNI_WIN_CERT_PFX:-}" ] && [ $IS_WINDOWS = 1 ]; then
+  [ -f "$LEMUNI_WIN_CERT_PFX" ] || { echo "签名证书不存在：${LEMUNI_WIN_CERT_PFX}" >&2; exit 1; }
+  LEMUNI_WIN_CERT_PFX="$(winpath "$LEMUNI_WIN_CERT_PFX")"
+  export LEMUNI_WIN_CERT_PFX LEMUNI_WIN_CERT_PASSWORD
+  SIGN=1
+elif [ $REQUIRE_SIGN = 1 ]; then
+  echo "发布版本必须用固定证书签名：在 Windows 上运行，并设置 LEMUNI_WIN_CERT_PFX / LEMUNI_WIN_CERT_PASSWORD" >&2; exit 1
+else
+  echo "注意：没有签名证书或不在 Windows 上，程序与安装包不签名，只能用于 CI 与自测" >&2
+fi
+SIGN_PS1="$(winpath "$HERE/win-sign.ps1")"
+sign_files() {
+  [ $SIGN = 1 ] || return 0
+  local args=() f
+  for f in "$@"; do args+=("$(winpath "$f")"); done
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SIGN_PS1" "${args[@]}"
+}
 
 DOTNET="${DOTNET:-}"
 if [ -z "$DOTNET" ]; then
@@ -149,6 +180,7 @@ for a in "${ARCHES[@]}"; do
   cp "$core" "$stage/lemuni-drive-core.exe"
   printf '@echo off\r\n"%%~dp0..\\lemuni-drive-core.exe" %%*\r\n' > "$stage/bin/lemuni-drive.cmd"
   cp "$ROOT/LICENSE" "$stage/LICENSE"
+  sign_files "$stage/LemuniDrive.exe" "$stage/lemuni-drive-core.exe"
   make_zip "$name" "$name-portable.zip"
   echo "  组装 ${name}（${name}-portable.zip）"
 done
@@ -182,8 +214,13 @@ if [ $INSTALLER = 1 ]; then
   for a in "${ARCHES[@]}"; do
     name="LemuniDrive-$V-windows-$a"
     echo "  安装包 ${name}-setup.exe"
+    # 安装包与卸载程序由 Inno Setup 调 win-sign.ps1 签名（$q 是引号，$f 是要签的文件）
+    sign_args=()
+    if [ $SIGN = 1 ]; then
+      sign_args=("/Slemuni=powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$q${SIGN_PS1}\$q \$f" "/DSignTool=lemuni")
+    fi
     # /D 开头的参数不能让 Git Bash 当成路径改写
-    MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q \
+    MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q ${sign_args[@]+"${sign_args[@]}"} \
       "/DAppVersion=$V" "/DAppVersionNum=$VNUM" "/DArch=$a" \
       "/DSourceDir=$(winpath "$OUT/$name")" "/DOutputDir=$(winpath "$OUT")" \
       "/DWebView2Setup=$(winpath "$DL/MicrosoftEdgeWebview2Setup.exe")" "/DWinFspMsi=$(winpath "$DL/winfsp-2.0.23075.msi")" \

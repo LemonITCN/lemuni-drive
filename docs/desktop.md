@@ -115,6 +115,7 @@
   软链名是 `lemuni-drive`，但它指向 `lemuni-drive-core`，因此 `lemuni-drive update` 会提示「随客户端升级」。
 - macOS 包内其余：`Contents/Info.plist`（Bundle ID `cn.lemonit.lemunidrive`，`LSUIElement` 为 false，`LSMinimumSystemVersion` 13.0）、`Contents/Resources/AppIcon.icns`、`Contents/Resources/{zh-Hans,en}.lproj`。扩展 Bundle ID `cn.lemonit.lemunidrive.fileprovider`，与主程序同一个 App Group（扩展连守护进程的 socket、扩展日志、域记录与「始终保留」记录都放在组容器里，§9.2）。App Group 的取值：用带团队 ID 的苹果证书签名时为 `<团队 ID>.cn.lemonit.lemunidrive`（不需要描述文件），自签 / 临时签名时为 `group.cn.lemonit.lemunidrive`；实际值写进主程序与扩展 Info.plist 的 `LemuniDriveAppGroup`，两边必须一致（`FileProvider/build.sh` 自动推断并输出两份 entitlements）。
 - 签名（spec §9.2、§18）：主程序、内核与 DMG 用 20 年自签名证书「LemuniDrive Code Signing」；File Provider 扩展默认用同一张证书，可用 `--fp-sign` 另用苹果证书（此时 App Group 取该证书的团队 ID 前缀，主程序的 entitlements 与 `LemuniDriveAppGroup` 跟着变），实测结论与建议见 §9.2「签名与权限」。自签名包 `spctl --assess` 被拒是预期：没有苹果公证，用户首次打开需右键「打开」或在「系统设置 → 隐私与安全性」里允许（README「macOS 客户端」）。
+- Windows 签名：LemuniDrive.exe、lemuni-drive-core.exe、安装包与卸载程序、无头版 lemuni-drive.exe 用另一张 20 年自签证书「LemuniDrive Code Signing」（Authenticode，到 2046-12-05，SHA-1 指纹 A3CFC9FD68FFFDA8850131266F6FA2835F36F8AB），`scripts/win-sign.ps1` 签名并逐个核对指纹；证书在 Secrets `WINDOWS_CERT_PFX_BASE64` / `WINDOWS_CERT_PASSWORD`，本机备份 `~/.lemuni-drive-secrets/windows/`。发版（release.yml）缺证书即失败；CI 在能读到 Secrets 时（推 main、手动运行）同样签名并核对，PR 不签名。不打时间戳。自签证书不在受信任根里，SmartScreen 仍会提示「未知发布者」，但每个版本的发布者一致。
 
 ## 6. 主窗口
 

@@ -474,10 +474,33 @@ jobs:
           else
             choco install innosetup -y --no-progress
           fi
+      - name: 导入 Windows 签名证书（固定证书，scripts/win-sign.ps1）
+        env:
+          PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if [ -z "$PFX" ]; then echo "没有 Secrets WINDOWS_CERT_PFX_BASE64（PR 或被其他工作流调用），不签名"; exit 0; fi
+          echo "$PFX" | base64 --decode > "$RUNNER_TEMP/codesign.pfx"
+          echo "LEMUNI_WIN_CERT_PFX=$RUNNER_TEMP/codesign.pfx" >> "$GITHUB_ENV"
       - name: 构建内核与界面、安装包、自测（含同步根实测）
         env:
           LEMUNI_SELFTEST_SYNCROOT: '1'
+          LEMUNI_WIN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: OUT="$PWD/dist-client" bash scripts/build-windows.sh --version "0.0.0-ci.${GITHUB_RUN_NUMBER}" --installer --selftest
+      - name: 核对签名（证书指纹）
+        if: env.LEMUNI_WIN_CERT_PFX != ''
+        shell: pwsh
+        run: |
+          $want = 'A3CFC9FD68FFFDA8850131266F6FA2835F36F8AB'
+          $files = @(Get-ChildItem dist-client -Recurse -Include LemuniDrive.exe, lemuni-drive-core.exe, *-setup.exe)
+          if ($files.Count -eq 0) { throw '没有找到要核对的程序' }
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            if ($s.Status -notin @('Valid', 'UnknownError') -or $s.SignerCertificate.Thumbprint -ne $want) { throw "签名不对：$($f.FullName) $($s.Status) $($s.SignerCertificate.Thumbprint)" }
+            Write-Host ("签名正确：{0}" -f $f.Name)
+          }
+      - name: 删除签名证书
+        if: always()
+        run: rm -f "$RUNNER_TEMP/codesign.pfx"
       - name: 自测报告摘要
         if: always()
         shell: pwsh
