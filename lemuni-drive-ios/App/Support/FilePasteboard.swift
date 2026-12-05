@@ -16,6 +16,9 @@ enum FilePasteboard {
     /// 本 App 最近一次放到系统剪贴板的内容（剪切标记要靠它判断：系统剪贴板被别的 App 改过后作废）。
     @MainActor private static var last: (items: ClipboardItems, change: Int)?
 
+    /// 本 App 最近一次写系统剪贴板后的 changeCount（回到前台的「剪贴板里有链接」提示不提示自己复制的内容）。
+    @MainActor static var ownChangeCount = -1
+
     /// 剪切中（半透明显示）的条目。
     @MainActor static var cutPaths: Set<String> {
         guard let l = last, l.items.cut, l.change == UIPasteboard.general.changeCount else { return [] }
@@ -28,6 +31,7 @@ enum FilePasteboard {
         let providers = entries.map { provider(for: $0, cut: cut) }
         UIPasteboard.general.setItemProviders(providers, localOnly: false, expirationDate: Date().addingTimeInterval(24 * 3600))
         last = (items, UIPasteboard.general.changeCount)
+        ownChangeCount = UIPasteboard.general.changeCount
         let n = entries.count
         AppModel.shared.show(cut ? L("已剪切 \(n) 项", n == 1 ? "Cut 1 item" : "Cut \(n) items")
                                  : L("已复制 \(n) 项", n == 1 ? "Copied 1 item" : "Copied \(n) items"))
@@ -37,6 +41,7 @@ enum FilePasteboard {
     /// 复制路径（⌥⌘C）：统一路径文本。
     @MainActor static func copyPaths(_ entries: [JSON]) {
         UIPasteboard.general.string = entries.map { $0["path"].str }.joined(separator: "\n")
+        ownChangeCount = UIPasteboard.general.changeCount
         last = nil
         AppModel.shared.show(L("已复制路径", "Path copied"))
     }

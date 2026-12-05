@@ -35,11 +35,13 @@ enum AppCommand: String {
 
 struct AppCommands: Commands {
     @FocusedValue(\.paneCommands) private var pane
+    @FocusedValue(\.openShare) private var openShare
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button(L("新建文件夹", "New Folder")) { AppCommand.newFolder.post() }.keyboardShortcut("n", modifiers: [.command, .shift])
             Button(L("上传文件…", "Upload Files…")) { AppCommand.upload.post() }.keyboardShortcut("u", modifiers: .command)
+            Button(L("打开分享链接…", "Open Share Link…")) { openShare?() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(openShare == nil)
         }
         CommandGroup(after: .pasteboard) {
             Button(L("复制路径", "Copy Path")) { pane?.copyPath() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(pane == nil)

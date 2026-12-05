@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """生成 LemuniDrive.xcodeproj（project.pbxproj 与共享 scheme）。
 
-工程只有两个目标，文件列表按目录扫描得到，所以新增 / 删除源文件后重新运行本脚本即可，不要手改 pbxproj：
+工程有三个目标，文件列表按目录扫描得到，所以新增 / 删除源文件后重新运行本脚本即可，不要手改 pbxproj：
 
     python3 lemuni-drive-ios/scripts/gen-xcodeproj.py
 
   LemuniDrive              App（App/**/*.swift + Shared/*.swift，资源 App/Assets.xcassets、App/Resources/*.lproj）
   LemuniDriveFileProvider  File Provider 扩展（FileProvider/*.swift + Shared/*.swift，资源 FileProvider/Resources/*.lproj）
+  LemuniDriveShare         分享扩展（ShareExtension/*.swift，资源 ShareExtension/Resources/*.lproj）：接收其他 App 分享来的
+                           文字链接，经 App Group 转交主 App 打开「打开分享链接」对话框；不链接内核与 Swift 包
 
-两个目标都链接内核 XCFramework（../dist/mobile/ios/LemuniDriveCore.xcframework，静态库，不嵌入；先运行
+App 与 File Provider 扩展都链接内核 XCFramework（../dist/mobile/ios/LemuniDriveCore.xcframework，静态库，不嵌入；先运行
 scripts/build-mobile-ios.sh 生成）与本地 Swift 包 Kit/ 的产品。对象 ID 由内容派生，重复生成结果不变。
 """
 import hashlib
@@ -20,6 +22,7 @@ PROJ = os.path.join(ROOT, "LemuniDrive.xcodeproj")
 
 APP_ID = "cn.lemonit.lemunidrive"
 EXT_ID = "cn.lemonit.lemunidrive.fileprovider"
+SHARE_ID = "cn.lemonit.lemunidrive.share"
 XCFRAMEWORK = "../dist/mobile/ios/LemuniDriveCore.xcframework"
 
 
@@ -47,8 +50,9 @@ def scan(rel, exts):
 
 app_sources = scan("App", {".swift"})
 ext_sources = scan("FileProvider", {".swift"})
+share_sources = scan("ShareExtension", {".swift"})
 shared_sources = scan("Shared", {".swift"})
-for f in app_sources + ext_sources + shared_sources:
+for f in app_sources + ext_sources + shared_sources + share_sources:
     if " " in f:
         sys.exit("文件名不能含空格：" + f)
 
@@ -135,6 +139,13 @@ ext_group, ext_refs = tree("FileProvider", ext_sources, [ext_res_group, ext_plis
 
 shared_group, shared_refs = tree("Shared", shared_sources)
 
+share_plist = file_ref("ShareExtension/Info.plist")
+share_ent = file_ref("ShareExtension/LemuniDriveShare.entitlements")
+share_strings = variant("ShareExtension/Resources", "InfoPlist.strings")
+share_res_group = oid("dir", "ShareExtension/Resources")
+add(share_res_group, {"isa": "PBXGroup", "children": [share_strings], "path": "Resources", "sourceTree": q("<group>")})
+share_group, share_refs = tree("ShareExtension", share_sources, [share_res_group, share_plist, share_ent])
+
 xcf = oid("ref", "xcframework")
 add(xcf, {"isa": "PBXFileReference", "lastKnownFileType": "wrapper.xcframework", "name": "LemuniDriveCore.xcframework",
           "path": XCFRAMEWORK, "sourceTree": q("<group>")})
@@ -148,7 +159,10 @@ ext_product = oid("product", "appex")
 add(ext_product, {"isa": "PBXFileReference", "explicitFileType": q("wrapper.app-extension"), "includeInIndex": "0",
                   "path": "LemuniDriveFileProvider.appex", "sourceTree": "BUILT_PRODUCTS_DIR"})
 products_group = oid("group", "Products")
-add(products_group, {"isa": "PBXGroup", "children": [app_product, ext_product], "name": "Products", "sourceTree": q("<group>")})
+share_product = oid("product", "share-appex")
+add(share_product, {"isa": "PBXFileReference", "explicitFileType": q("wrapper.app-extension"), "includeInIndex": "0",
+                    "path": "LemuniDriveShare.appex", "sourceTree": "BUILT_PRODUCTS_DIR"})
+add(products_group, {"isa": "PBXGroup", "children": [app_product, ext_product, share_product], "name": "Products", "sourceTree": q("<group>")})
 
 pkg_ref = oid("package", "Kit")
 add(pkg_ref, {"isa": "XCLocalSwiftPackageReference", "relativePath": "Kit"})
@@ -156,7 +170,7 @@ kit_ref = oid("ref", "Kit")
 add(kit_ref, {"isa": "PBXFileReference", "lastKnownFileType": "wrapper", "path": "Kit", "sourceTree": q("<group>")})
 
 main_group = oid("group", "main")
-add(main_group, {"isa": "PBXGroup", "children": [kit_ref, app_group, shared_group, ext_group, frameworks_group, products_group],
+add(main_group, {"isa": "PBXGroup", "children": [kit_ref, app_group, shared_group, ext_group, share_group, frameworks_group, products_group],
                  "sourceTree": q("<group>")})
 
 
@@ -181,14 +195,14 @@ def product_dep(target, name):
     return i
 
 
-def phases(target, sources, resources, products):
+def phases(target, sources, resources, products, link_core=True):
     src = oid("phase", target, "sources")
     add(src, {"isa": "PBXSourcesBuildPhase", "buildActionMask": "2147483647",
               "files": [build_file(target, r) for r in sources], "runOnlyForDeploymentPostprocessing": "0"})
     deps = [product_dep(target, p) for p in products]
     fw = oid("phase", target, "frameworks")
     add(fw, {"isa": "PBXFrameworksBuildPhase", "buildActionMask": "2147483647",
-             "files": [build_file(target, xcf)] + [build_file(target, None, product=d) for d in deps],
+             "files": ([build_file(target, xcf)] if link_core else []) + [build_file(target, None, product=d) for d in deps],
              "runOnlyForDeploymentPostprocessing": "0"})
     res = oid("phase", target, "resources")
     add(res, {"isa": "PBXResourcesBuildPhase", "buildActionMask": "2147483647",
@@ -244,12 +258,30 @@ add(ext_target, {"isa": "PBXNativeTarget", "buildConfigurationList": ext_cfg, "b
                  "productName": "LemuniDriveFileProvider", "productReference": ext_product,
                  "productType": q("com.apple.product-type.app-extension")})
 
+share_target = oid("target", "share")
+share_phases, share_deps = phases("share", [share_refs[f] for f in share_sources], [share_strings], [], link_core=False)
+share_common = {k: v for k, v in target_common.items() if k != "OTHER_LDFLAGS"}
+share_cfg = config_list("share", dict(share_common, **{
+    "PRODUCT_NAME": "LemuniDriveShare",
+    "PRODUCT_BUNDLE_IDENTIFIER": SHARE_ID,
+    "INFOPLIST_FILE": "ShareExtension/Info.plist",
+    "CODE_SIGN_ENTITLEMENTS": "ShareExtension/LemuniDriveShare.entitlements",
+    "APPLICATION_EXTENSION_API_ONLY": "YES",
+    "SKIP_INSTALL": "YES",
+    "LD_RUNPATH_SEARCH_PATHS": q("$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"),
+}))
+add(share_target, {"isa": "PBXNativeTarget", "buildConfigurationList": share_cfg, "buildPhases": share_phases, "buildRules": [],
+                   "dependencies": [], "name": "LemuniDriveShare", "packageProductDependencies": share_deps,
+                   "productName": "LemuniDriveShare", "productReference": share_product,
+                   "productType": q("com.apple.product-type.app-extension")})
+
 app_target = oid("target", "app")
 app_phases, app_deps = phases("app", [app_refs[f] for f in app_sources] + [shared_refs[f] for f in shared_sources],
                               [assets, app_strings], ["LemuniDriveKit", "LemuniDriveUI"])
 embed = oid("phase", "app", "embed")
 add(embed, {"isa": "PBXCopyFilesBuildPhase", "buildActionMask": "2147483647", "dstPath": q(""), "dstSubfolderSpec": "13",
-            "files": [build_file("app-embed", ext_product, settings={"ATTRIBUTES": ["RemoveHeadersOnCopy"]})],
+            "files": [build_file("app-embed", ext_product, settings={"ATTRIBUTES": ["RemoveHeadersOnCopy"]}),
+                      build_file("app-embed", share_product, settings={"ATTRIBUTES": ["RemoveHeadersOnCopy"]})],
             "name": q("Embed Foundation Extensions"), "runOnlyForDeploymentPostprocessing": "0"})
 proxy = oid("proxy", "ext")
 project = oid("project")
@@ -257,6 +289,11 @@ add(proxy, {"isa": "PBXContainerItemProxy", "containerPortal": project, "proxyTy
             "remoteInfo": "LemuniDriveFileProvider"})
 dep = oid("dep", "ext")
 add(dep, {"isa": "PBXTargetDependency", "target": ext_target, "targetProxy": proxy})
+share_proxy = oid("proxy", "share")
+add(share_proxy, {"isa": "PBXContainerItemProxy", "containerPortal": project, "proxyType": "1", "remoteGlobalIDString": share_target,
+                  "remoteInfo": "LemuniDriveShare"})
+share_dep = oid("dep", "share")
+add(share_dep, {"isa": "PBXTargetDependency", "target": share_target, "targetProxy": share_proxy})
 app_cfg = config_list("app", dict(target_common, **{
     "PRODUCT_NAME": "LemuniDrive",
     "PRODUCT_BUNDLE_IDENTIFIER": APP_ID,
@@ -266,7 +303,7 @@ app_cfg = config_list("app", dict(target_common, **{
     "LD_RUNPATH_SEARCH_PATHS": q("$(inherited) @executable_path/Frameworks"),
 }))
 add(app_target, {"isa": "PBXNativeTarget", "buildConfigurationList": app_cfg, "buildPhases": app_phases + [embed],
-                 "buildRules": [], "dependencies": [dep], "name": "LemuniDrive", "packageProductDependencies": app_deps,
+                 "buildRules": [], "dependencies": [dep, share_dep], "name": "LemuniDrive", "packageProductDependencies": app_deps,
                  "productName": "LemuniDrive", "productReference": app_product,
                  "productType": q("com.apple.product-type.application")})
 
@@ -292,7 +329,7 @@ add(project, {"isa": "PBXProject", "attributes": {"BuildIndependentTargetsInPara
               "buildConfigurationList": proj_cfg, "compatibilityVersion": q("Xcode 14.0"), "developmentRegion": "en",
               "hasScannedForEncodings": "0", "knownRegions": ["en", q("zh-Hans"), "Base"], "mainGroup": main_group,
               "packageReferences": [pkg_ref], "productRefGroup": products_group, "projectDirPath": q(""),
-              "projectRoot": q(""), "targets": [app_target, ext_target]})
+              "projectRoot": q(""), "targets": [app_target, ext_target, share_target]})
 
 
 # ---- 输出 ----
@@ -355,4 +392,5 @@ scheme = f'''<?xml version="1.0" encoding="UTF-8"?>
 '''
 with open(os.path.join(scheme_dir, "LemuniDrive.xcscheme"), "w") as f:
     f.write(scheme)
-print(f"已生成 {os.path.relpath(PROJ, os.getcwd())}：App {len(app_sources)} 个、扩展 {len(ext_sources)} 个、共用 {len(shared_sources)} 个源文件")
+print(f"已生成 {os.path.relpath(PROJ, os.getcwd())}：App {len(app_sources)} 个、扩展 {len(ext_sources)} 个、分享扩展 {len(share_sources)} 个、"
+      f"共用 {len(shared_sources)} 个源文件")
