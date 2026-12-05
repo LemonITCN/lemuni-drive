@@ -137,6 +137,19 @@ macOS 客户端的实现（`lemuni-drive-macos`，2026-12-04）：
 
 `POST /api/v1/storages/{id}/login/start` 可以带 `{"config": {...}}`：表单里尚未保存的改动（换了登录方式、改了 client_id 等），引擎按「已保存配置 + 补丁」调用 `StartAuth`，登录成功（`done`）后把补丁与授权结果一起写回。改了 `Endpoint` 字段时必须在补丁里重新给出全部非 `from_auth` 的密钥（否则 400 `invalid_config`），旧密钥与旧登录凭据不会带进新地址的登录，写回时清掉没有重新给出的旧密钥。驱动不需要为此做任何事。
 
+## 5. 分享链接（解析、浏览、转存）
+
+契约：`internal/vfs/share.go`；产品规则：docs/spec.md §8.4。网盘驱动按下面做：
+
+1. **注册**：包的 `init` 里 `vfs.RegisterShareProvider`，`Hosts` 写全该网盘分享链接用过的全部域名（含镜像、旧域名、移动端域名），`Parse` 只认分享地址（首页、文件页返回 false），解析出分享 ID、地址里的提取码、子目录。`Parse` 是纯函数，必须有表驱动单元测试覆盖真实见过的链接形态。
+2. **匿名打开**：网盘允许不登录看分享时实现 `OpenAnonymous`（只用 `deps.HTTPClient`）；不允许时设为 nil。
+3. **已登录打开**：存储实例实现 `vfs.ShareOpener`；开放平台模式等做不到的模式返回 `ErrNotSupported` 并在 Message 里说明「请改用网页登录（扫码 / 内嵌登录页 / 粘贴 Cookie）」。
+4. **会话**：`ShareSession.List` 按分享内路径工作，驱动内部维护「分享内路径 → ID」；同目录重名时第二个起加 ` (2)`。会话对象要能并发调用，持有的分享令牌过期时自动用提取码重新换取。
+5. **转存**：存储实例实现 `vfs.ShareSaver`，调用网盘自己的「保存到我的网盘」接口（服务端完成，不下载）。网盘有单次条目上限时分批；返回的是异步任务时轮询到完成；冲突策略网盘不支持时返回 `ErrNotSupported`（引擎退回 rename）。转存后调用 `Deps` 里的目录缓存失效（与 Put / Mkdir 相同）。
+6. **错误**：提取码相关 → `ErrSharePassword`；过期 / 取消 / 违规屏蔽 / 不存在 → `ErrShareUnavailable`；网盘返回验证码、滑块、风控提示 → `ErrVerificationRequired`（绝不自动破解或重试绕过）；限流 → `ErrRateLimited`；单次转存超过非会员上限 / 容量不足 → `ErrQuotaExceeded`。Message 是给人看的中文说明，不含令牌、Cookie、提取码。
+7. **测试**：`<驱动>/sharefake`（或现有 fake 里加分享端点）模拟分享页、提取码、分页、嵌套目录、转存、上限、失效、风控；单元测试覆盖解析、匿名与登录打开、重名、分页、分批转存、全部错误映射。`manual_test.go` 增加 `LEMUNI_MANUAL_SHARE_URL`（+ `_PWD`）环境变量的真实链接手测：列出、转存到 `/lemuni-share-test/` 后核对再删除。
+8. **只用账号自身权益**：不绕过非会员单次转存上限、不绕过限速与风控。
+
 ## 4. 各驱动
 
 见 `docs/drivers/` 目录。
