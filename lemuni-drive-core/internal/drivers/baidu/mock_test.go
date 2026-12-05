@@ -70,12 +70,13 @@ type mockServer struct {
 	rateFail map[string]int // 操作 → 还要返回几次 31034
 	devState []string       // 设备码授权依次返回的状态
 	qrScript []string       // 扫码长轮询依次返回的状态
+	pubShare *mockShares    // 别人的分享（share_mock_test.go）
 }
 
 func newMockServer(t *testing.T) *mockServer {
 	m := &mockServer{t: t, nodes: map[string]*mockNode{}, nextID: 1000, uploads: map[string]*mockUpload{},
 		recycle: map[int64][]*mockNode{}, shares: map[int64]*mockShare{}, access: "access-1", refresh: "refresh-1",
-		calls: map[string]int{}, rateFail: map[string]int{}}
+		calls: map[string]int{}, rateFail: map[string]int{}, pubShare: newMockShares()}
 	m.nodes["/"] = &mockNode{id: 1, path: "/", isDir: true}
 	// 已用掉的 refresh_token 记录是进程级的；每个模拟服务端都从 refresh-1 开始，
 	// 不清掉的话上一个用例（或 -count>1 的上一轮）换来的令牌会被沿用到新的服务端上
@@ -220,6 +221,9 @@ func (m *mockServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasPrefix(r.URL.Path, "/file/"), strings.HasPrefix(r.URL.Path, "/blob/"):
 		m.serveDownload(w, r)
+		return
+	case shareMockPaths[r.URL.Path]:
+		m.serveShare(w, r)
 		return
 	}
 	needTok := r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, "/rest/")

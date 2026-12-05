@@ -221,9 +221,23 @@ func (c *client) authorize(req *http.Request, q url.Values, tok string) {
 		q.Set("clienttype", "0")
 		q.Set("channel", "chunlei")
 		req.Header.Set("User-Agent", webAPIUserAgent)
-		req.Header.Set("Referer", "https://pan.baidu.com/disk/main")
-		if c.trusted(req.URL.String()) {
-			req.Header.Set("Cookie", c.cookie)
+		ref := "https://pan.baidu.com/disk/main"
+		ck := c.cookie
+		// 分享接口：请求级的附加 Cookie（BDCLND，提取码校验结果）与 Referer（见 share.go）。
+		if x, ok := req.Context().Value(shareReqKey{}).(shareReq); ok {
+			if x.cookie != "" {
+				if ck != "" {
+					ck += "; "
+				}
+				ck += x.cookie
+			}
+			if x.referer != "" {
+				ref = x.referer
+			}
+		}
+		req.Header.Set("Referer", ref)
+		if ck != "" && c.trusted(req.URL.String()) {
+			req.Header.Set("Cookie", ck)
 		}
 	} else {
 		q.Set("access_token", tok)

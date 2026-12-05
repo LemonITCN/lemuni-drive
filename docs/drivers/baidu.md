@@ -99,7 +99,7 @@ Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时
 
 ## 4. 特性与限制
 
-- 实现：`Storage`、`Mover`、`Copier`、`Linker`、`Quotaer`、`Searcher`、`Tester`、`Authenticator`（四种登录方式）；网页模式（`web_qrcode` / `web_login` / `paste_cookie`）另有 `Trasher`、`Sharer`。未实现 `MultipartPutter`（百度上传任务有效期短，二期再做断点续传）、`Hasher`（网页端返回的 md5 经过百度变换，不能当标准 MD5，只放在 `Entry.Hashes["baidu_md5"]` 展示）、`ChangeWatcher`、`URLFetcher`（离线下载，后续）。
+- 实现：`Storage`、`Mover`、`Copier`、`Linker`、`Quotaer`、`Searcher`、`Tester`、`Authenticator`（四种登录方式）；网页模式（`web_qrcode` / `web_login` / `paste_cookie`）另有 `Trasher`、`Sharer`。打开与转存别人的分享见 §6（`ShareOpener` / `ShareSaver` 两种模式都实现，开放平台模式返回 `not_supported`）。未实现 `MultipartPutter`（百度上传任务有效期短，二期再做断点续传）、`Hasher`（网页端返回的 md5 经过百度变换，不能当标准 MD5，只放在 `Entry.Hashes["baidu_md5"]` 展示）、`ChangeWatcher`、`URLFetcher`（离线下载，后续）。
 - `Features`：`NoEmptyFile`（开放平台明确不支持空文件；网页端未验证，统一按不支持）、文件名不能含 `\ ? | " < > : *`、文件名最长 255 字节。
 - 分片串行上传；单文件上限取决于会员等级（普通用户 4 GB）。
 - 搜索必须有关键字。
@@ -110,7 +110,7 @@ Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时
 
 - 开放平台：百度网盘开放平台官方文档 pan.baidu.com/union/doc/（设备码授权、precreate / superfile2 / create、filemetas、list、search、filemanager、quota、错误码），沿用 Lemi 在 2026-11 查证的结论。
 - 网页扫码登录：参考开源项目 BANKA2017/get-bduss 的公开行为描述（getqrcode → unicast → qrbdusslogin，stokenList 取 netdisk）理解流程，代码自行实现。
-- 网页端文件接口：参考 OpenList（baidu_netdisk / baidu_photo 驱动）与 BaiduPCS-Go 的接口行为及百度网盘网页端请求理解，未复制任何代码（二者均为 AGPL / GPL）。
+- 网页端文件接口：参考 OpenList（baidu_netdisk / baidu_photo 驱动）与 BaiduPCS-Go 的接口行为及百度网盘网页端请求理解，未复制任何代码（二者均为 AGPL / GPL）。分享接口（§6）参考 BaiduPanFilesTransfers（GPL-3.0）的公开请求参数与错误码说明理解流程，并用公开分享链接匿名实测，未复制代码。
 
 尚未用真实账号验证、手测时重点关注（`scripts/manual/baidu.sh`）：
 
@@ -122,3 +122,66 @@ Cookie 没有刷新机制，失效（errno -6 / 31045、bdstoken 取不到）时
 6. `/share/record` 是否返回提取码 `passwd`（不返回时 `ListShares` 里提取码为空）。
 7. 网页模式空文件是否可以上传（目前声明不支持）。
 8. 开放平台未审核应用的可写目录是否限于 `/apps/<应用名>`（字段说明里已提示）。
+
+## 6. 分享链接：打开、浏览、转存（`share.go`，2026-12-05）
+
+契约见 docs/drivers.md §5、`internal/vfs/share.go`。
+
+### 6.1 识别（`parseShareURL`）
+
+域名：`pan.baidu.com`、`yun.baidu.com`、`wangpan.baidu.com`（2026-12-05 实测三个都能打开 `/s/` 链接；`m.pan.baidu.com`、`www.yun.baidu.com` 等不存在）。移动端链接同样在 `pan.baidu.com` 下。
+
+| 形态 | 分享 ID |
+|---|---|
+| `/s/1xxxx`（可带 `?pwd=abcd`、`#list/path=…`） | `1xxxx` |
+| `/e/1xxxx` | `1xxxx` |
+| `/share/init?surl=xxxx[&pwd=]`、`/wap/init?surl=xxxx` | `1` + surl（这两个页面的 surl 是短链去掉开头的 1） |
+| `/wap/link?surl=1xxxx` | surl（带 1） |
+
+分享 ID 必须以 `1` 开头（百度短链都是）；规范地址 `https://pan.baidu.com/s/<ID>`。提取码取地址里的 `pwd`（4–8 位字母数字，否则丢弃），没有时用引擎从附近文本识别的。旧的 `/share/link?shareid=&uk=` 百度已下线（实测 404），不识别。`#list/path=` 里是分享者网盘的真实路径，无法对应到分享内路径，`SubPath` 一律为空。
+
+### 6.2 接口（2026-12-05 用 GitHub 上公开的分享链接匿名实测，转存接口未用真实账号验证）
+
+| 步骤 | 请求 | 说明 |
+|---|---|---|
+| 校验提取码 | `POST /share/verify?surl=<ID 去掉开头的 1>&t=<毫秒>`，表单 `pwd`、`vcode=`、`vcode_str=`，Referer `https://pan.baidu.com/share/init?surl=…` | 成功返回 `randsk`，之后以 Cookie `BDCLND=<randsk>` 访问；错误提取码 `-9` |
+| 分享信息 | `GET /api/shorturlinfo?shorturl=<ID>&root=1` | `shareid`、`uk`、`title`、`ctime`、`share_username`（打码的昵称）；未校验时 `-9`，取消 `-21`，不存在 `140` |
+| 列表 | `GET /share/list?shorturl=<ID 去掉 1>&root=1`（根）或 `&dir=<真实路径>`，`page`、`num=100`、`order=name` | 根目录条目的 `path` 是分享者网盘里的真实路径；数字字段在根目录是字符串、子目录是数字（`bdInt` 兼容）；`dir` 不在分享里时 `errno 2` |
+| 转存 | `POST /share/transfer?shareid&from=<uk>&sekey=<randsk 解码>&ondup&async=1`（带 `bdstoken` 与 `BDCLND`），表单 `fsidlist=[fs_id,…]`、`path=<目标目录>` | 返回 `extra.list[]`（`from`、`to`、`from_fs_id`）；`task_id` 非 0 时轮询 `GET /share/taskquery?taskid=` 到 `status=success / failed` |
+
+公共参数与文件接口相同（`app_id=250528&web=1&clienttype=0&channel=chunlei`，实测 `web=1` 与网页端用的 `web=5` 都可以）。
+
+### 6.3 实现
+
+- **匿名打开**：实测不登录可以校验提取码、取信息、列目录，所以注册了 `OpenAnonymous`（只用 `deps.HTTPClient`，不带任何账号 Cookie）。
+- **登录打开**：网页三种登录方式用本账号 Cookie 走同一套请求；`openapi_device` 返回 `not_supported`，说明改用网页登录。
+- **会话**：内部维护「分享内路径 → 真实路径」与每个目录的命名表（按 `fs_id` 记住分配过的名字，翻页、重复列出时名字不变）。同目录重名时第二个起加 ` (2)`、` (3)`……（文件加在扩展名之前，如 `报告 (2).pdf`；目录加在末尾）。只能列出此前列出过的目录（或根），否则 `not_found`。分页游标是页码。
+- **令牌过期**：任何请求返回提取码校验失败（`-9` / `-12`）且会话有提取码时，重新校验一次再试；并发请求只有一个去重新校验。
+- **转存**：匿名会话或别的存储打开的会话先用本账号重新校验一次。每次请求最多 100 个条目（`shareSaveBatch`，百度批量操作上限 999），按批顺序执行并汇报进度。冲突策略：`rename` → `ondup=newcopy`（网盘自动改名，结果里说明）；`overwrite` → `ondup=overwrite`；`skip` / `error` 由驱动先列出目标目录比对名字（跳过 / 报 `already_exists`），之后不带 `ondup`。转存后清掉目标目录下的路径缓存。`Saved` 取网盘返回的 `to`，拿不到时为「目标目录/名字」。
+- **单次转存上限**：上限由百度按账号会员等级决定（返回 `errno 12`，带 `target_file_nums` / `target_file_nums_limit` 时写进说明）。驱动映射为 `quota_exceeded` 并停止，**不会**为了绕过上限自动拆得更小重试。
+- 提取码、randsk 只在内存里，不进日志与错误信息。
+
+### 6.4 错误映射（分享接口的 errno 与文件接口含义不同，单独映射）
+
+| errno | 统一错误 |
+|---|---|
+| -9、-12 | `share_password_required`（有提取码时说明「提取码错误」，没有时「需要提取码」） |
+| -62（输错次数过多，要求验证码）、-19、-20、9019（need verify）、9400、9500 | `verification_required`（提示在浏览器里打开链接完成验证，不重试） |
+| -7、-8、-21、105、115、116、117、140、-70，打开阶段的 2 | `share_unavailable` |
+| 列表阶段的 2 | `not_found`（分享里没有这个目录） |
+| 转存：-30、4、-8 | `already_exists` |
+| 转存：-32、-10、20（空间不足）、-33（单次条目过多）、12（超过单次转存上限） | `quota_exceeded` |
+| 转存：111（其他转存任务进行中）、-31、31、114 | `unavailable` |
+| -6、-4、31045，转存的 3 | `auth_expired` |
+| 31034 等限流 | `rate_limited` |
+| 9100、9200、9300（账号违规被限制） | `permission_denied` |
+
+### 6.5 不确定点（需要真实账号手测：`LEMUNI_MANUAL_SHARE_URL` / `LEMUNI_MANUAL_SHARE_PWD`）
+
+1. `/share/transfer` 的 `ondup=overwrite` 是否被接受（不接受时百度会报错，可改为引擎退回 rename）；
+2. 超过单次转存上限时是否总是 `errno 12` 且带 `target_file_nums_limit`；
+3. 异步任务 `taskquery` 的 `status` 取值与成功时返回的列表字段；
+4. 分享的过期时间：`shorturlinfo.expiredtype` 的含义未确认（0 是永久），所以 `ShareInfo.Expires` 暂时一律为空；`fcount` 只是顶层条目数，`FileCount` / `TotalSize` 给 -1 由引擎统计；
+5. 匿名访问频繁时百度是否更容易要求验证（`9019` / `-62`），出现时只报错不重试。
+
+手测：`LEMUNI_MANUAL_SHARE_URL='https://pan.baidu.com/s/1…?pwd=…' go test ./internal/drivers/baidu -run TestManualShare -v`：只设链接时匿名打开并列出（2026-12-05 已用公开链接跑通，提取码错误 / 已取消 / 不存在的链接也已核对映射）；同时设 `LEMUNI_BAIDU_CONFIG`（网页登录的配置文件）时再以本账号打开，把根目录里最小的文件转存到 `/lemuni-share-test/<时间>/`，核对大小后删除整个 `/lemuni-share-test`。
