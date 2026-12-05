@@ -341,7 +341,8 @@ internal sealed class ShareOpenDialog : Dialog
         titleText.TextTrimming = TextTrimming.CharacterEllipsis;
         var metaText = K.Text(string.Join(" · ", meta), 12, TK.Text3);
         metaText.TextTrimming = TextTrimming.CharacterEllipsis;
-        var name = K.Badge(ProviderName, TK.Text2, TK.Surface2, 11);
+        // 还没打开时标题就是网盘名，不再重复显示网盘徽标
+        var name = titleText.Text == ProviderName ? null : K.Badge(ProviderName, TK.Text2, TK.Surface2, 11);
         var top = K.Row(8, K.Grow(titleText), name);
         var brand = CardArt.BrandSquare(Provider, ProviderName, 38, 15);
         brand.VerticalAlignment = VerticalAlignment.Top;

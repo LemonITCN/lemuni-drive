@@ -1068,7 +1068,29 @@ internal sealed class FilesPane : Border
         Toast.Info(cut ? L.T("win.files.cut_done", "n", items.Count) : L.T("win.files.copied", "n", items.Count));
     }
 
-    public void Paste() => PasteInto(path);
+    public void Paste()
+    {
+        // 根目录不能放文件，但粘贴的文字可能是分享链接
+        if (Browse.Depth(path) == 0 && FileClipboard.Internal() == null && (FileClipboard.LocalFiles()?.Length ?? 0) == 0)
+        {
+            PasteShareText();
+            return;
+        }
+        PasteInto(path);
+    }
+
+    /// <summary>剪贴板里是文字且是分享链接时打开「打开分享链接」（先本地解析，不联网，docs/spec.md §8.4「界面」）；没有文字返回 false</summary>
+    private static bool PasteShareText()
+    {
+        var text = Clipboard2.GetText();
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        Ui.Run(async () =>
+        {
+            if (await ShareLinkPaste.Detect(text!)) ShareOpenDialog.Open(text);
+            else Toast.Info(L.T("win.files.nothing_to_paste"));
+        });
+        return true;
+    }
 
     private void PasteInto(string dir)
     {
@@ -1090,18 +1112,7 @@ internal sealed class FilesPane : Border
         var files = FileClipboard.LocalFiles();
         if (files == null || files.Length == 0)
         {
-            // 剪贴板里是文字：是分享链接时打开「打开分享链接」（先本地解析，不联网，docs/spec.md §8.4「界面」）
-            var text = Clipboard2.GetText();
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                Ui.Run(async () =>
-                {
-                    if (await ShareLinkPaste.Detect(text!)) ShareOpenDialog.Open(text);
-                    else Toast.Info(L.T("win.files.nothing_to_paste"));
-                });
-                return;
-            }
-            Toast.Info(L.T("win.files.nothing_to_paste"));
+            if (!PasteShareText()) Toast.Info(L.T("win.files.nothing_to_paste"));
             return;
         }
         Ui.Run(() => StartUpload(files, dir));
