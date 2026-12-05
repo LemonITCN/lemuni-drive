@@ -262,6 +262,7 @@ func allTools() []*tool {
 	out = append(out, fsTools()...)
 	out = append(out, hostTools()...)
 	out = append(out, taskTools()...)
+	out = append(out, shareTools()...)
 	out = append(out, trashTools()...)
 	out = append(out, jobTools()...)
 	out = append(out, mountTools()...)

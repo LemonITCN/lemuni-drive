@@ -202,7 +202,7 @@ type WriteOptions struct {
 
 // TaskSpec 是新建传输任务的输入（spec §8.2）。
 type TaskSpec struct {
-	Kind     string   `json:"kind"` // copy / move / upload / download / fetch_url / delete / sync
+	Kind     string   `json:"kind"` // copy / move / upload / download / fetch_url / delete / sync / share_save
 	Src      string   `json:"src"`  // 统一路径；upload 时为本机路径；fetch_url 时为 URL
 	Dst      string   `json:"dst"`  // 统一路径；download 时为本机路径
 	Conflict Conflict `json:"conflict,omitempty"`
@@ -219,6 +219,41 @@ type TaskSpec struct {
 	ModifiedBefore *time.Time `json:"modified_before,omitempty"`
 	// Permanent delete 任务永久删除（需要 purge 权限），默认进回收站。
 	Permanent bool `json:"permanent,omitempty"`
+	// Share 是 share_save（分享转存，spec §8.4）任务的分享参数；此时 Src 是规范化的分享地址（不含提取码），
+	// Dst 是目标目录。share_save 只能经分享接口（/shares/save、MCP save_share）创建。
+	Share *ShareTaskSpec `json:"share,omitempty"`
+}
+
+// ShareTaskSpec 是 share_save 任务的分享参数。提取码不在这里：它加密保存在任务断点里（spec §12.3），完成 7 天后清除。
+type ShareTaskSpec struct {
+	Provider string `json:"provider"`           // 网盘驱动 ID
+	ID       string `json:"id"`                 // 分享 ID
+	SubPath  string `json:"sub_path,omitempty"` // 链接本身指向的分享内子目录
+	Title    string `json:"title,omitempty"`    // 分享标题（创建时的快照，只用于显示）
+	// Paths 是要转存的分享内路径；All 为真时转存（SubPath 或根下的）全部条目。
+	Paths []string `json:"paths,omitempty"`
+	All   bool     `json:"all,omitempty"`
+	// Opener 是打开分享并执行网盘服务端转存的存储名：同网盘时就是目标存储，跨网盘时是中转存储。
+	Opener string `json:"opener"`
+	// Staged 为真表示跨网盘：先转存到 Opener 的 /.lemuni-staging/<任务 ID>/，再复制到目标。
+	Staged bool `json:"staged,omitempty"`
+}
+
+// ShareTaskResult 是 share_save 任务的结果（运行中也会更新）。
+type ShareTaskResult struct {
+	// Phase 当前阶段：saving（网盘服务端转存）/ copying（跨网盘复制）/ cleanup（删除中转目录）/ done。
+	Phase string `json:"phase,omitempty"`
+	// Saved 是已保存条目的统一路径（跨网盘时为目标里的路径）。
+	Saved []string `json:"saved,omitempty"`
+	// Skipped 是因冲突策略跳过的分享内路径。
+	Skipped []string `json:"skipped,omitempty"`
+	// Staged 表示经过了中转；StagingDir 是中转目录的统一路径（失败时保留，供检查与重试）。
+	Staged     bool   `json:"staged"`
+	StagingDir string `json:"staging_dir,omitempty"`
+	// StagingKept 为真表示中转目录仍然保留（失败、取消或清理失败）。
+	StagingKept bool `json:"staging_kept,omitempty"`
+	// Notes 是网盘给出的说明（自动改名、冲突策略回退等）。
+	Notes []string `json:"notes,omitempty"`
 }
 
 // Task 是传输任务状态。
@@ -241,6 +276,8 @@ type Task struct {
 	UserID     int64      `json:"user_id"`
 	Source     Source     `json:"source"`
 	JobID      int64      `json:"job_id,omitempty"`
+	// Share 是 share_save 任务的结果（其他类型为 nil）。
+	Share *ShareTaskResult `json:"share,omitempty"`
 }
 
 // Failure 是任务里单个文件的失败。

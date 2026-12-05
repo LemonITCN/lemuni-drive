@@ -31,6 +31,7 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/engine"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/jobs"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/mount"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/sharelink"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/store"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/tokens"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/web"
@@ -139,13 +140,15 @@ type RemoteManager interface {
 
 // Options 是接口层的依赖。
 type Options struct {
-	Dir     datadir.Dir
-	Store   *store.Store
-	Engine  *engine.Engine
-	Auth    *auth.Service
-	Tokens  *tokens.Service
-	Audit   *audit.Log
-	Tasks   engine.Tasks
+	Dir    datadir.Dir
+	Store  *store.Store
+	Engine *engine.Engine
+	Auth   *auth.Service
+	Tokens *tokens.Service
+	Audit  *audit.Log
+	Tasks  engine.Tasks
+	// Shares 分享链接服务（spec §8.4）；为 nil 时用 Tasks 自带的（transfer.Manager.Shares）。
+	Shares  *sharelink.Service
 	Jobs    *jobs.Service
 	Mounts  *mount.Manager // 为 nil 时挂载接口返回 not_supported
 	Server  ServerControl  // 为 nil 时对外服务接口返回 not_supported
@@ -371,6 +374,9 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Get("/shares", s.hShares)
 		r.Post("/shares", s.hShareCreate)
 		r.Delete("/shares/{id}", s.hShareCancel)
+		r.Post("/shares/parse", s.hShareParse)
+		r.Post("/shares/inspect", s.hShareInspect)
+		r.Post("/shares/save", s.hShareSave)
 		r.Get("/quota", s.hQuota)
 
 		r.Post("/uploads", s.hUploadCreate)

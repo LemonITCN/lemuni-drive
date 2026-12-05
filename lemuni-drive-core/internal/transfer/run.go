@@ -33,6 +33,7 @@ type run struct {
 	cp       checkpoint
 	p        *engine.Principal
 	dirty    bool
+	copying  bool // share_save 的跨网盘复制阶段（失败列表显示目标路径）
 	samples  []sample
 	lastPush time.Time
 }
@@ -89,6 +90,9 @@ func (r *run) overlay(t *engine.Task) {
 		s := r.t.Started
 		t.Started = &s
 	}
+	if r.t.Kind == "share_save" && r.cp.Share != nil {
+		t.Share = r.cp.Share.result(r.spec.Share != nil && r.spec.Share.Staged)
+	}
 }
 
 func (r *run) speedLocked() int64 {
@@ -138,6 +142,12 @@ func (r *run) displayLocked(rel string) string {
 	src := r.spec.Src
 	if r.spec.Kind == "fetch_url" {
 		return r.spec.Dst
+	}
+	if r.spec.Kind == "share_save" {
+		if r.copying {
+			return strings.TrimRight(r.spec.Dst, "/") + "/" + rel
+		}
+		return rel
 	}
 	if rel == "" {
 		return src
@@ -292,6 +302,10 @@ func (r *run) exec() {
 	f, err := newFilter(r.spec)
 	if err != nil {
 		r.finish(err)
+		return
+	}
+	if r.spec.Kind == "share_save" {
+		r.finish(r.execShare(f))
 		return
 	}
 	if r.spec.Kind == "delete" {
@@ -479,7 +493,8 @@ func (r *run) copyLike(src srcEnd, dst dstEnd, f *filter) error {
 		if !d.IsDir {
 			return vfs.Errorf("task", r.spec.Dst, vfs.ErrConflict, "目标已存在且是文件")
 		}
-		if r.spec.Conflict == engine.ConflictRename && cpRoot == "" {
+		// share_save 的目标是「放进去」的目录：合并，不给目录本身改名（冲突按文件处理）
+		if r.spec.Conflict == engine.ConflictRename && cpRoot == "" && r.spec.Kind != "share_save" {
 			name, err := dst.FreeName(ctx, "")
 			if err != nil {
 				return err

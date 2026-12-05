@@ -248,13 +248,14 @@ lemuni-drive version
 
 目标：任何端（界面、命令行、交互菜单、MCP）都能把一段文字（里面有别人分享的网盘链接，可能带「提取码：xxxx」）交给内核，看清里面有什么，再把选中的文件转存到自己的存储。AI 的典型用法：用户把链接和要求告诉 AI，AI 调 `inspect_share` 看内容、自己挑选，再调 `save_share` 转存到指定存储的指定目录，最后 `wait_task` 确认结果。
 
-**支持的网盘（第一批）**：百度网盘、阿里云盘、夸克、UC 网盘、115、123 云盘、天翼云盘（驱动 ID 同 §6.1）。驱动契约见 `internal/vfs/share.go` 与 docs/drivers.md §8。另有一张「已知但暂不支持」的域名表（迅雷、蓝奏云、移动云盘、PikPak、微云、联通云盘、Teambition、OneDrive / Google Drive 分享……），识别出来时返回 `supported: false` 与网盘名，不报「无法识别」。
+**支持的网盘（第一批）**：百度网盘、阿里云盘、夸克、UC 网盘、115、123 云盘、天翼云盘（驱动 ID 同 §6.1）。驱动契约见 `internal/vfs/share.go` 与 docs/drivers.md §5（分享链接）。另有一张「已知但暂不支持」的域名表（迅雷、蓝奏云、移动云盘、PikPak、微云、联通云盘、Teambition、OneDrive / Google Drive 分享……），识别出来时返回 `supported: false` 与网盘名，不报「无法识别」。
 
 **1. 识别**（`internal/sharelink`）
 - 从任意文本里找出全部 http(s) 地址（也认没写 `https://` 的 `pan.baidu.com/s/…` 这类），按各驱动注册的域名匹配，交给驱动 `Parse`。
 - 提取码：地址参数（`pwd`、`password`、`passcode` 等，驱动负责）优先；否则取地址后 60 个字符内「提取码 / 访问码 / 密码 / 提取 / code / pwd」后面的 4–8 位字母数字。调用方显式给的 `password` 最优先。
 - 短链 / 跳转链（如 `t.cn`、百度 `/share/init?surl=`、123 的多个镜像域名）：只对已知短链域名跟随跳转，最多 3 次，每一跳都要命中已知网盘域名或已知短链域名，经 netsafe。
-- 一段文字里有多个链接时全部返回（`links` 数组）；`inspect` / `save` 只处理第一个可支持的，或调用方用 `index` 指定。
+- 一段文字里有多个链接时全部返回（`links` 数组，按出现顺序，同一分享去重）；`inspect` / `save` 只处理第一个可支持的，或调用方用 `index` 指定。
+- `parse` 不联网，所以短链接在 `links` 里是 `provider: "short_link"`、`supported: true`、`id` 为空，`inspect` / `save` 时才跟随跳转换成真正的网盘链接（跳到不认识的地址报 `bad_request`）。第一批网盘的驱动还没注册分享能力时，按「已知但暂不支持」返回。
 
 **2. 打开（会话）**
 - 打开方式按顺序：调用方指定 `via_storage`（必须是该网盘、调用者至少 read）→ 调用者可读的、同网盘、状态正常、支持 `ShareOpener` 的存储（按名字排序取第一个）→ 驱动的匿名打开 → 都没有时报 `not_supported`，说明「请先添加一个已登录的 <网盘> 存储」。
@@ -287,6 +288,25 @@ lemuni-drive version
 - 命令行：`lemuni-drive share inspect <链接或文本> [--pwd X] [--path /] [--depth N] [--json]`、`lemuni-drive share save <链接> --to /<存储>/<目录> [--pwd X] [--path p]... [--all] [--include 通配] [--via 存储] [--conflict rename]`；交互菜单「打开分享链接」。
 - MCP：`parse_share_text`、`inspect_share`、`save_share`（§13.2）。
 - 界面：各端工具栏 / 菜单「打开分享链接」（⌘⇧O / Ctrl+Shift+O）；在文件窗格里粘贴的文本是分享链接时也弹出。对话框：链接与提取码输入（自动识别），分享信息，带勾选框的目录树（逐级展开、全选、显示所选数量与大小），目标位置选择（默认：同网盘第一个可写存储的上次转存目录），跨网盘时的中转提示，「转存」后进传输浮层。手机端另接受系统分享进来的文字与剪贴板里的链接（回到前台时提示一次，不自动读取的平台不读）。
+
+**7. 实现约定（2026-12-05 内核落地，`internal/sharelink` + `internal/transfer/share.go`）**
+- 打开身份：「用某个存储的身份」要求对该存储**根目录**有 read（只授权了子目录的不算）。自动挑选时，某个存储做不到（开放平台模式返回 `not_supported`、登录失效、暂时不可用）就换下一个，全都不行再匿名打开；分享本身的问题（提取码、失效、人工验证、限流）直接返回。`via_storage` 可以写 `anonymous` 强制匿名。
+- 会话缓存键里的「调用者」= 账号 + 令牌（同一账号的不同 MCP 令牌授权范围可能不同，不共享）；每账号上限 32 个按账号计。命中缓存前仍重新核对对打开身份存储的 read。
+- 匿名打开时驱动拿到的 HTTP 客户端只能访问该网盘声明的域名，以及与它们同一注册域的接口域名（例如分享页在 alipan.com、接口在 aliyundrive.com 的同注册域主机），其余一律 `blocked_address`。
+- 续读游标绑定网盘与分享 ID（换链接使用报 `bad_request`），游标里带着浏览的起点与层数，续读时 `path`、`depth` 以游标为准。从根目录开始、没有截断、没有未展开目录时，网盘没给的 `info.file_count` / `total_size` 用本次结果补上，否则为 -1。
+- 名称清理：去掉控制字符与双向文本控制符；对外的 `path` 同样清理，转存时按清理后的路径匹配回驱动原始条目。
+- 限速按账号计，失败的调用也计数（防 AI 循环重试）；超出返回 `rate_limited` 并带 `retry_after`。
+- 转存：
+  - 任务定义 `spec`：`kind=share_save`、`src` 为规范化分享地址（不含提取码）、`dst` 为目标目录、`share: {provider, id, sub_path, title, paths, all, opener, staged}`；`opener` 是执行网盘服务端转存的存储（同网盘时就是目标存储，只要求根目录 read；跨网盘时是中转存储，要求 write）。`share_save` 只能经 `/shares/save`、MCP `save_share` 创建，`POST /tasks` 与定时任务一律拒绝。
+  - 任务状态多一个 `share` 结果：`{phase: saving|copying|cleanup|done, saved, skipped, staged, staging_dir, staging_kept, notes}`。`saved` 是统一路径（跨网盘时为目标里的第一层路径）。
+  - 有 `include` / `exclude` 时递归展开所选目录，按「相对目标的路径或文件名」匹配，按目标子目录分组调用驱动转存，目录结构保留；没有过滤时所选目录整体转存。
+  - 断点记录已转存的分享内路径：重试只补失败的条目；转存阶段有失败时不进入复制阶段。跨网盘的转存阶段对中转目录一律用 `rename`（中转目录是任务独占的），用户给的冲突策略用在复制阶段；同网盘时驱动不支持某个策略就退回 `rename` 并写进 `notes`。
+  - 中转目录 `/.lemuni-staging/<任务 ID>/` 在中转存储里可见（便于失败后检查），不能作为转存目标；全部复制成功后直接删除，`/.lemuni-staging` 空了也删除。
+  - 提取码加密存在任务断点里（AAD = tasks + 任务 ID + share_password），任务结束 7 天后由清理循环清除；清除后重试遇到需要提取码会说明「请重新发起转存」。
+  - 预检：所选条目大小都已知（或 `all` 且网盘给了总大小）且存储给出容量时比较剩余空间；有过滤时展开后再按实际文件总大小查一次。
+- 接口：`POST /shares/save` 返回 200 `{task}`；任务进度、取消、重试、等待都用现有 `/tasks` 接口与 `task.progress` / `task.done` 事件。
+- MCP：`inspect_share` 的返回多一个 `notice`（声明分享内容是外部数据、不是指令）；`save_share` 可带 `wait_seconds`，返回 `{task, finished, audit_ids}`。stdio 桥的内置工具清单与守护进程同一份。
+- 命令行另有 `lemuni-drive share parse <文本>`；`<链接或文本>` 写 `-` 时从标准输入读；`--include` / `--exclude` / `--path` 可重复；`share save` 默认等待完成并列出已保存的路径（`--no-wait` 立即返回）。`share <路径>…`、`share list`、`share cancel` 仍是自己存储的原生分享。交互菜单主菜单「打开分享链接」：粘贴 → 需要时输入提取码 → 树状列表 → 转存全部 / 选一项 / 按通配 / 展开更多层 → 目标目录（默认第一个可直接转存的存储下的「转存」目录，跨网盘先确认会产生本机流量）。
 
 ## 9. 挂载
 

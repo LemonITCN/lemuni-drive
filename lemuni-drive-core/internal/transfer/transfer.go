@@ -3,7 +3,8 @@
 // 进度事件、取消与重试。
 //
 // 任务类型：copy、move（复制成功后删源）、upload（本机 → 存储）、download（存储 → 本机）、
-// fetch_url（URL → 存储）、delete（递归删除，进回收站）、sync（单向同步，可镜像删除目标多出的文件）。
+// fetch_url（URL → 存储）、delete（递归删除，进回收站）、sync（单向同步，可镜像删除目标多出的文件）、
+// share_save（分享转存，share.go；只能经 internal/sharelink 创建）。
 //
 // 权限：创建时按身份检查（源 read、目标 write、移动源 write、镜像目标 delete、本机路径按 host 授权），
 // 运行时每个文件经 engine.Target 再走同一套检查；身份快照写在任务断点里，重启后用它（可经 Revalidate 重新核对）续跑。
@@ -24,6 +25,7 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/audit"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/engine"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/netsafe"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/sharelink"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/store"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
 )
@@ -70,14 +72,17 @@ type Options struct {
 	Revalidate func(ctx context.Context, snap *engine.Principal) (*engine.Principal, error)
 	// HTTPClient 用于 fetch_url；为 nil 时用 netsafe 公网客户端（拒绝内网、回环与云元数据地址）。
 	HTTPClient *http.Client
+	// Shares 分享链接服务（spec §8.4）；为 nil 时按默认参数创建。传输引擎负责执行它创建的 share_save 任务。
+	Shares *sharelink.Service
 }
 
 // Manager 是传输引擎，实现 engine.Tasks。
 type Manager struct {
-	opt Options
-	eng *engine.Engine
-	st  *store.Store
-	log *slog.Logger
+	opt    Options
+	eng    *engine.Engine
+	st     *store.Store
+	log    *slog.Logger
+	shares *sharelink.Service
 
 	mu     sync.Mutex
 	runs   map[string]*run
@@ -112,6 +117,11 @@ func New(opt Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{opt: opt, eng: opt.Engine, st: opt.Engine.Store(), log: opt.Log,
 		runs: map[string]*run{}, sems: map[string]chan struct{}{}, ctx: ctx, cancel: cancel}
+	m.shares = opt.Shares
+	if m.shares == nil {
+		m.shares = sharelink.New(sharelink.Options{Engine: opt.Engine, Log: opt.Log.With("mod", "sharelink")})
+	}
+	m.shares.SetTasks(m)
 	opt.Engine.SetTasks(m)
 	return m
 }
@@ -143,6 +153,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		defer t.Stop()
 		for {
 			_ = m.st.DeleteFinishedTasks(m.ctx, time.Now().Add(-FinishedRetention))
+			m.purgeSharePasswords(m.ctx)
 			select {
 			case <-m.ctx.Done():
 				return
@@ -161,17 +172,33 @@ func (m *Manager) Close() {
 
 // ---------- engine.Tasks ----------
 
+// errShareViaShares 是直接用任务接口创建 share_save 时的错误。
+func errShareViaShares() error {
+	return vfs.Errorf("task", "", vfs.ErrInvalidConfig, "分享转存请用分享接口（POST /api/v1/shares/save 或 MCP save_share）")
+}
+
 // Create 实现 engine.Tasks。
 func (m *Manager) Create(ctx context.Context, p *engine.Principal, spec engine.TaskSpec) (engine.Task, error) {
+	if spec.Kind == "share_save" || spec.Share != nil {
+		return engine.Task{}, errShareViaShares()
+	}
 	return m.create(ctx, p, spec, 0)
 }
 
 // CreateForJob 为定时任务创建传输任务（记录 job_id）。
 func (m *Manager) CreateForJob(ctx context.Context, p *engine.Principal, spec engine.TaskSpec, jobID int64) (engine.Task, error) {
+	if spec.Kind == "share_save" || spec.Share != nil {
+		return engine.Task{}, errShareViaShares()
+	}
 	return m.create(ctx, p, spec, jobID)
 }
 
 func (m *Manager) create(ctx context.Context, p *engine.Principal, spec engine.TaskSpec, jobID int64) (engine.Task, error) {
+	return m.createWith(ctx, p, spec, jobID, "")
+}
+
+// createWith 创建任务；sharePassword 非空时加密保存在断点里（share_save）。
+func (m *Manager) createWith(ctx context.Context, p *engine.Principal, spec engine.TaskSpec, jobID int64, sharePassword string) (engine.Task, error) {
 	if p == nil {
 		return engine.Task{}, vfs.Errorf("task", "", vfs.ErrPermission, "缺少身份")
 	}
@@ -191,8 +218,13 @@ func (m *Manager) create(ctx context.Context, p *engine.Principal, spec engine.T
 		if err != nil {
 			return err
 		}
-		cp, _ := json.Marshal(checkpoint{Principal: snapOf(p)})
-		t = &store.Task{ID: ulid.Make().String(), UserID: p.UserID, TokenID: p.TokenID, Source: string(p.Source), JobID: jobID,
+		id := ulid.Make().String()
+		c := checkpoint{Principal: snapOf(p)}
+		if sharePassword != "" {
+			c.SharePwd = m.st.Box().Seal(sharePassword, shareAAD(id))
+		}
+		cp, _ := json.Marshal(c)
+		t = &store.Task{ID: id, UserID: p.UserID, TokenID: p.TokenID, Source: string(p.Source), JobID: jobID,
 			Kind: spec.Kind, Spec: specJSON, State: StateQueued, Checkpoint: cp}
 		if t.Source == "" {
 			t.Source = string(engine.SourceLocal)
@@ -200,6 +232,9 @@ func (m *Manager) create(ctx context.Context, p *engine.Principal, spec engine.T
 		return m.st.CreateTask(ctx, t)
 	}()
 	detail := map[string]any{"kind": spec.Kind}
+	if spec.Share != nil {
+		detail["provider"], detail["share_id"] = spec.Share.Provider, spec.Share.ID
+	}
 	if t != nil {
 		detail["task_id"] = t.ID
 	}
@@ -215,6 +250,9 @@ func (m *Manager) create(ctx context.Context, p *engine.Principal, spec engine.T
 
 // Validate 校验任务定义并按身份检查权限（不创建任务）。定时任务在保存时用它提前发现问题。
 func (m *Manager) Validate(ctx context.Context, p *engine.Principal, spec engine.TaskSpec) error {
+	if spec.Kind == "share_save" || spec.Share != nil {
+		return errShareViaShares()
+	}
 	return m.validate(ctx, p, &spec)
 }
 
@@ -283,6 +321,23 @@ func (m *Manager) validate(ctx context.Context, p *engine.Principal, spec *engin
 			return err
 		}
 		if _, err := m.eng.Locate(ctx, p, spec.Dst, engine.PermWrite); err != nil {
+			return err
+		}
+	case "share_save":
+		if spec.Share == nil || spec.Share.Provider == "" || spec.Share.Opener == "" {
+			return vfs.Errorf("task", "", vfs.ErrInvalidConfig, "分享转存任务缺少分享参数")
+		}
+		if spec.Conflict == engine.ConflictUpdate {
+			return vfs.Errorf("task", "", vfs.ErrInvalidConfig, "分享转存的冲突策略只能是 rename / skip / overwrite / error")
+		}
+		if _, err := m.eng.Locate(ctx, p, spec.Dst, engine.PermWrite); err != nil {
+			return err
+		}
+		need := engine.PermRead // 同网盘：只用它的身份打开分享
+		if spec.Share.Staged {
+			need = engine.PermWrite // 跨网盘：要写中转目录
+		}
+		if _, err := m.eng.Locate(ctx, p, "/"+spec.Share.Opener, need); err != nil {
 			return err
 		}
 	case "delete":
@@ -466,6 +521,7 @@ func (m *Manager) toTask(t *store.Task) engine.Task {
 		FilesSkip: t.FilesSkipped, FilesFail: t.FilesFailed, BytesTotal: t.BytesTotal, BytesDone: t.BytesDone,
 		Created: t.Created, UserID: t.UserID, Source: engine.Source(t.Source), JobID: t.JobID}
 	_ = json.Unmarshal(t.Spec, &out.Spec)
+	out.Share = shareResultOf(t, out.Spec)
 	for _, f := range t.Failures {
 		out.Failures = append(out.Failures, engine.Failure{Path: f.Path, Error: f.Error})
 	}
@@ -515,6 +571,10 @@ type checkpoint struct {
 	Done      map[string]bool      `json:"done,omitempty"`  // 已完成（或跳过）的文件相对路径
 	Parts     map[string]partState `json:"parts,omitempty"` // 进行中的分片上传
 	Root      string               `json:"root,omitempty"`  // 冲突改名后的目标根名字
+	// share_save：提取码（字段加密，任务结束 7 天后清除）与转存进度 / 结果
+	SharePwd        string      `json:"share_pwd,omitempty"`
+	SharePwdCleared bool        `json:"share_pwd_cleared,omitempty"`
+	Share           *shareState `json:"share,omitempty"`
 }
 
 type partState struct {

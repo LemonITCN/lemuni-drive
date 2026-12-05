@@ -129,6 +129,7 @@ func (m *Menu) main() error {
 		{"概况", "Overview", m.overview},
 		{"存储", "Storages", m.storages},
 		{"浏览文件", "Browse files", func() error { return m.browse("/") }},
+		{"打开分享链接", "Open a share link", m.openShare},
 		{"挂载", "Mounts", m.mounts},
 		{"传输任务与定时任务", "Transfers and scheduled jobs", m.tasksMenu},
 		{"对外服务", "Remote access", m.server},

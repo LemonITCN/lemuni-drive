@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,8 +17,33 @@ import (
 	"rsc.io/qr"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/cliclient"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/sharelink/sharetest"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
 )
+
+var _ = sharetest.Add // 注册测试网盘 memshare（pan.share.test）
+
+// TestMenuOpenShare 菜单「打开分享链接」：粘贴 → 要提取码 → 看树 → 转存全部到默认目标。
+func TestMenuOpenShare(t *testing.T) {
+	srv, calls := fakeDaemon(t)
+	c := cliclient.NewHTTP(srv.Client(), srv.URL)
+	out := &bytes.Buffer{}
+	in := "4\n" + "看这个 https://pan.share.test/s/abc\n" + "abcd\n" + "1\n" + "\n" + "\n" + "13\n"
+	u := New(Options{In: strings.NewReader(in), Out: out, Mode: ModePlain, Lang: LangZH})
+	if err := RunMenu(context.Background(), u, c, Hooks{}); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	for _, want := range []string{"打开分享链接", "百度网盘  资料", "视频/", "a.pdf", "可直接转存到：bd", "T9"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("菜单输出缺少 %q：\n%s", want, s)
+		}
+	}
+	joined := strings.Join(*calls, "\n")
+	if !strings.Contains(joined, `"all":true`) || !strings.Contains(joined, `"target":"/bd/转存"`) || !strings.Contains(joined, `"password":"abcd"`) {
+		t.Fatalf("转存请求：%s", joined)
+	}
+}
 
 // script 创建一个读按键脚本的 UI。
 func script(keys string, mode Mode) (*UI, *bytes.Buffer) {
@@ -360,6 +386,25 @@ func fakeDaemon(t *testing.T) (*httptest.Server, *[]string) {
 			_, _ = w.Write([]byte(`{"enabled":false,"running":false,"listen":"127.0.0.1:7800","trusted_proxies":[]}`))
 		case "/api/v1/update":
 			_, _ = w.Write([]byte(`{"current":"1.2.3","latest":"1.3.0","available":true}`))
+		case "/api/v1/shares/inspect":
+			var in struct {
+				Password string `json:"password"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in.Password != "abcd" {
+				w.WriteHeader(403)
+				_, _ = w.Write([]byte(`{"error":{"code":"share_password_required","message":"请输入提取码"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"provider":"baidu","provider_name":"百度网盘","link":"https://pan.baidu.com/s/1x","info":{"title":"资料","file_count":-1,"total_size":-1},
+"path":"/","entries":[{"path":"/视频","name":"视频","is_dir":true,"size":-1},{"path":"/a.pdf","name":"a.pdf","size":100}],"stats":{"files":1,"dirs":1,"size":100},
+"opened_via":"bd","can_save_to":["bd"]}`))
+		case "/api/v1/shares/save":
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			calls = append(calls, "BODY "+string(body))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"task":{"id":"T9","state":"queued","spec":{"kind":"share_save"}}}`))
 		case "/api/v1/fs/list":
 			if r.URL.Query().Get("path") == "/" {
 				_, _ = w.Write([]byte(`{"items":[{"path":"/oss-prod","name":"oss-prod","is_dir":true,"kind":"storage","driver":"oss"}]}`))
@@ -400,7 +445,7 @@ func TestMenuPlainNarrow(t *testing.T) {
 	srv, _ := fakeDaemon(t)
 	c := cliclient.NewHTTP(srv.Client(), srv.URL)
 	out := &bytes.Buffer{}
-	u := New(Options{In: strings.NewReader("1\n\n12\n"), Out: out, Mode: ModePlain, Lang: LangEN, Size: func() (int, int) { return 60, 20 }})
+	u := New(Options{In: strings.NewReader("1\n\n13\n"), Out: out, Mode: ModePlain, Lang: LangEN, Size: func() (int, int) { return 60, 20 }})
 	if err := RunMenu(context.Background(), u, c, Hooks{}); err != nil {
 		t.Fatal(err)
 	}
