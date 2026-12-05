@@ -107,6 +107,8 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         // 名称列自动吸收余量（fitColumns）；其他列的宽度用户拖过后记住
         table.table.columnAutoresizingStyle = .noColumnAutoresizing
         NotificationCenter.default.addObserver(self, selector: #selector(columnResized(_:)), name: NSTableView.columnDidResizeNotification, object: table.table)
+        table.scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(paneResized(_:)), name: NSView.frameDidChangeNotification, object: table.scroll.contentView)
         table.zebra = Tok.surface2.withAlphaComponent(0.7)
         table.table.usesAlternatingRowBackgroundColors = false
         table.onDoubleClick = { [weak self] e in self?.open(e) }
@@ -318,18 +320,42 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
     private var fitting = false
 
     /// 名称列占满其余列之外的宽度（窄窗格里先缩名称列，不出现横向滚动）。
+    /// 名称列吸收余量；窗格太窄（分屏、窄窗口）时其他列按记住的宽度等比收窄到各自最小宽，
+    /// 名称列不小于最小宽。收窄是临时的，不写进用户记住的列宽，窗格变宽后恢复。
     private func fitColumns() {
         guard !fitting, let name = table.table.tableColumn(withIdentifier: .init("name")) else { return }
         let clip = table.scroll.contentView.bounds.width
         guard clip > 80 else { return }
         let sp = table.table.intercellSpacing.width
-        let others = table.table.tableColumns.filter { !$0.isHidden && $0 !== name }.reduce(CGFloat(0)) { $0 + $1.width + sp }
-        let want = max(name.minWidth, floor(clip - others - sp - 22))
-        guard abs(name.width - want) > 0.5 else { return }
+        let saved = Prefs.d.dictionary(forKey: "list_column_widths") as? [String: Double] ?? [:]
+        let others = table.table.tableColumns.filter { !$0.isHidden && $0 !== name }
+        func pref(_ c: NSTableColumn) -> CGFloat {
+            if let w = saved[c.identifier.rawValue] { return max(c.minWidth, CGFloat(w)) }
+            return max(c.minWidth, table.columns.first { $0.id == c.identifier.rawValue }?.width ?? c.width)
+        }
+        let avail = clip - sp * CGFloat(others.count + 1) - 22
+        let prefSum = others.reduce(CGFloat(0)) { $0 + pref($1) }
+        let minSum = others.reduce(CGFloat(0)) { $0 + $1.minWidth }
+        var widths: [CGFloat]
+        if avail - prefSum >= name.minWidth || prefSum <= minSum {
+            widths = others.map(pref)
+        } else {
+            // 需要从其他列挤出的宽度，按各列可收缩量等比分摊
+            let need = min(prefSum - minSum, name.minWidth - (avail - prefSum))
+            widths = others.map { c in
+                let p = pref(c), room = p - c.minWidth
+                return floor(p - need * room / (prefSum - minSum))
+            }
+        }
+        let used = widths.reduce(0, +)
+        let want = max(name.minWidth, floor(avail - used))
         fitting = true
-        name.width = want
+        for (c, w) in zip(others, widths) where abs(c.width - w) > 0.5 { c.width = w }
+        if abs(name.width - want) > 0.5 { name.width = want }
         fitting = false
     }
+
+    @objc private func paneResized(_ n: Notification) { fitColumns() }
 
     @objc private func columnResized(_ n: Notification) {
         guard !fitting, let c = n.userInfo?["NSTableColumn"] as? NSTableColumn else { return }
