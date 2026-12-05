@@ -1776,6 +1776,10 @@ impl Pane {
                         crate::clip::paste(&p);
                     }
                 }));
+                let a = me.clone();
+                m.push(ui::mi(&format!("{}\tCtrl+Shift+O", tr("shareopen.menu")), "insert-link-symbolic", move || {
+                    crate::shareopen::open_dialog(None, a().map(|p| p.path()));
+                }));
                 m.push(ui::sep());
             }
             let a = me.clone();

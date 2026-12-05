@@ -218,8 +218,8 @@ impl TransfersPage {
 /// 打开所在位置：目标是统一路径时在文件页打开其所在目录，本机路径在文件管理器中打开所在目录。
 fn reveal(t: &Value) {
     let sp = t.at("spec");
-    let dst = sp.s("dst");
     let kind = sp.s("kind");
+    let dst = if sp.s("dst").is_empty() && kind == "share_save" { sp.s("target") } else { sp.s("dst") };
     if kind == "download" && dst.starts_with('/') {
         let p = std::path::Path::new(&dst);
         ui::open_path(p.parent().unwrap_or(p));

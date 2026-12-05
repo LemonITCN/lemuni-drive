@@ -202,6 +202,11 @@ pub fn brand_color(driver: &str) -> Rgb {
         "onedrive" => Some(0x1F7FC9),
         "gdrive" => Some(0x2F9E57),
         "dropbox" => Some(0x2B62D9),
+        "quark" => Some(0x3E5BF6),
+        "uc" => Some(0xE5782A),
+        "cloud115" => Some(0x1D74E8),
+        "pan123" => Some(0x5B5BD6),
+        "tianyi" => Some(0x2F86D6),
         "s3" | "s3_account" => Some(0xC9771A),
         "oss" | "oss_account" => Some(0xD9603B),
         "cos" | "cos_account" => Some(0x1E88C7),
@@ -301,6 +306,7 @@ window.lmd-main headerbar {{ background: {win}; box-shadow: none; border-bottom:
 button.suggested-action {{ background: {acc}; color: #FFFFFF; border-color: transparent; box-shadow: none; text-shadow: none; }}
 button.suggested-action:hover {{ background: {acc_hover}; }}
 button.suggested-action label {{ color: #FFFFFF; }}
+button.suggested-action:disabled {{ opacity: 0.45; }}
 scale > trough > highlight, scale.horizontal > trough > highlight, scale highlight {{ background-color: {acc}; background-image: none; border-color: {acc}; }}
 check:checked, radio:checked {{ background: {acc}; border-color: {acc}; color: #FFFFFF; }}
 switch:checked {{ background: {acc}; border-color: {acc}; }}
@@ -408,6 +414,20 @@ columnview.lmd-list > listview > row > cell {{ padding: 0 10px; }}
 .lmd-preview-row {{ padding: {row_pad}px 8px; margin-top: 2px; border-radius: 8px; }}
 .lmd-preview-row-selected {{ background: {soft}; color: {ink}; }}
 .lmd-preview-pane {{ background: {win}; border: 1px solid {line}; border-radius: 16px; padding: 12px; }}
+
+/* 打开分享链接（spec §8.4） */
+.lmd-share-head {{ background: {surface2}; border-radius: 12px; padding: 12px; }}
+.lmd-share-tree {{ background: {surface}; border: 1px solid {line}; border-radius: 12px; }}
+.lmd-share-tree list {{ background: transparent; }}
+.lmd-share-tree row {{ padding: {row_pad}px 8px; border-radius: 0; }}
+.lmd-share-tree row:hover {{ background: {surface2}; }}
+.lmd-share-tree row button.flat.lmd-expander {{ min-height: 20px; min-width: 20px; padding: 0; margin: 0; }}
+.lmd-share-bar {{ padding: 6px 10px; border-bottom: 1px solid {line}; }}
+.lmd-share-more {{ color: {ink}; }}
+.lmd-note {{ border-radius: 8px; padding: 8px 12px; }}
+.lmd-note.info {{ background: {soft}; color: {ink}; }}
+.lmd-note.warn {{ background: {warn_soft}; color: {warn}; }}
+.lmd-note.warn label, .lmd-note.info label {{ color: inherit; }}
 "#,
         danger_soft = n.danger.mix(n.surface, if dark { 0.80 } else { 0.88 }).css(),
         line_strong = n.line.mix(n.fg3, 0.35).css(),
