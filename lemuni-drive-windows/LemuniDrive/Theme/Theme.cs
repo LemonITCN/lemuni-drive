@@ -7,9 +7,10 @@ using Microsoft.Win32;
 namespace LemuniDrive;
 
 /// <summary>
-/// 配色：浅色 / 深色两套，跟随系统（docs/desktop.md §1）；强调色取系统强调色（自测时固定）。
+/// 配色（docs/design.md §1、§5）：设计令牌浅色 / 深色两套；强调色五种（柠檬绿默认、海蓝、靛紫、珊瑚橙、石墨）或跟随系统强调色；
+/// 外观跟随系统或固定浅色 / 深色；密度舒适 / 紧凑。全部由界面偏好（Prefs）决定，ApplyPrefs 统一生效。
 /// 普通控件用 SetResourceReference 绑定资源键（换主题时只换资源里的画刷，界面不重建）；自绘部分读这里的颜色并订阅 Changed。
-/// 资源键沿用 Lemi 的 lm.* 前缀（控件模板 Styles.cs 与 Lemi 同源）。
+/// 资源键沿用 Lemi 的 lm.* 前缀（控件模板 Styles.cs 与 Lemi 同源），新令牌另加键。
 /// </summary>
 internal static class Theme
 {
@@ -19,19 +20,23 @@ internal static class Theme
         public const string Bg = "lm.bg", BgAlt = "lm.bgAlt", Chrome = "lm.chrome", Elevated = "lm.elevated", Input = "lm.input",
             Text = "lm.text", Text2 = "lm.text2", Text3 = "lm.text3", Border = "lm.border", BorderStrong = "lm.borderStrong",
             Hover = "lm.hover", Pressed = "lm.pressed", Selection = "lm.selection", SelectionText = "lm.selectionText",
-            Accent = "lm.accent", AccentText = "lm.accentText", AccentSoft = "lm.accentSoft", Focus = "lm.focus",
+            Accent = "lm.accent", AccentText = "lm.accentText", AccentSoft = "lm.accentSoft", AccentInk = "lm.accentInk", Focus = "lm.focus",
             Danger = "lm.danger", DangerSoft = "lm.dangerSoft", Warning = "lm.warning", WarningSoft = "lm.warningSoft", Success = "lm.success", SuccessSoft = "lm.successSoft", Info = "lm.info",
             CodeBg = "lm.codeBg", Scrim = "lm.scrim", ScrollThumb = "lm.scrollThumb", ScrollThumbHover = "lm.scrollThumbHover",
+            // 设计令牌（docs/design.md §1）
+            Outer = "lm.outer", Win = "lm.win", Side = "lm.side", Surface = "lm.surface", Surface2 = "lm.surface2", Line = "lm.line", Zebra = "lm.zebra",
             UiFont = "lm.uiFont", MonoFont = "lm.monoFont", IconFont = "lm.iconFont", ZoomTransform = "lm.zoom";
     }
 
     public static readonly Observable Changed = new();
     public static bool Dark;
-    /// <summary>自测时固定强调色（输出与运行机器的系统设置无关）</summary>
+    /// <summary>紧凑密度（列表行高、侧栏卡片、卡片内边距）</summary>
+    public static bool Compact;
+    /// <summary>自测时固定「跟随系统强调色」读到的颜色（输出与运行机器的系统设置无关）</summary>
     public static Color? FixedAccent;
 
-    public static Color Accent, AccentText, AccentSoft, Danger, DangerSoft, Warning, WarningSoft, Success, SuccessSoft, Info, Text, Text2, Text3,
-        Border, BorderStrong, Bg, BgAlt, Chrome, Elevated, Input, Hover, Pressed, CodeBg;
+    public static Color Accent, AccentText, AccentSoft, AccentInk, Danger, DangerSoft, Warning, WarningSoft, Success, SuccessSoft, Info, Text, Text2, Text3,
+        Border, BorderStrong, Bg, BgAlt, Chrome, Elevated, Input, Hover, Pressed, CodeBg, Outer, Win, Side, Surface, Surface2, Line;
 
     public static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, SimSun");
     public static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei UI, Microsoft YaHei, SimSun");
@@ -39,6 +44,9 @@ internal static class Theme
     public static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     public const double UiSize = 12;
     public static double Zoom = 1;
+
+    /// <summary>列表行高（随密度）</summary>
+    public static double RowHeight => Compact ? 26 : 32;
 
     public static bool SystemIsDark()
     {
@@ -51,8 +59,8 @@ internal static class Theme
         return false;
     }
 
-    /// <summary>系统强调色（HKCU\Software\Microsoft\Windows\DWM\AccentColor，ABGR）；读不到时用默认蓝</summary>
-    public static Color SystemAccent()
+    /// <summary>系统强调色（HKCU\Software\Microsoft\Windows\DWM\AccentColor，ABGR）；读不到时为 null</summary>
+    public static Color? SystemAccent()
     {
         try
         {
@@ -64,40 +72,76 @@ internal static class Theme
             }
         }
         catch { }
-        return Color.FromRgb(0x00, 0x67, 0xc0);
+        return null;
     }
+
+    /// <summary>系统是否提供强调色（外观页「跟随系统」选项）</summary>
+    public static bool HasSystemAccent => FixedAccent != null || SystemAccent() != null;
+
+    /// <summary>按偏好里的外观（跟随系统 / 浅色 / 深色）算出是否深色</summary>
+    public static bool WantDark() => Prefs.Appearance switch
+    {
+        "light" => false,
+        "dark" => true,
+        _ => SystemIsDark(),
+    };
+
+    /// <summary>按偏好重新应用外观、强调色与密度</summary>
+    public static void ApplyPrefs() => Apply(WantDark());
 
     public static void Apply(bool dark)
     {
         Dark = dark;
-        var accent = FixedAccent ?? SystemAccent();
-        // 系统强调色在深色底上常常太暗、在浅色底上太亮：按明度调到可读范围
-        var luma = Colors2.Luma(accent);
-        if (dark && luma < 0.45) accent = Colors2.Mix(accent, Colors.White, 0.35);
-        if (!dark && luma > 0.6) accent = Colors2.Mix(accent, Colors.Black, 0.3);
-        Accent = accent;
-        Danger = Colors2.Parse(dark ? "#ff6b6b" : "#c42b1c");
-        Warning = Colors2.Parse(dark ? "#fce100" : "#9d5d00");
-        Success = Colors2.Parse(dark ? "#6ccb5f" : "#0f7b0f");
-        Info = Colors2.Parse(dark ? "#60cdff" : "#005fb8");
-        Text = Colors2.Parse(dark ? "#ffffff" : "#1b1b1b");
-        Text2 = Colors2.Parse(dark ? "#c5c5c5" : "#5d5d5d");
-        Text3 = Colors2.Parse(dark ? "#8a8a8a" : "#8b8b8b");
-        Bg = Colors2.Parse(dark ? "#202020" : "#ffffff");
-        BgAlt = Colors2.Parse(dark ? "#272727" : "#f9f9f9");
-        Chrome = Colors2.Parse(dark ? "#1c1c1c" : "#f3f3f3");
-        Elevated = Colors2.Parse(dark ? "#2c2c2c" : "#ffffff");
-        Input = Colors2.Parse(dark ? "#2d2d2d" : "#ffffff");
-        Border = Colors2.Parse(dark ? "#3a3a3a" : "#e5e5e5");
-        BorderStrong = Colors2.Parse(dark ? "#4d4d4d" : "#cfcfcf");
-        Hover = Colors2.WithAlpha(Text, dark ? 0.07 : 0.05);
-        Pressed = Colors2.WithAlpha(Text, dark ? 0.11 : 0.09);
-        AccentText = Colors2.Luma(Accent) > 0.6 ? Color.FromRgb(0x10, 0x10, 0x10) : Colors.White;
-        AccentSoft = Colors2.WithAlpha(Accent, dark ? 0.24 : 0.14);
-        DangerSoft = Colors2.WithAlpha(Danger, dark ? 0.16 : 0.1);
-        WarningSoft = Colors2.WithAlpha(Warning, dark ? 0.16 : 0.12);
-        SuccessSoft = Colors2.WithAlpha(Success, dark ? 0.14 : 0.12);
-        CodeBg = Colors2.WithAlpha(Text2, dark ? 0.16 : 0.08);
+        Compact = Prefs.Density == "compact";
+        Color P(string light, string darkHex) => Colors2.Parse(dark ? darkHex : light);
+        // 设计令牌（docs/design.md §1）
+        Outer = P("#EEF1EE", "#0F1311");
+        Win = P("#F8FAF8", "#161B18");
+        Side = P("#F1F4F1", "#131815");
+        Surface = P("#FFFFFF", "#1C221E");
+        Surface2 = P("#F4F7F4", "#212823");
+        Line = P("#E1E7E1", "#2A322D");
+        Text = P("#17201A", "#E8EEE9");
+        Text2 = P("#5C685F", "#A3ADA6");
+        Text3 = P("#8B968E", "#6F7A72");
+        Warning = P("#C27A12", "#E0A54A");
+        WarningSoft = P("#FBF0DD", "#3A2E18");
+        Danger = P("#C8463C", "#E36B60");
+        Success = P("#2F9E57", "#4CC277");
+        Info = P("#2F6FE4", "#5E97F6");
+        // 强调色：五种预设，或跟随系统（系统色按明度调到深浅底上都可读，soft / ink 由它混出来）
+        var id = Prefs.Accent;
+        if (id == "system" && (FixedAccent ?? SystemAccent()) is { } sys)
+        {
+            var a = sys;
+            var luma = Colors2.Luma(a);
+            if (dark && luma < 0.45) a = Colors2.Mix(a, Colors.White, 0.35);
+            if (!dark && luma > 0.55) a = Colors2.Mix(a, Colors.Black, 0.3);
+            Accent = a;
+            AccentSoft = Colors2.Mix(Surface, a, dark ? 0.2 : 0.12);
+            AccentInk = dark ? Colors2.Mix(a, Colors.White, 0.4) : Colors2.Mix(a, Colors.Black, 0.3);
+        }
+        else
+        {
+            var (acc, soft, ink) = Browse.AccentPalette(id, dark);
+            Accent = Colors2.Parse(acc);
+            AccentSoft = Colors2.Parse(soft);
+            AccentInk = Colors2.Parse(ink);
+        }
+        // 旧资源键映射到令牌
+        Bg = Surface;
+        BgAlt = Surface2;
+        Chrome = Side;
+        Elevated = dark ? Colors2.Parse("#222924") : Surface;
+        Input = dark ? Colors2.Parse("#171C19") : Surface;
+        Border = Line;
+        BorderStrong = Colors2.Mix(Line, Text, dark ? 0.14 : 0.1);
+        Hover = Colors2.WithAlpha(Text, dark ? 0.06 : 0.045);
+        Pressed = Colors2.WithAlpha(Text, dark ? 0.1 : 0.08);
+        AccentText = Colors2.Luma(Accent) > 0.62 ? Color.FromRgb(0x10, 0x16, 0x12) : Colors.White;
+        DangerSoft = Colors2.WithAlpha(Danger, dark ? 0.18 : 0.1);
+        SuccessSoft = Colors2.WithAlpha(Success, dark ? 0.16 : 0.12);
+        CodeBg = Surface2;
         UpdateResources();
         Changed.Notify();
     }
@@ -142,7 +186,15 @@ internal static class Theme
         S(K.BorderStrong, BorderStrong);
         S(K.Hover, Hover);
         S(K.Pressed, Pressed);
-        S(K.Selection, Colors2.WithAlpha(Accent, Dark ? 0.32 : 0.22));
+        S(K.Selection, AccentSoft);
+        S(K.AccentInk, AccentInk);
+        S(K.Outer, Outer);
+        S(K.Win, Win);
+        S(K.Side, Side);
+        S(K.Surface, Surface);
+        S(K.Surface2, Surface2);
+        S(K.Line, Line);
+        S(K.Zebra, Colors2.WithAlpha(Text, Dark ? 0.025 : 0.022));
         S(K.SelectionText, Text);
         S(K.Accent, Accent);
         S(K.AccentText, AccentText);

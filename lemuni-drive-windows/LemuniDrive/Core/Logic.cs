@@ -260,7 +260,7 @@ internal static class DriverForm
         if (mf.Length == 0) return true;
         var f = driver.ArrOrEmpty("fields").Objs().FirstOrDefault(x => x.Str("key") == mf);
         var v = values.TryGetValue(mf, out var have) ? have : f != null ? DefaultOf(f) : null;
-        return modes.Contains(S(v));
+        return modes.Contains(S(v)) && LoginKind(driver, S(v)) != "none";
     }
 
     /// <summary>当前登录方式是否需要内嵌浏览器（AuthInfo.WebViewModes）</summary>
@@ -287,10 +287,25 @@ internal static class DriverForm
 
     /// <summary>
     /// 登录按钮的种类（docs/desktop.md §6.1.1，按钮文字随方式变化）：web 内嵌官方登录页、cookie 粘贴 Cookie、token 粘贴令牌、
-    /// qr 扫码、device 设备码、其余为 auth（授权）。只按方式的值与 webview_modes 判断，不为某个驱动写死。
+    /// qr 扫码、device 设备码、auth（授权）、none（这种方式不需要交互登录）。优先用 AuthInfo.mode_actions，
+    /// 旧内核没有它时按方式的值与 webview_modes 推断，不为某个驱动写死。
     /// </summary>
     public static string LoginKind(JObj driver, string mode)
     {
+        // 内核给了 AuthInfo.mode_actions 时以它为准（2026-12-05 起）；没有该键时沿用按方式名推断
+        if (driver.ObjOrEmpty("auth").Obj("mode_actions") is { } actions && actions.Has(mode))
+        {
+            switch (actions.Str(mode))
+            {
+                case "qrcode": return "qr";
+                case "webview": return "web";
+                case "paste_cookie": return "cookie";
+                case "paste_token": return "token";
+                case "device": return "device";
+                case "authorize": return "auth";
+                case "none": return "none";
+            }
+        }
         var m = mode.ToLowerInvariant();
         if (driver.ObjOrEmpty("auth").Strs("webview_modes").Contains(mode)) return "web";
         if (m.Contains("cookie")) return "cookie";
@@ -299,6 +314,9 @@ internal static class DriverForm
         if (m.Contains("device")) return "device";
         return "auth";
     }
+
+    /// <summary>内核是否支持「编辑时换了登录方式直接登录」（login/start 带 config；与 mode_actions 同批加入，以它判断）</summary>
+    public static bool SupportsLoginWithConfig(JObj driver) => driver.ObjOrEmpty("auth").Obj("mode_actions") != null;
 
     /// <summary>已保存配置里的账号显示名（DriverInfo.account_field 对应的值）；没有时为空串</summary>
     public static string SavedAccount(JObj driver, JObj? config)

@@ -310,7 +310,7 @@ internal sealed class Segmented : Border
     public Segmented(IEnumerable<(string Value, string Label)> options, string selected)
     {
         value = selected;
-        CornerRadius = new CornerRadius(5);
+        CornerRadius = new CornerRadius(8);
         Padding = new Thickness(2);
         SetResourceReference(BackgroundProperty, TK.Hover);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -318,7 +318,7 @@ internal sealed class Segmented : Border
         {
             var b = new Btn
             {
-                CornerRadius = new CornerRadius(4), Padding = new Thickness(10, 3, 10, 3), HoverKey = TK.Hover, ActiveKey = TK.Elevated,
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 3, 10, 3), HoverKey = TK.Hover, ActiveKey = TK.Elevated,
                 Child = new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
             };
             var captured = v;
@@ -611,7 +611,7 @@ internal static class K
 
     public static Btn Button(string text, Action click, string? icon = null, BtnKind kind = BtnKind.Secondary, bool enabled = true, double height = 26)
     {
-        var b = new Btn { CornerRadius = new CornerRadius(5), Height = height, Padding = new Thickness(icon != null && text.Length == 0 ? 6 : 11, 0, 11, 0), MinWidth = text.Length > 0 ? 64 : 0 };
+        var b = new Btn { CornerRadius = new CornerRadius(8), Height = height, Padding = new Thickness(icon != null && text.Length == 0 ? 6 : 11, 0, 11, 0), MinWidth = text.Length > 0 ? 64 : 0 };
         string? fg;
         switch (kind)
         {
@@ -685,7 +685,7 @@ internal static class K
     /// <summary>工具栏图标按钮</summary>
     public static Btn IconButton(string icon, string tip, Action click, double size = 16, double box = 26, bool active = false, string fg = TK.Text2)
     {
-        var b = new Btn { Width = box, Height = box, CornerRadius = new CornerRadius(5), Child = Icon(icon, size), NormalKey = null };
+        var b = new Btn { Width = box, Height = box, CornerRadius = new CornerRadius(8), Child = Icon(icon, size), NormalKey = null };
         b.SetResourceReference(TextElement.ForegroundProperty, fg);
         b.Active = active;
         b.Click += click;
@@ -697,7 +697,7 @@ internal static class K
     /// <summary>工具栏上带文字的扁平按钮</summary>
     public static Btn ToolButton(string text, string? icon, Action click, string? tip = null)
     {
-        var b = new Btn { Height = 26, CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 0, 8, 0), NormalKey = null };
+        var b = new Btn { Height = 26, CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 0, 8, 0), NormalKey = null };
         b.SetResourceReference(TextElement.ForegroundProperty, TK.Text);
         b.Child = icon == null ? Label(text) : Row(5, Fg(Icon(icon, 15), TK.Text2), Label(text));
         b.Click += click;

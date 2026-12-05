@@ -70,7 +70,7 @@ internal class Dialog : Window
         ErrorText.Visibility = Visibility.Collapsed;
         // 底部错误与按钮同一行：按钮一般不超过 200 宽，错误文字占其余部分（太窄会挤成很多行）
         ErrorText.MaxWidth = Math.Max(200, width - 200);
-        footerHost = K.Box(K.Row(8, K.Grow(ErrorText), Footer), TK.BgAlt, 0, TK.Border, new Thickness(18, 10, 18, 10), new Thickness(0, 1, 0, 0));
+        footerHost = K.Box(K.Row(8, K.Grow(new Border { Child = ErrorText }), Footer), TK.BgAlt, 0, TK.Border, new Thickness(18, 10, 18, 10), new Thickness(0, 1, 0, 0));
 
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = height == null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
@@ -345,7 +345,7 @@ internal static class Clipboard2
     }
 }
 
-/// <summary>窗口右下角的轻提示（网络错误等就地显示，不弹一连串对话框）</summary>
+/// <summary>窗口底部居中的轻提示（复制成功、开始传输、网络错误等就地显示，不弹一连串对话框）</summary>
 internal static class Toast
 {
     public static Panel? Host;
@@ -363,16 +363,18 @@ internal static class Toast
             if (kind != "error") Log.Info("提示：" + text);
             return;
         }
-        var color = kind switch { "error" => TK.Danger, "success" => TK.Success, _ => TK.Accent };
+        // 深色胶囊（docs/design.md 的剪贴板提示）：底色取主文字色、文字取窗口底色，深浅色下都反相
+        var color = kind == "error" ? TK.Danger : TK.Win;
         var icon = kind switch { "error" => "error", "success" => "success", _ => "info" };
         Border? card = null;
-        var close = K.IconButton("close", L.T("common.close"), () => Remove(card!), 12, 22);
-        var msg = K.Text(text, 12, TK.Text, wrap: true);
-        msg.MaxWidth = 380;
-        card = K.Box(K.Row(8, K.Top(K.Margin(K.Icon(icon, 15, color), 0, 1, 0, 0)), K.Grow(msg), K.Top(close)), TK.Elevated, 7, TK.Border, new Thickness(12, 9, 6, 9));
+        var close = K.IconButton("close", L.T("common.close"), () => Remove(card!), 11, 22, fg: TK.Win);
+        close.HoverKey = null;
+        var msg = K.Text(text, 12.5, TK.Win, wrap: true);
+        msg.MaxWidth = 440;
+        card = K.Box(K.Row(8, K.Top(K.Margin(K.Icon(icon, 14, color), 0, 1, 0, 0)), K.Grow(msg), K.Top(close)), TK.Text, 18, null, new Thickness(16, 7, 6, 7));
         card.Margin = new Thickness(0, 6, 0, 0);
-        card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.2, Color = Colors.Black };
-        card.HorizontalAlignment = HorizontalAlignment.Right;
+        card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Direction = 270, Opacity = 0.22, Color = Colors.Black };
+        card.HorizontalAlignment = HorizontalAlignment.Center;
         Host.Children.Add(card);
         while (Host.Children.Count > 4) Host.Children.RemoveAt(0);
         Ui.After(kind == "error" ? 9000 : 4000, () => Remove(card));

@@ -66,6 +66,8 @@ internal static class Program
         DriverFormTests();
         SnippetTests();
         FormatTests();
+        BrowseTests();
+        LoginKindTests();
         Console.WriteLine($"通过 {passed}，失败 {failed}");
         return failed == 0 ? 0 : 1;
     }
@@ -244,6 +246,142 @@ internal static class Program
         Eq(r.Count, 4, "远程片段数");
         Check(r[1].Text.Contains("\\u0026"), "& 按 Go 转义");
         Check(r[0].Text.Contains("'Authorization: Bearer <MCP 令牌>'"), "没有令牌时的占位");
+    }
+
+    private static JObj E(string name, bool dir = false, long size = 0, string mod = "", string kind = "") =>
+        Json.O("name", name, "path", "/S/" + name, "is_dir", dir, "size", size, "mod_time", mod, "kind", kind.Length > 0 ? kind : null);
+
+    private static void BrowseTests()
+    {
+        // 自然排序：数字按数值，不区分大小写
+        Check(Browse.NaturalCompare("file2", "file10") < 0, "自然排序 file2 < file10");
+        Check(Browse.NaturalCompare("File10", "file9") > 0, "自然排序不区分大小写");
+        Check(Browse.NaturalCompare("a", "a1") < 0, "前缀短的在前");
+        Eq(Browse.NaturalCompare("x007", "x7"), 0, "前导零相同数值");
+
+        var items = new List<JObj>
+        {
+            E("b.txt", size: 30, mod: "2026-01-02T00:00:00Z"),
+            E("A", dir: true, mod: "2025-01-01T00:00:00Z"),
+            E("a10.txt", size: 10, mod: "2026-03-01T00:00:00Z"),
+            E("a2.txt", size: 20, mod: "2024-01-01T00:00:00Z"),
+            E(".env", size: 1),
+            E("z", dir: true),
+        };
+        var byName = Browse.Sort(items, "name", false).Select(x => x.Str("name")).ToList();
+        Eq(string.Join(",", byName), "A,z,.env,a2.txt,a10.txt,b.txt", "按名字：目录在前，自然排序");
+        var bySizeDesc = Browse.Sort(items, "size", true).Select(x => x.Str("name")).ToList();
+        Eq(string.Join(",", bySizeDesc), "z,A,b.txt,a2.txt,a10.txt,.env", "按大小倒序：目录仍在前");
+        var byMod = Browse.Sort(items, "modified", false).Select(x => x.Str("name")).Skip(2).ToList();
+        Eq(string.Join(",", byMod), ".env,a2.txt,b.txt,a10.txt", "按修改时间：没有时间的最早");
+        Eq(Browse.Filter(items, false).Count, 5, "隐藏点开头的文件");
+        Eq(Browse.Filter(items, true).Count, 6, "显示隐藏文件");
+        Check(!Browse.IsHidden(E(".x", kind: "storage")), "存储条目不算隐藏");
+
+        // 扩展名
+        Eq(Browse.Ext("Report.PDF"), "pdf", "扩展名小写");
+        Eq(Browse.Ext(".gitignore"), "", "点开头无扩展名");
+        Eq(Browse.Ext("a."), "", "点结尾无扩展名");
+        Eq(Browse.DisplayName("a.tar.gz", false, false), "a.tar", "隐藏扩展名只去最后一段");
+        Eq(Browse.DisplayName("dir.v2", true, false), "dir.v2", "目录不去扩展名");
+        Eq(Browse.DisplayName("a.txt", false, true), "a.txt", "显示扩展名");
+        Eq(Browse.TagText("movie.mpeg2x"), "MPEG", "标签最多 4 个字符");
+
+        // 类型与颜色
+        Eq(Browse.FileKind("x.xlsx", false), "sheet", "表格");
+        Eq(Browse.FileKind("x.pdf", false), "pdf", "PDF");
+        Eq(Browse.FileKind("x.unknown", false), "file", "未知类型");
+        Eq(Browse.FileKind("x.pdf", true), "folder", "目录");
+        Eq(Browse.KindColor("pdf", false), "#D9493D", "PDF 红");
+        Check(Browse.KindColor("doc", true) != Browse.KindColor("doc", false), "深色下颜色不同");
+
+        // 卡片排布：最小宽度 size，拉伸占满
+        var l = Browse.Layout(1000, 150, 20, 54);
+        Eq(l.Columns, 6, "1000 宽 150 卡片 6 列");
+        Check(l.CardWidth >= 150 && l.CardWidth < 170, "卡片拉伸到不小于 150");
+        Eq(l.Rows, 4, "20 项 6 列 4 行");
+        Eq(l.ThumbHeight, Math.Round(l.CardWidth * 3 / 4), "缩略图 4:3");
+        Eq(l.HitTest(l.X(7) + 5, l.Y(7) + 5, 20), 7, "命中第 8 张");
+        Eq(l.HitTest(l.X(7) + l.CardWidth + 2, l.Y(7) + 5, 20), -1, "卡片间隙不命中");
+        Eq(l.HitTest(l.X(0) + 5, l.Y(0) + 5, 0), -1, "空列表不命中");
+        var (f, la) = l.RowsIn(l.Y(6), l.Y(12) + 1);
+        Eq(f, 1, "可见第一行");
+        Eq(la, 2, "可见最后一行");
+        Eq(Browse.Layout(80, 240, 3, 54).Columns, 1, "太窄时至少 1 列");
+        Eq(Browse.ClampCard(20), 96.0, "卡片最小 96");
+        Eq(Browse.ClampCard(999), 240.0, "卡片最大 240");
+
+        // 视图状态
+        var vs = ViewState.FromJson(Json.O("view", "list", "sort", "size", "desc", true, "size", 500), new ViewState());
+        Eq(vs.View, "list", "视图");
+        Eq(vs.Size, 240.0, "大小夹到范围");
+        Eq(ViewState.FromJson(Json.O("view", "bogus", "sort", "bogus"), new ViewState { View = "cards" }).Sort, "name", "未知排序键用默认");
+        Check(vs.SameAs(ViewState.FromJson(vs.ToJson(), new ViewState())), "视图状态往返");
+
+        // 路径、账号型存储、标签标题、重名
+        Eq(Browse.StorageOf("/Baidu/a/b"), "Baidu", "存储名");
+        Eq(Browse.StorageOf("/"), "", "根目录无存储");
+        Eq(Browse.StorageRoot("/Baidu/a"), "/Baidu", "存储根");
+        Check(Browse.IsAccountDriver("cos_account") && Browse.IsAccountDriver("s3_account") && !Browse.IsAccountDriver("cos"), "账号型驱动");
+        Eq(Browse.TabTitle("/Baidu/书/电子书", "全部"), "Baidu · 电子书", "标签标题");
+        Eq(Browse.TabTitle("/Baidu", "全部"), "Baidu", "存储根标题");
+        Eq(Browse.TabTitle("/", "全部"), "全部", "根目录标题");
+        Eq(Browse.UniqueName("a.txt", new HashSet<string> { "a.txt", "a (2).txt" }), "a (3).txt", "保留两者的新名字");
+        Eq(Browse.UniqueName("dir", new HashSet<string> { "x" }), "dir", "没重名不改");
+        Check(Browse.IsInside("/S/a/b", "/S/a") && Browse.IsInside("/S/a", "/S/a") && !Browse.IsInside("/S/ab", "/S/a"), "复制到自身里面");
+
+        // 品牌方块与强调色
+        Eq(Browse.Brand("baidu", "x", true).Abbr, "百", "百度缩写");
+        Eq(Browse.Brand("unknown", "my drive", true).Abbr, "M", "未知驱动取名字首字");
+        Eq(Browse.Brand("unknown", "我的盘", true).Abbr, "我", "中文名首字");
+        Eq(Browse.AccentPalette("green", false).Accent, "#2F9E57", "默认柠檬绿");
+        Eq(Browse.AccentPalette("nope", true).Accent, "#4CC277", "未知强调色用柠檬绿");
+        foreach (var id in Browse.AccentIds)
+            foreach (var dark in new[] { false, true })
+            {
+                var (a, soft, ink) = Browse.AccentPalette(id, dark);
+                Check(a.Length == 7 && soft.Length == 7 && ink.Length == 7, $"强调色 {id} 三件套齐全");
+                // 选中底色上的选中文字要够对比（WCAG 4.5:1）
+                Check(Contrast(soft, ink) >= 4.5, $"强调色 {id}{(dark ? " 深色" : "")} 选中文字可读（{Contrast(soft, ink):0.0}）");
+            }
+    }
+
+    private static double Lum(string hex)
+    {
+        double C(int i)
+        {
+            var v = Convert.ToInt32(hex.Substring(i, 2), 16) / 255.0;
+            return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * C(1) + 0.7152 * C(3) + 0.0722 * C(5);
+    }
+
+    private static double Contrast(string a, string b)
+    {
+        var x = Lum(a);
+        var y = Lum(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    private static void LoginKindTests()
+    {
+        var old = Json.O("auth", Json.O("modes", Json.A("web_qrcode", "cookie", "web"), "webview_modes", Json.A("web")));
+        Eq(DriverForm.LoginKind(old, "web_qrcode"), "qr", "旧内核按名字推断：扫码");
+        Eq(DriverForm.LoginKind(old, "web"), "web", "旧内核：内嵌登录页");
+        Eq(DriverForm.LoginKind(old, "cookie"), "cookie", "旧内核：Cookie");
+        Check(!DriverForm.SupportsLoginWithConfig(old), "旧内核不支持带配置登录");
+        var neu = Json.O("auth", Json.O("modes", Json.A("a", "b", "c", "d"), "mode_field", "login_mode",
+            "mode_actions", Json.O("a", "paste_token", "b", "authorize", "c", "none", "d", "qrcode")),
+            "fields", Json.A(Json.O("key", "login_mode", "type", "select", "options", Json.A(Json.O("value", "a"), Json.O("value", "b"), Json.O("value", "c"), Json.O("value", "d")))));
+        Eq(DriverForm.LoginKind(neu, "a"), "token", "mode_actions：粘贴令牌");
+        Eq(DriverForm.LoginKind(neu, "b"), "auth", "mode_actions：授权");
+        Eq(DriverForm.LoginKind(neu, "d"), "qr", "mode_actions：扫码");
+        Eq(DriverForm.LoginKind(neu, "c"), "none", "mode_actions：不需要登录");
+        Check(DriverForm.SupportsLoginWithConfig(neu), "新内核支持带配置登录");
+        var v = new Dictionary<string, object?> { ["login_mode"] = "c" };
+        Check(!DriverForm.NeedsInteractiveAuth(neu, v), "none 不需要交互登录");
+        v["login_mode"] = "a";
+        Check(DriverForm.NeedsInteractiveAuth(neu, v), "粘贴令牌需要交互登录");
     }
 
     private static void FormatTests()

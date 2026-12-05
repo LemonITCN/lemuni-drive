@@ -374,7 +374,7 @@ internal static class StorageEditor
             if (loginRow != null) loginRow.Visibility = needs ? Visibility.Visible : Visibility.Collapsed;
             if (!needs) return;
             var kind = DriverForm.LoginKind(driver, mode);
-            loginBtn.Child = K.Row(6, K.Icon(kind switch { "qr" => "qr", "web" => "globe", _ => "key" }, 14), K.Label(L.T("win.login." + kind), 12));
+            loginBtn.Child = K.Row(6, K.Icon(kind switch { "qr" => "qr", "web" => "globe", "cookie" or "token" => "paste", "device" => "link", _ => "key" }, 14), K.Label(L.T("win.login." + kind), 12));
             K.SetText(loginBtn, L.T("win.login." + kind));
             loginBtn.IsEnabled = true;
             string text;
@@ -386,9 +386,18 @@ internal static class StorageEditor
             }
             else if (storage != null && mode != savedMode)
             {
-                text = L.T("win.login.state_after_save");
-                color = Theme.Text3;
-                loginBtn.IsEnabled = false;
+                // 换了登录方式：新内核（AuthInfo 带 mode_actions）支持 login/start 带上表单里尚未保存的配置直接登录；旧内核只能先保存
+                if (DriverForm.SupportsLoginWithConfig(driver))
+                {
+                    text = L.T("win.login.state_none");
+                    color = Theme.Text3;
+                }
+                else
+                {
+                    text = L.T("win.login.state_after_save");
+                    color = Theme.Text3;
+                    loginBtn.IsEnabled = false;
+                }
             }
             else if (storage != null && storage.Str("status") is "auth_expired" or "needs_login")
             {
@@ -413,7 +422,9 @@ internal static class StorageEditor
         loginBtn.Click += () =>
         {
             var cfg = DriverForm.AuthPrefill(fields, form.Values);
-            LoginDialog.Open(storage?.Long("id"), storage == null ? driver.Str("id") : null, storage == null ? cfg : null, (session, acc) =>
+            // 编辑已有存储：换了登录方式时把表单里尚未保存的配置一起交给 login/start（spec：POST /storages/{id}/login/start {"config": …}）
+            var changed = storage != null && DriverForm.CurrentMode(driver, form.Values) != savedMode && DriverForm.SupportsLoginWithConfig(driver);
+            LoginDialog.Open(storage?.Long("id"), storage == null ? driver.Str("id") : null, storage == null || changed ? cfg : null, (session, acc) =>
             {
                 if (storage == null) authSession = session;
                 account = acc;
@@ -548,7 +559,7 @@ internal sealed class LoginDialog
             {
                 var api = AppState.Api;
                 var r = storageId is { } id
-                    ? await api.Post($"/storages/{id}/login/start", null, null, 60000)
+                    ? await api.Post($"/storages/{id}/login/start", config != null ? Json.O("config", config) : null, null, 60000)
                     : await api.Post("/storages/login/start", Json.O("driver", driverId ?? "", "config", config ?? new JObj()), null, 60000);
                 if (gen != generation) return;
                 session = r.Str("session");

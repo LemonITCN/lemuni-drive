@@ -30,6 +30,7 @@ internal sealed class SettingsWindow : Window
     {
         var admin = AppState.IsAdmin;
         yield return ("general", L.T("win.settings.cat.general"), "settings");
+        yield return ("appearance", L.T("win.appearance.title"), "palette");
         yield return ("storages", L.T("nav.storages"), "storages");
         if (admin && AppState.Has("mounts")) yield return ("mounts", L.T("nav.mounts"), "mounts");
         if (AppState.IsLocalOwner || (!AppState.IsManaging && admin)) yield return ("remotes", L.T("nav.remotes"), "remotes");
@@ -49,7 +50,7 @@ internal sealed class SettingsWindow : Window
         _ => id,
     };
 
-    public static bool IsSettingsId(string id) => id is "settings" or "general" or "storages" or "mounts" or "remotes" or "server" or "users" or "tokens" or "audit" or "advanced" or "core" or "about";
+    public static bool IsSettingsId(string id) => id is "settings" or "general" or "appearance" or "storages" or "mounts" or "remotes" or "server" or "users" or "tokens" or "audit" or "advanced" or "core" or "about";
 
     /// <summary>打开（或激活）设置窗口并切到某一类</summary>
     public static void Open(string category = "general")
@@ -153,6 +154,7 @@ internal sealed class SettingsWindow : Window
         {
             page = category switch
             {
+                "appearance" => new AppearancePage(),
                 "storages" => new StoragesPage(),
                 "mounts" => new MountsPage(),
                 "remotes" => new RemotesPage(),
