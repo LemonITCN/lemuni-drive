@@ -65,7 +65,7 @@ function compile(rel) {
   fs.writeFileSync(dst, out.outputText);
 }
 ['core/DriverForm.ets', 'core/WebLogin.ets', 'core/Format.ets', 'core/I18n.ets', 'core/Strings.ets', 'core/Types.ets',
-  'core/Browse.ets', 'core/ShareTree.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
+  'core/Browse.ets', 'core/ShareTree.ets', 'core/DeleteChoice.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
 const req = (rel) => require(path.join(OUT, rel));
 const DF = req('core/DriverForm.js');
 const WL = req('core/WebLogin.js');
@@ -73,6 +73,8 @@ const FM = req('core/Format.js');
 const BR = req('core/Browse.js');
 const TH = req('theme/Theme.js');
 const ST = req('core/ShareTree.js');
+const DC = req('core/DeleteChoice.js');
+const I18N = req('core/I18n.js');
 
 // ---- 用例 ----
 let passed = 0;
@@ -543,6 +545,113 @@ test('转存请求体：全选用 all，提取码与中转存储为空不发', (
   assert.equal(i.index, undefined);
   assert.equal(i.via_storage, undefined);
   assert.equal(i.depth, 1);
+});
+
+// ---- 删除确认（spec §8.3）：按钮与「i」的显示判断 ----
+function delInfo(mode, days, canPurge, items) {
+  return { mode, days, can_purge: canPurge, items };
+}
+
+test('删除确认：delete-info 失败时两个按钮都有、不显示 i、不写天数', () => {
+  const p = DC.deletePlan(null);
+  assert.equal(p.showTrash, true);
+  assert.equal(p.showPurge, true);
+  assert.equal(p.showTip, false);
+  assert.equal(p.trashOff, false);
+  assert.equal(p.days, 0);
+  I18N.i18nState.lang = 'zh';
+  assert.equal(DC.trashNote(p), '可在回收站恢复。');
+});
+
+test('删除确认：native 两个按钮，不显示 i', () => {
+  const p = DC.deletePlan(delInfo('native', 30, true, [{ path: '/百度网盘/a.txt', mode: 'native', days: 30, can_purge: true }]));
+  assert.equal(p.showTrash, true);
+  assert.equal(p.showPurge, true);
+  assert.equal(p.showTip, false);
+  assert.equal(p.days, 30);
+  I18N.i18nState.lang = 'zh';
+  assert.equal(DC.trashNote(p), '可在回收站恢复，保留 30 天。');
+  assert.equal(DC.purgeNote(p), '彻底删除后无法恢复。');
+});
+
+test('删除确认：emulated 显示 i，说明里带保留天数、不列存储名', () => {
+  const p = DC.deletePlan(delInfo('emulated', 14, true, [{ path: '/COS/x/a.bin', mode: 'emulated', days: 14, can_purge: true }]));
+  assert.equal(p.showTrash, true);
+  assert.equal(p.showPurge, true);
+  assert.equal(p.showTip, true);
+  assert.equal(p.tipDays, 14);
+  assert.deepEqual(p.tipStorages, []);
+  I18N.i18nState.lang = 'zh';
+  const tip = DC.emulatedTip(p);
+  assert.ok(tip.startsWith('这个存储没有可用的自带回收站'));
+  assert.ok(tip.includes('.lemuni-trash') && tip.includes('保留 14 天'));
+  I18N.i18nState.lang = 'en';
+  assert.ok(DC.emulatedTip(p).includes('after 14 days'));
+  I18N.i18nState.lang = 'zh';
+});
+
+test('删除确认：off 只有彻底删除，没有 purge 权限时什么都不能删', () => {
+  const p = DC.deletePlan(delInfo('off', 0, true, [{ path: '/NAS/a', mode: 'off', days: 0, can_purge: true }]));
+  assert.equal(p.showTrash, false);
+  assert.equal(p.showPurge, true);
+  assert.equal(p.trashOff, true);
+  assert.equal(p.showTip, false);
+  I18N.i18nState.lang = 'zh';
+  assert.equal(DC.purgeNote(p), '回收站已关闭，删除后无法恢复。');
+  const q = DC.deletePlan(delInfo('off', 0, false, [{ path: '/NAS/a', mode: 'off', days: 0, can_purge: false }]));
+  assert.equal(q.showTrash, false);
+  assert.equal(q.showPurge, false);
+  assert.ok(DC.purgeNote(q).includes('没有彻底删除的权限'));
+});
+
+test('删除确认：can_purge 为 false 时不显示彻底删除', () => {
+  const p = DC.deletePlan(delInfo('native', 30, false, [{ path: '/百度网盘/a', mode: 'native', days: 30, can_purge: false }]));
+  assert.equal(p.showTrash, true);
+  assert.equal(p.showPurge, false);
+});
+
+test('删除确认：mixed 有 emulated 时显示 i 并列出存储名（去重、最多 3 个、超出加「等」）', () => {
+  const items = [
+    { path: '/百度网盘/a', mode: 'native', days: 30, can_purge: true },
+    { path: '/COS/a', mode: 'emulated', days: 30, can_purge: true },
+    { path: '/COS/b', mode: 'emulated', days: 30, can_purge: true },
+    { path: '/OSS/a', mode: 'emulated', days: 7, can_purge: true },
+  ];
+  const p = DC.deletePlan(delInfo('mixed', 7, true, items));
+  assert.equal(p.showTrash, true);
+  assert.equal(p.showTip, true);
+  assert.equal(p.tipDays, 7);
+  assert.deepEqual(p.tipStorages, ['COS', 'OSS']);
+  I18N.i18nState.lang = 'zh';
+  assert.ok(DC.emulatedTip(p).startsWith('COS、OSS 没有可用的自带回收站'));
+  const many = DC.deletePlan(delInfo('mixed', 30, true, ['A', 'B', 'C', 'D'].map((n) => (
+    { path: '/' + n + '/x', mode: 'emulated', days: 30, can_purge: true })).concat([
+    { path: '/百度网盘/a', mode: 'native', days: 30, can_purge: true }])));
+  assert.deepEqual(many.tipStorages, ['A', 'B', 'C']);
+  assert.equal(many.tipStorageCount, 4);
+  assert.ok(DC.emulatedTip(many).startsWith('A、B、C 等存储 没有可用的自带回收站'));
+  I18N.i18nState.lang = 'en';
+  assert.ok(DC.emulatedTip(many).startsWith('No usable trash of their own: A, B, C and others.'));
+  I18N.i18nState.lang = 'zh';
+});
+
+test('删除确认：mixed 只有 native 与 off 时不显示 i', () => {
+  const p = DC.deletePlan(delInfo('mixed', 30, true, [
+    { path: '/百度网盘/a', mode: 'native', days: 30, can_purge: true },
+    { path: '/NAS/a', mode: 'off', days: 0, can_purge: true },
+  ]));
+  assert.equal(p.showTrash, true);
+  assert.equal(p.showTip, false);
+});
+
+test('删除确认：标题', () => {
+  I18N.i18nState.lang = 'zh';
+  assert.equal(DC.deleteTitle(['报告.pdf']), '删除“报告.pdf”？');
+  assert.equal(DC.deleteTitle(['a', 'b', 'c']), '删除 3 项？');
+  I18N.i18nState.lang = 'en';
+  assert.equal(DC.deleteTitle(['a.pdf']), 'Delete "a.pdf"?');
+  assert.equal(DC.deleteTitle(['a', 'b']), 'Delete 2 items?');
+  I18N.i18nState.lang = 'zh';
 });
 
 if (failed.length > 0) {

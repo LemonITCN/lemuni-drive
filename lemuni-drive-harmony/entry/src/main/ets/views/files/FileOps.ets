@@ -1,6 +1,7 @@
 import { app, MenuItem, PageId } from '../../model/AppModel';
 import { browser, Pane } from '../../model/Browser';
 import { pickFilesAndUpload, pickPhotosAndUpload, saveToDevice, shareFiles } from '../../model/FileActions';
+import { DeleteAction, DeleteInfo, deletePlan, deleteTitle } from '../../core/DeleteChoice';
 import { validFileName } from '../../core/Format';
 import { t } from '../../core/I18n';
 import { Entry, StorageInfo } from '../../core/Types';
@@ -96,13 +97,21 @@ export async function removeEntries(p: Pane, items: Entry[]): Promise<void> {
   if (items.length === 0) {
     return;
   }
-  const ok = await app.confirm(t('files.deleteTitle'), t('files.deleteMsg', p.describe(items)), t('common.delete'), true);
-  if (!ok) {
+  // 先问内核每个条目进哪种回收站（失败时照样给两个按钮，不显示「i」）
+  let info: DeleteInfo | null = null;
+  try {
+    info = await p.deleteInfo(items);
+  } catch (e) {
+    info = null;
+  }
+  const action = await app.chooseDelete(deleteTitle(items.map((x: Entry) => x.name)), deletePlan(info));
+  if (action === null) {
     return;
   }
+  const permanent = action === DeleteAction.PURGE;
   try {
-    await p.remove(items);
-    app.showToast(t('files.deleted'));
+    await p.remove(items, permanent);
+    app.showToast(permanent ? t('files.purged') : t('files.deleted'));
   } catch (e) {
     app.fail(e as Error);
   }
