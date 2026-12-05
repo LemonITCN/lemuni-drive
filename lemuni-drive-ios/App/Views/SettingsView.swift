@@ -114,6 +114,7 @@ struct SettingsView: View {
     private func clearTemp() {
         let fm = FileManager.default
         for sub in ["Downloads", "Uploads"] { try? fm.removeItem(at: fm.temporaryDirectory.appendingPathComponent(sub)) }
+        Thumbnails.shared.clear()
         cacheSize = Self.tempSize()
         model.show(L("已清除", "Cleared"))
     }

@@ -137,6 +137,8 @@ public enum DriverForm {
         if mf.isEmpty { return true }
         let f = driver["fields"].array.first { $0["key"].str == mf }
         let v = values[mf] ?? (f.map(defaultOf) ?? .null)
+        // 驱动声明这种方式不需要交互登录（AuthInfo.mode_actions = none）
+        if auth["mode_actions"][v.str].string == "none" { return false }
         return modes.contains(v.str)
     }
 
@@ -170,6 +172,7 @@ public enum StorageLogin {
         case pasteToken   // 粘贴令牌
         case deviceCode   // 设备码授权
         case authorize    // 授权（浏览器授权码等其他方式）
+        case none         // 这种方式不需要交互登录（例如填 AccessKey），不显示登录按钮
     }
 
     /// 登录状态：未登录 / 已登录（账号可能为空）/ 需要重新登录。
@@ -200,8 +203,18 @@ public enum StorageLogin {
         return v.str
     }
 
-    /// 登录方式对应的按钮动作。
+    /// 登录方式对应的按钮动作。优先用驱动声明的 AuthInfo.mode_actions；没有该键时按方式名推断（老内核）。
     public static func action(_ driver: JSON, mode: String) -> Action {
+        switch driver["auth"]["mode_actions"][mode].string {
+        case "qrcode": return .qrcode
+        case "webview": return .webview
+        case "paste_cookie": return .pasteCookie
+        case "paste_token": return .pasteToken
+        case "device": return .deviceCode
+        case "authorize": return .authorize
+        case "none": return .none
+        default: break
+        }
         if driver["auth"]["webview_modes"].stringArray.contains(mode) { return .webview }
         let m = mode.lowercased()
         if m.contains("cookie") { return .pasteCookie }
@@ -245,8 +258,8 @@ public enum StorageLogin {
         return .signedIn(savedAccount(driver, config: s["config"]))
     }
 
-    /// 编辑已有存储时，登录前要先保存的登录方式（改了登录方式时返回 {mode_field: 新值}，否则 nil）。
-    /// 已有存储的登录总是按已保存的配置开始（POST /storages/{id}/login/start 不收配置）。
+    /// 编辑已有存储时表单里改了的登录方式（改了时返回 {mode_field: 新值}，否则 nil）。
+    /// 登录时作为 POST /storages/{id}/login/start 的 {"config": …} 一起提交，不必先保存。
     public static func pendingModeChange(_ driver: JSON, storage: JSON, values: [String: JSON]) -> JSON? {
         guard let f = modeField(driver) else { return nil }
         let key = f["key"].str

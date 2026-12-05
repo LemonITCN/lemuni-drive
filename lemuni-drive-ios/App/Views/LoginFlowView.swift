@@ -7,6 +7,7 @@ import SwiftUI
 struct LoginFlowView: View {
     let storageID: Int64?
     let driverID: String?
+    /// 添加时：要预填的配置；编辑已有存储时：表单里尚未保存的改动（没有时为 nil）。
     let config: JSON?
     /// 登录成功：会话 ID 与账号显示名（AuthStep.account，驱动给不出时为空串）。
     var onDone: (String, String) -> Void
@@ -218,7 +219,9 @@ struct LoginFlowView: View {
             do {
                 let r: JSON
                 if let id = storageID {
-                    r = try await model.client.post("/storages/\(id)/login/start", headers: caps, timeout: 60)
+                    // 编辑时表单里尚未保存的改动（例如换了登录方式）随请求提交，内核按它开始登录
+                    let body: JSON = config.map { ["config": $0] } ?? [:]
+                    r = try await model.client.post("/storages/\(id)/login/start", body, headers: caps, timeout: 60)
                 } else {
                     r = try await model.client.post("/storages/login/start", ["driver": JSON(driverID ?? ""), "config": config ?? [:]], headers: caps, timeout: 60)
                 }

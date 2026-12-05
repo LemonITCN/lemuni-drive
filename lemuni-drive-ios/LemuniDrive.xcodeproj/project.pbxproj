@@ -15,6 +15,10 @@
 			isa = PBXBuildFile;
 			productRef = AAEB9C4B6C6E9D917CB84A37;
 		};
+		18FFB0CBBA95CA681A6CE170 = {
+			isa = PBXBuildFile;
+			fileRef = 5193E9A596F9955030BF4A9C;
+		};
 		1AF3CD5358E658F61DC6F8FA = {
 			isa = PBXBuildFile;
 			productRef = 996DE40F088B73FDBF38A717;
@@ -46,6 +50,14 @@
 		3028984BF68DEEDEF061F474 = {
 			isa = PBXBuildFile;
 			fileRef = D862A1F0D3F0AB95535475DA;
+		};
+		3097BEE11627B37478750718 = {
+			isa = PBXBuildFile;
+			fileRef = 16461BD7FC88614FE3ECC0AC;
+		};
+		326E79B5DB36C040E3065D31 = {
+			isa = PBXBuildFile;
+			fileRef = A980F51B01F5F2897FFF6B2B;
 		};
 		33204E89925E381E9E8F3E10 = {
 			isa = PBXBuildFile;
@@ -92,6 +104,10 @@
 			isa = PBXBuildFile;
 			fileRef = 52E25D73079F1A776F5DAD75;
 		};
+		95008E278EF2F4E05A20B1E7 = {
+			isa = PBXBuildFile;
+			fileRef = BCF59D59C3E6E384DB6FF24B;
+		};
 		A05F1DC3D1AEAF5AB9B1EFCE = {
 			isa = PBXBuildFile;
 			fileRef = 951D09BA2E339884A85BFD9F;
@@ -99,6 +115,10 @@
 		A40A2C330690210AF74E9F36 = {
 			isa = PBXBuildFile;
 			fileRef = AC68585CB541596F9FBA6E62;
+		};
+		A9B185D86702EE9E413092CA = {
+			isa = PBXBuildFile;
+			productRef = 619DDA4A525783427E97EC32;
 		};
 		AE3C1D48EB3945B51D84AD59 = {
 			isa = PBXBuildFile;
@@ -112,6 +132,10 @@
 			isa = PBXBuildFile;
 			fileRef = D98247115B4961924F4CF2B2;
 		};
+		B94A63B7F80117F15D875905 = {
+			isa = PBXBuildFile;
+			fileRef = 388022C76A163A61483BD6E7;
+		};
 		BC862F671B583053B1D6D257 = {
 			isa = PBXBuildFile;
 			fileRef = 25DD01DA815C13E7A3F63563;
@@ -119,6 +143,10 @@
 		BFCF3DF5D9CBEAB9B0F4C605 = {
 			isa = PBXBuildFile;
 			fileRef = 6F2EF484549725BB9FD0DE5C;
+		};
+		C5EF3382E73E4978EB7D42AB = {
+			isa = PBXBuildFile;
+			fileRef = 1F40C05D242449E69D2F2ADA;
 		};
 		C88F7B47E910DC0D14B90A4D = {
 			isa = PBXBuildFile;
@@ -131,6 +159,10 @@
 		D82314445958ABD5FB58DCF6 = {
 			isa = PBXBuildFile;
 			fileRef = 19C4F1CDF45D6B9044D6A2D0;
+		};
+		E1184ED4F9ED1E6A9937CF62 = {
+			isa = PBXBuildFile;
+			fileRef = 4CFB1CCD197F97DDD33E4567;
 		};
 		E47DC23E8ED6490827DEF792 = {
 			isa = PBXBuildFile;
@@ -147,6 +179,10 @@
 		E85129066368E0EF070F831F = {
 			isa = PBXBuildFile;
 			fileRef = 0BB5F86BBA6A891C060185AB;
+		};
+		EE71609FC0FDCAF5F5534688 = {
+			isa = PBXBuildFile;
+			fileRef = 2D057A528D44D9A6049EC033;
 		};
 		F9E123DE1C6109638EDCE4EF = {
 			isa = PBXBuildFile;
@@ -189,6 +225,12 @@
 			path = TokensView.swift;
 			sourceTree = "<group>";
 		};
+		16461BD7FC88614FE3ECC0AC = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AppearanceView.swift;
+			sourceTree = "<group>";
+		};
 		19C4F1CDF45D6B9044D6A2D0 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -201,11 +243,29 @@
 			path = LemuniDriveApp.swift;
 			sourceTree = "<group>";
 		};
+		1F40C05D242449E69D2F2ADA = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PaneModel.swift;
+			sourceTree = "<group>";
+		};
 		29A4B450EAC14A433705BB32 = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.strings;
 			name = zh-Hans;
 			path = zh-Hans.lproj/InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		2D057A528D44D9A6049EC033 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Thumbnails.swift;
+			sourceTree = "<group>";
+		};
+		388022C76A163A61483BD6E7 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Workspace.swift;
 			sourceTree = "<group>";
 		};
 		3E5BE6BC0B7C5EE80DDDA5B6 = {
@@ -237,6 +297,18 @@
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.xml;
 			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		4CFB1CCD197F97DDD33E4567 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowserPane.swift;
+			sourceTree = "<group>";
+		};
+		5193E9A596F9955030BF4A9C = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = KeyResponder.swift;
 			sourceTree = "<group>";
 		};
 		52E25D73079F1A776F5DAD75 = {
@@ -307,6 +379,12 @@
 			path = WebLoginView.swift;
 			sourceTree = "<group>";
 		};
+		A980F51B01F5F2897FFF6B2B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowseStores.swift;
+			sourceTree = "<group>";
+		};
 		B65E6B5D75F2A5923980D107 = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.strings;
@@ -318,6 +396,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = LMDEngine.swift;
+			sourceTree = "<group>";
+		};
+		BCF59D59C3E6E384DB6FF24B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = FilePasteboard.swift;
 			sourceTree = "<group>";
 		};
 		BF3EBA1FD7301F03B5240D69 = {
@@ -423,6 +507,7 @@
 			files = (
 				4C23F46C3628B484B06F1A38,
 				26F8CF583445EB580916F360,
+				A9B185D86702EE9E413092CA,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -479,6 +564,17 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		798A50D08DAD32D599A3663F = {
+			isa = PBXGroup;
+			children = (
+				4CFB1CCD197F97DDD33E4567,
+				5193E9A596F9955030BF4A9C,
+				1F40C05D242449E69D2F2ADA,
+				388022C76A163A61483BD6E7,
+			);
+			path = Browser;
+			sourceTree = "<group>";
+		};
 		7A3E033079530CC6EFD1AE08 = {
 			isa = PBXGroup;
 			children = (
@@ -524,6 +620,8 @@
 		EF7B35E5E3DE729CF1EEA714 = {
 			isa = PBXGroup;
 			children = (
+				798A50D08DAD32D599A3663F,
+				16461BD7FC88614FE3ECC0AC,
 				ED339E5821F3785612BB5EC9,
 				951D09BA2E339884A85BFD9F,
 				79190B236AFE6288987323A4,
@@ -545,9 +643,12 @@
 			isa = PBXGroup;
 			children = (
 				3E5BE6BC0B7C5EE80DDDA5B6,
+				A980F51B01F5F2897FFF6B2B,
+				BCF59D59C3E6E384DB6FF24B,
 				DD5C5143DBD8DE4EB93C8861,
 				7D7F49045E791ADA1D93BD40,
 				F4D7ECE721F9979258024D6E,
+				2D057A528D44D9A6049EC033,
 				CEE8DF821EC2E15945998A3F,
 			);
 			path = Support;
@@ -596,6 +697,7 @@
 			name = LemuniDrive;
 			packageProductDependencies = (
 				1D34A8D076A33C06F59DB8A1,
+				619DDA4A525783427E97EC32,
 			);
 			productName = LemuniDrive;
 			productReference = F91288DB192297DC903FE08C;
@@ -672,10 +774,18 @@
 			files = (
 				F9E123DE1C6109638EDCE4EF,
 				1D974293F2374B75E8F4EEF6,
+				326E79B5DB36C040E3065D31,
+				95008E278EF2F4E05A20B1E7,
 				93E54EBBA1ED2B16EBBFCF72,
 				E5C2D8FC27B6218A7D91B19C,
 				2E161C9AC42B791DB72EAE36,
+				EE71609FC0FDCAF5F5534688,
 				2132D57A984D0B7CFE8D7E0B,
+				3097BEE11627B37478750718,
+				E1184ED4F9ED1E6A9937CF62,
+				18FFB0CBBA95CA681A6CE170,
+				C5EF3382E73E4978EB7D42AB,
+				B94A63B7F80117F15D875905,
 				82ED62AEB69E0AE4DC656EA1,
 				A05F1DC3D1AEAF5AB9B1EFCE,
 				2594651A44FEF556E0423CFC,
@@ -928,6 +1038,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5F32D17466ACAC3E35C23F88;
 			productName = LemuniDriveFPBridge;
+		};
+		619DDA4A525783427E97EC32 = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5F32D17466ACAC3E35C23F88;
+			productName = LemuniDriveUI;
 		};
 		724E35B2F07F623B4ED1250D = {
 			isa = XCSwiftPackageProductDependency;
