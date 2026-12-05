@@ -3,8 +3,12 @@
 #
 # 用法：scripts/build-macos.sh [选项]
 # 选项：
-#   --sign <身份>        主程序、内核与 DMG 的签名身份（默认取 MACOS_SIGN_IDENTITY；都没有时临时签名 "-"，只适合本机开发）。
-#                        发布用 20 年自签证书「LemuniDrive Code Signing」
+#   --sign <身份>        主程序、内核与 DMG 的签名身份。不给时按顺序取：MACOS_SIGN_IDENTITY →
+#                        本机固定证书 ${LEMUNI_SECRETS:-~/.lemuni-drive-secrets}/macos-codesign.p12
+#                        （20 年自签证书「LemuniDrive Code Signing」，与发版、GitHub Secrets MACOS_CERT_P12 是同一张；
+#                        导入临时钥匙串，用完删除）→ 都没有（如 CI）才临时签名 "-"。
+#                        每次都要用同一张证书：系统给的权限、在线升级的签名核对都认证书，换证书就失效。
+#                        --sign - 强制临时签名
 #   --fp-sign <身份>     File Provider 扩展的签名身份（默认取 MACOS_FP_SIGN_IDENTITY，否则同 --sign）。
 #                        系统要加载扩展最好用带团队 ID 的苹果证书（Apple Development / Developer ID），见 docs/desktop.md §9.2
 #   --keychain <文件>    --sign 身份所在的钥匙串（临时导入证书时用，不必加进搜索列表；默认取 MACOS_SIGN_KEYCHAIN）；
@@ -41,7 +45,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MACOS="$ROOT/lemuni-drive-macos"
 CORE_SRC="$ROOT/lemuni-drive-core"
 
-SIGN="${MACOS_SIGN_IDENTITY:--}"
+SIGN="${MACOS_SIGN_IDENTITY:-}"
 FP_SIGN="${MACOS_FP_SIGN_IDENTITY:-}"
 KEYCHAIN="${MACOS_SIGN_KEYCHAIN:-}"
 FP_PROFILE=""
@@ -69,7 +73,25 @@ while [ $# -gt 0 ]; do
     *) echo "未知参数：${1}" >&2; exit 2 ;;
   esac
 done
-[ -n "$SIGN" ] || SIGN="-"
+# 没指定身份：用本机备份的固定证书（与发版同一张），导入临时钥匙串，不改搜索列表，退出时删除
+SECRETS="${LEMUNI_SECRETS:-$HOME/.lemuni-drive-secrets}"
+TMP_KC=""
+if [ -z "$SIGN" ] && [ -z "$KEYCHAIN" ] && [ -f "$SECRETS/macos-codesign.p12" ] && [ -f "$SECRETS/macos-codesign.pass" ]; then
+  TMP_KC="$(mktemp -d "${TMPDIR:-/tmp}/lemuni-kc.XXXXXX")/sign.keychain-db"
+  trap 'security delete-keychain "$TMP_KC" 2>/dev/null || true; rm -rf "$(dirname "$TMP_KC")"' EXIT
+  KC_PASS="$(uuidgen)"
+  security create-keychain -p "$KC_PASS" "$TMP_KC"
+  security set-keychain-settings -lut 21600 "$TMP_KC"
+  security unlock-keychain -p "$KC_PASS" "$TMP_KC"
+  security import "$SECRETS/macos-codesign.p12" -P "$(cat "$SECRETS/macos-codesign.pass")" -A -t cert -f pkcs12 -k "$TMP_KC" >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$TMP_KC" >/dev/null
+  SIGN="LemuniDrive Code Signing"
+  KEYCHAIN="$TMP_KC"
+fi
+if [ -z "$SIGN" ]; then
+  SIGN="-"
+  echo "注意：没有签名证书（MACOS_SIGN_IDENTITY / ${SECRETS}/macos-codesign.p12 都没有），临时签名，只能用于 CI 与自测，不能装给用户" >&2
+fi
 [ -n "$FP_SIGN" ] || FP_SIGN="$SIGN"
 if [ -n "$KEYCHAIN" ]; then
   [ -f "$KEYCHAIN" ] || { echo "钥匙串不存在：${KEYCHAIN}" >&2; exit 1; }
@@ -100,7 +122,11 @@ OUT="${OUT:-$ROOT/dist}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lemuni-macos.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+cleanup() {
+  rm -rf "$WORK"
+  if [ -n "$TMP_KC" ]; then security delete-keychain "$TMP_KC" 2>/dev/null || true; rm -rf "$(dirname "$TMP_KC")"; fi
+}
+trap cleanup EXIT
 echo "LemuniDrive ${VERSION}（构建号 ${BUILD}），输出到 ${OUT}，签名：主程序 ${SIGN}，扩展 ${FP_SIGN}"
 
 # ---------- 内核：两个架构 ----------
