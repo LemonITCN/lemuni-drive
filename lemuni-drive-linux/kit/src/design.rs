@@ -306,6 +306,7 @@ window.lmd-main headerbar {{ background: {win}; box-shadow: none; border-bottom:
 button.suggested-action {{ background: {acc}; color: #FFFFFF; border-color: transparent; box-shadow: none; text-shadow: none; }}
 button.suggested-action:hover {{ background: {acc_hover}; }}
 button.suggested-action label {{ color: #FFFFFF; }}
+button.suggested-action:disabled {{ opacity: 0.45; }}
 scale > trough > highlight, scale.horizontal > trough > highlight, scale highlight {{ background-color: {acc}; background-image: none; border-color: {acc}; }}
 check:checked, radio:checked {{ background: {acc}; border-color: {acc}; color: #FFFFFF; }}
 switch:checked {{ background: {acc}; border-color: {acc}; }}
@@ -420,6 +421,7 @@ columnview.lmd-list > listview > row > cell {{ padding: 0 10px; }}
 .lmd-share-tree list {{ background: transparent; }}
 .lmd-share-tree row {{ padding: {row_pad}px 8px; border-radius: 0; }}
 .lmd-share-tree row:hover {{ background: {surface2}; }}
+.lmd-share-tree row button.flat.lmd-expander {{ min-height: 20px; min-width: 20px; padding: 0; margin: 0; }}
 .lmd-share-bar {{ padding: 6px 10px; border-bottom: 1px solid {line}; }}
 .lmd-share-more {{ color: {ink}; }}
 .lmd-note {{ border-radius: 8px; padding: 8px 12px; }}

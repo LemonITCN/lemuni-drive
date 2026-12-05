@@ -106,6 +106,7 @@ pub fn open_dialog(text: Option<String>, origin: Option<String>) {
         let Some(d) = w.upgrade() else { return };
         if d.link.text().trim().is_empty() {
             d.link.set_text(&one_line(&t));
+            d.link.set_position(0);
             d.open();
         }
     });
@@ -138,6 +139,8 @@ impl ShareDialog {
         link.set_hexpand(true);
         link.set_width_chars(36);
         link.set_input_purpose(gtk::InputPurpose::Url);
+        // 长文本从开头显示（链接在前面）
+        link.set_position(0);
         let pwd = ui::entry("", &tr("shareopen.pwd_ph"));
         pwd.set_width_chars(10);
         pwd.set_max_width_chars(10);
@@ -165,7 +168,7 @@ impl ShareDialog {
 
         // 内容：空 / 加载中 / 目录树 / 状态（错误）
         let stack = gtk::Stack::new();
-        stack.set_size_request(-1, 320);
+        stack.set_size_request(-1, 280);
         stack.set_vexpand(true);
         let idle = ui::vbox(10);
         idle.set_valign(gtk::Align::Center);
@@ -204,7 +207,7 @@ impl ShareDialog {
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::None);
         list.set_activate_on_single_click(false);
-        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&list).vexpand(true).min_content_height(280).build();
+        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&list).vexpand(true).min_content_height(240).build();
         tree_box.append(&scroll);
         stack.add_named(&tree_box, Some("tree"));
 
@@ -682,6 +685,7 @@ impl ShareDialog {
     }
 
     fn show_state(&self, icon: &str, kind: &str, title: &str, detail: &str, actions: Vec<gtk::Button>) {
+        self.pwd.remove_css_class("error");
         self.st_icon.set_icon_name(Some(icon));
         self.st_art.remove_css_class("warn");
         self.st_art.remove_css_class("danger");
@@ -807,7 +811,8 @@ impl ShareDialog {
         t.add_css_class("heading");
         t.set_ellipsize(pango::EllipsizeMode::End);
         v.append(&t);
-        let mut meta = vec![name.clone()];
+        // 还没有分享标题时标题行就是网盘名，信息行不再重复
+        let mut meta = if title.is_empty() { Vec::new() } else { vec![name.clone()] };
         if !info.s("owner").is_empty() {
             meta.push(tr_args("shareopen.owner", &[("name", clean(&info.s("owner")))]));
         }
@@ -823,12 +828,15 @@ impl ShareDialog {
         if info.has("total_size") && info.i("total_size") >= 0 {
             meta.push(fmt::bytes(info.i("total_size")));
         }
-        let m = ui::label(&meta.join(" · "));
-        m.add_css_class("dim-label");
-        m.add_css_class("lmd-small");
-        m.add_css_class("lmd-num");
-        m.set_ellipsize(pango::EllipsizeMode::End);
-        v.append(&m);
+        if !meta.is_empty() {
+            let m = ui::label(&meta.join(" · "));
+            m.add_css_class("dim-label");
+            m.add_css_class("lmd-small");
+            m.add_css_class("lmd-num");
+            m.set_wrap(true);
+            m.set_wrap_mode(pango::WrapMode::WordChar);
+            v.append(&m);
+        }
         let mut sub = link.s("url");
         if !via.is_empty() {
             sub.push_str("  ·  ");
@@ -939,8 +947,9 @@ impl ShareDialog {
         if dir {
             let b = gtk::Button::from_icon_name(if expanded { "pan-down-symbolic" } else { "pan-end-symbolic" });
             b.add_css_class("flat");
+            b.add_css_class("lmd-expander");
             b.set_valign(gtk::Align::Center);
-            b.set_size_request(24, 24);
+            b.set_size_request(24, 20);
             let (w, p) = (self.weak(), path.to_string());
             b.connect_clicked(move |_| {
                 if let Some(d) = w.upgrade() {
