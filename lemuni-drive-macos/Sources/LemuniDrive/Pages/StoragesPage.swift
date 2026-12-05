@@ -347,9 +347,15 @@ final class LoginStateView: NSStackView {
         spacing = 5
         alignment = .centerY
         dot.image = sym("circle.fill", size: 7)
-        text.lineBreakMode = .byTruncatingTail
-        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        text.widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true
+        alignment = .firstBaseline
+        // 账号名可能很长（邮箱、手机号 + 昵称）：最多两行，按字符换行，不截断
+        text.cell?.wraps = true
+        text.cell?.isScrollable = false
+        text.lineBreakMode = .byCharWrapping
+        text.maximumNumberOfLines = 3
+        text.preferredMaxLayoutWidth = 250
+        text.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        text.widthAnchor.constraint(lessThanOrEqualToConstant: 250).isActive = true
         setViews([dot, text], in: .leading)
         set(.none)
     }
@@ -406,7 +412,7 @@ final class StorageEditor: SheetController {
         self.storage = storage
         super.init(title: storage == nil ? tr("storages.add_title", ["driver": bi(driver, "name", "name_en")]) : tr("storages.edit_title", ["name": storage!["name"].str]),
                    ok: tr("common.save"))
-        width = 680
+        width = 720
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -432,7 +438,8 @@ final class StorageEditor: SheetController {
         loginButton.bezelStyle = .rounded
         loginButton.imagePosition = .imageLeading
         loginButton.onAction { [weak self] _ in self?.login() }
-        loginBox = UI.hstack([loginButton, loginState], spacing: 10)
+        // 登录状态放在按钮下面：账号名长时有整列的宽度可以换行，不被截断
+        loginBox = UI.vstack([loginButton, loginState], spacing: 5)
         if let s = storage { savedMode = DriverForm.currentMode(driver, DriverForm.initialValues(driver["fields"].array, config: s["config"])) }
         form = DriverFormView(fields: driver["fields"].array, config: storage?["config"] ?? .null, editing: storage != nil,
                               login: hasAuth ? (key: modeField, view: loginBox) : nil)
@@ -477,6 +484,7 @@ final class StorageEditor: SheetController {
         case .cookie, .token: return "doc.on.clipboard"
         case .device: return "number.square"
         case .authorize: return "person.badge.key"
+        case .none: return "checkmark.circle"
         }
     }
 
@@ -499,6 +507,11 @@ final class StorageEditor: SheetController {
                     showError(tr("storages.field_error." + (errors[k]?.rawValue ?? "required"), ["field": f.map { bi($0) } ?? k]))
                     return
                 }
+                // 新内核：login/start 直接带上未保存的改动（换了登录方式也不必先保存）；旧内核先保存这些改动再登录
+                if DriverForm.hasModeActions(driver) {
+                    openLogin(startConfig: .object(changed))
+                    return
+                }
                 Task {
                     do {
                         _ = try await AppState.shared.api.patch("/storages/\(s["id"].int)", ["config": .object(changed)])
@@ -512,10 +525,10 @@ final class StorageEditor: SheetController {
         openLogin()
     }
 
-    private func openLogin() {
+    private func openLogin(startConfig: JSON? = nil) {
         errorLabel.isHidden = true
         let cfg = DriverForm.authPrefill(driver["fields"].array, form.values)
-        let dlg = LoginDialog(storageID: storage?["id"].int64, driver: storage == nil ? driver["id"].str : nil, config: storage == nil ? cfg : nil)
+        let dlg = LoginDialog(storageID: storage?["id"].int64, driver: storage == nil ? driver["id"].str : nil, config: storage == nil ? cfg : startConfig)
         let m = mode
         dlg.onDone = { [weak self] session, account in
             guard let self else { return }
@@ -639,7 +652,11 @@ final class LoginDialog: SheetController {
             do {
                 let api = AppState.shared.api
                 let r: JSON
-                if let id = storageID { r = try await api.post("/storages/\(id)/login/start", timeout: 60) }
+                if let id = storageID {
+                    // 编辑时表单里尚未保存的改动（例如换了登录方式）随 login/start 一起提交
+                    if let c = config, !c.object.isEmpty { r = try await api.post("/storages/\(id)/login/start", ["config": c], timeout: 60) }
+                    else { r = try await api.post("/storages/\(id)/login/start", timeout: 60) }
+                }
                 else { r = try await api.post("/storages/login/start", ["driver": JSON(driverID ?? ""), "config": config ?? [:]], timeout: 60) }
                 guard gen == generation else { return }
                 session = r["session"].str

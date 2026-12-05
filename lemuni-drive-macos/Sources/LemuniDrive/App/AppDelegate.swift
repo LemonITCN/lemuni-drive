@@ -16,7 +16,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         App.delegate = self
         L10n.set(L10n.resolve(Prefs.lang))
+        Theme.apply()
         NSApp.mainMenu = MainMenu.build()
+        Task.detached(priority: .background) { @MainActor in
+            PreviewCache.purge()
+            FileClipboard.purgeTemp()
+        }
         Task { await handle(await Boot.connect()) }
     }
 
@@ -60,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let w = MainWindowController()
             w.onCloseRequest = { [weak self] in self?.handleClose() }
             main = w
-            w.show("files", path: "/")
+            w.show("files")
         } else {
             main?.resetPages()
         }
@@ -165,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        (main?.page("files") as? FilesPage)?.save()
         AppState.shared.stopEvents()
     }
 

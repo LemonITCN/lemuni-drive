@@ -3,7 +3,8 @@ import LemuniDriveKit
 
 /// 系统菜单栏（desktop.md §6.3）：LemuniDrive、文件、编辑、显示、前往、窗口、帮助。快捷键遵循 Finder。
 enum MainMenu {
-    private static var files: FilesPage? { App.main?.current as? FilesPage }
+    private static var page: FilesPage? { App.main?.current as? FilesPage }
+    private static var files: PaneController? { page?.pane }
     /// 焦点在文本框里时不抢编辑快捷键（例如 ⌘⌫）。
     private static var editingText: Bool { NSApp.keyWindow?.firstResponder is NSText }
 
@@ -29,17 +30,28 @@ enum MainMenu {
         add(appMenu, to: bar)
 
         let file = NSMenu(title: tr("menu.file"))
+        file.addItem(NSMenuItem(tr("files.new_tab"), key: "t") {
+            if page == nil { app?.show(page: "files") }
+            page?.newTab()
+        })
         file.addItem(NSMenuItem(tr("files.new_folder"), key: "n", mods: [.command, .shift]) { files?.newFolder() })
         file.addItem(NSMenuItem(tr("files.upload_files"), key: "u") { files?.chooseUpload(folders: false) })
         file.addItem(NSMenuItem(tr("files.upload_folder"), key: "u", mods: [.command, .shift]) { files?.chooseUpload(folders: true) })
-        file.addItem(NSMenuItem(tr("files.download"), key: "d", mods: [.command, .option]) { files?.downloadSelection() })
+        file.addItem(NSMenuItem(tr("files.download"), key: "d", mods: [.command, .option]) { files?.download() })
         file.addItem(.separator())
         file.addItem(NSMenuItem(tr("files.quicklook"), key: "y") { files?.quickLook() })
         file.addItem(NSMenuItem(tr("files.get_info"), key: "i") { files?.showInfo() })
         file.addItem(NSMenuItem(tr("files.rename")) { files?.renameSelection() })
         file.addItem(NSMenuItem(tr("files.delete"), key: "\u{8}") { if !editingText { files?.deleteSelection() } })
         file.addItem(.separator())
-        file.addItem(withTitle: tr("menu.close_window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(NSMenuItem(tr("files.close_tab"), key: "w") {
+            // 主窗口有多个标签时关标签，否则关窗口
+            let key = NSApp.keyWindow
+            if key === App.mainWindow, let p = page, p.closeTab() { return }
+            key?.performClose(nil)
+        })
+        let cw = file.addItem(withTitle: tr("menu.close_window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        cw.keyEquivalentModifierMask = [.command, .shift]
         add(file, to: bar)
 
         let edit = NSMenu(title: tr("menu.edit"))
@@ -57,8 +69,17 @@ enum MainMenu {
         add(edit, to: bar)
 
         let view = NSMenu(title: tr("menu.view"))
-        view.addItem(NSMenuItem(tr("files.as_list"), key: "1") { files?.setViewMode("list") })
-        view.addItem(NSMenuItem(tr("files.as_icons"), key: "2") { files?.setViewMode("icons") })
+        view.addItem(NSMenuItem(tr("files.view_cards"), key: "1") { files?.setView("cards") })
+        view.addItem(NSMenuItem(tr("files.view_list"), key: "2") { files?.setView("list") })
+        view.addItem(.separator())
+        view.addItem(NSMenuItem(tr("files.zoom_in"), key: "=") { files?.zoom(16) })
+        view.addItem(NSMenuItem(tr("files.zoom_out"), key: "-") { files?.zoom(-16) })
+        view.addItem(.separator())
+        view.addItem(NSMenuItem(tr("files.split_toggle"), key: "\\") { page?.toggleSplit() })
+        view.addItem(NSMenuItem(tr("files.toggle_hidden"), key: ".", mods: [.command, .shift]) {
+            Prefs.showHidden.toggle()
+            Theme.apply()
+        })
         view.addItem(.separator())
         view.addItem(NSMenuItem(tr("common.refresh"), key: "r") { App.main?.reloadCurrent() })
         let sb = view.addItem(withTitle: tr("menu.toggle_sidebar"), action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
@@ -70,7 +91,6 @@ enum MainMenu {
         go.addItem(NSMenuItem(tr("files.forward"), key: "]") { files?.goForward() })
         go.addItem(NSMenuItem(tr("files.up"), key: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))) { files?.goUp() })
         go.addItem(.separator())
-        go.addItem(NSMenuItem(tr("side.all_files"), key: "a", mods: [.command, .shift]) { app?.show(page: "files", path: "/") })
         go.addItem(NSMenuItem(tr("nav.transfers"), key: "l", mods: [.command, .option]) { app?.show(page: "transfers") })
         go.addItem(NSMenuItem(tr("nav.trash")) { app?.show(page: "trash") })
         go.addItem(NSMenuItem(tr("nav.jobs")) { app?.show(page: "jobs") })
@@ -79,6 +99,9 @@ enum MainMenu {
         let win = NSMenu(title: tr("menu.window"))
         win.addItem(withTitle: tr("menu.minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(withTitle: tr("menu.zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        win.addItem(.separator())
+        win.addItem(NSMenuItem(tr("files.prev_tab"), key: "{") { page?.nextTab(-1) })
+        win.addItem(NSMenuItem(tr("files.next_tab"), key: "}") { page?.nextTab(1) })
         win.addItem(.separator())
         win.addItem(NSMenuItem(tr("menu.main_window"), key: "0") { app?.showMainWindow(nil) })
         win.addItem(withTitle: tr("menu.front"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")

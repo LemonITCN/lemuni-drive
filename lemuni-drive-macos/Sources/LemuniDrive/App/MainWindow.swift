@@ -106,14 +106,13 @@ class Page: NSViewController {
 
 /// 主窗口（desktop.md §6.1）：左侧边栏 + 右侧内容（顶部横条 + 页面），统一标题栏工具栏。
 /// 主窗口只用来「用」存储：文件、传输、回收站、定时任务；存储、挂载、远程服务器等管理页都在设置窗口里（SettingsWindowController）。
-final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate {
+final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
     let split = NSSplitViewController()
     let sidebar = SidebarController()
     let content = ContentController()
     private(set) var pages: [String: Page] = [:]
     private(set) var current: Page?
     private let actionsHost = NSStackView()
-    private var searchItem: NSSearchToolbarItem?
     private weak var navSeg: NSSegmentedControl?
     var onCloseRequest: (() -> Void)?
 
@@ -128,16 +127,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         super.init(window: w)
         w.delegate = self
         let sideItem = NSSplitViewItem(sidebarWithViewController: sidebar)
-        sideItem.minimumThickness = 190
-        sideItem.maximumThickness = 320
+        sideItem.minimumThickness = 220
+        sideItem.maximumThickness = 340
+        // 侧栏保持自己的宽度：内容区变窄（分屏）时不挤侧栏
+        sideItem.holdingPriority = .init(260)
         sideItem.canCollapse = true
         let contentItem = NSSplitViewItem(viewController: content)
         contentItem.minimumThickness = 560
         split.addSplitViewItem(sideItem)
         split.addSplitViewItem(contentItem)
-        split.splitView.autosaveName = offscreen ? nil : "LemuniDrive.split"
+        split.splitView.autosaveName = offscreen ? nil : "LemuniDrive.split.v2"
         w.contentViewController = split
         w.setContentSize(NSSize(width: 1180, height: 740))
+        // 侧栏宽 248（design.md §2）；用户拖过后按自动保存的宽度
+        if offscreen || UserDefaults.standard.object(forKey: "NSSplitView Subview Frames LemuniDrive.split.v2") == nil {
+            split.splitView.setPosition(248, ofDividerAt: 0)
+        }
         let tb = NSToolbar(identifier: offscreen ? "LemuniDrive.toolbar.offscreen" : "LemuniDrive.toolbar")
         tb.delegate = self
         tb.displayMode = .iconOnly
@@ -149,7 +154,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             w.setFrameAutosaveName("LemuniDrive.main")
             if !w.setFrameUsingName("LemuniDrive.main") { w.center() }
         }
-        sidebar.onSelect = { [weak self] id, payload in self?.show(id, path: payload) }
+        sidebar.onOpen = { [weak self] path, newTab in
+            guard let self else { return }
+            let fp = self.page("files") as! FilesPage
+            if self.current !== fp { self.show("files") }
+            fp.openStorage(path, newTab: newTab)
+        }
+        sidebar.onPage = { [weak self] id in self?.show(id) }
         App.main = self
         App.mainWindow = w
         AppState.shared.changed.on(self) { [weak self] in self?.refreshChrome() }
@@ -182,9 +193,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             content.host(p)
         }
         // 不依赖 viewWillAppear：离屏自测时窗口不上屏，视图不会收到出现通知
-        if !p.loaded && !(p is FilesPage && path != nil) { p.loaded = true; p.reload() }
+        if !p.loaded { p.loaded = true; p.reload() }
         if let fp = p as? FilesPage, let path { fp.navigate(path) }
-        sidebar.select(id: id, path: (p as? FilesPage)?.path)
+        if let fp = p as? FilesPage { sidebar.select(path: fp.path) } else { sidebar.select(page: id) }
         refreshToolbar()
     }
 
@@ -195,7 +206,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         let id = current?.pageID ?? "files"
         pages.removeAll()
         current = nil
-        show(id, path: id == "files" ? "/" : nil)
+        show(id)
     }
 
     func refreshToolbar() {
@@ -203,33 +214,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         window?.title = p.pageTitle
         window?.subtitle = p.subtitle
         actionsHost.setViews(p.actions, in: .leading)
-        navSeg?.isEnabled = p is FilesPage
-        if let s = searchItem {
-            s.searchField.isEnabled = p.searchable
-            s.searchField.placeholderString = p.searchable ? tr("files.search_placeholder") : ""
-            if !p.searchable { s.searchField.stringValue = "" }
-        }
+        let pane = (p as? FilesPage)?.pane
+        navSeg?.isEnabled = pane != nil
+        navSeg?.setEnabled(pane?.canGoBack ?? false, forSegment: 0)
+        navSeg?.setEnabled(pane?.canGoForward ?? false, forSegment: 1)
     }
 
     func refreshChrome() {
         sidebar.reload()
         content.refreshBanners()
-        if current?.pageID == "files" { window?.subtitle = current?.subtitle ?? "" }
     }
 
-    func focusSearch() {
-        guard let s = searchItem, current?.searchable == true else { return }
-        window?.makeFirstResponder(s.searchField)
-    }
+    func focusSearch() { (current as? FilesPage)?.focusSearch() }
 
     // MARK: 工具栏
 
     private static let actionsID = NSToolbarItem.Identifier("actions")
-    private static let searchID = NSToolbarItem.Identifier("search")
     private static let navID = NSToolbarItem.Identifier("nav")
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, Self.navID, .flexibleSpace, Self.actionsID, Self.searchID]
+        [.toggleSidebar, .sidebarTrackingSeparator, Self.navID, .flexibleSpace, Self.actionsID]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
@@ -247,23 +251,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             seg.setToolTip(tr("files.back"), forSegment: 0)
             seg.setToolTip(tr("files.forward"), forSegment: 1)
             seg.onAction { [weak self] s in
-                guard let f = self?.current as? FilesPage, let seg = s as? NSSegmentedControl else { return }
+                guard let f = (self?.current as? FilesPage)?.pane, let seg = s as? NSSegmentedControl else { return }
                 seg.selectedSegment == 0 ? f.goBack() : f.goForward()
             }
             navSeg = seg
             it.view = seg
             it.label = tr("files.back")
-            return it
-        case Self.searchID:
-            let it = NSSearchToolbarItem(itemIdentifier: id)
-            it.searchField.delegate = self
-            it.searchField.sendsSearchStringImmediately = false
-            it.searchField.sendsWholeSearchString = true
-            it.searchField.onAction { [weak self] s in
-                guard let f = s as? NSSearchField else { return }
-                self?.current?.search(f.stringValue)
-            }
-            searchItem = it
             return it
         default:
             return nil

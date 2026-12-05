@@ -389,7 +389,7 @@ enum Dialog {
         let b = a.addButton(withTitle: ok)
         if danger { b.hasDestructiveAction = true }
         a.addButton(withTitle: tr("common.cancel"))
-        return await run(a, window) == .alertFirstButtonReturn
+        return await runAlert(a, window) == .alertFirstButtonReturn
     }
 
     static func prompt(_ title: String, _ message: String = "", value: String = "", placeholder: String = "", ok: String, secure: Bool = false,
@@ -405,7 +405,7 @@ enum Dialog {
         a.addButton(withTitle: ok)
         a.addButton(withTitle: tr("common.cancel"))
         a.window.initialFirstResponder = f
-        guard await run(a, window) == .alertFirstButtonReturn else { return nil }
+        guard await runAlert(a, window) == .alertFirstButtonReturn else { return nil }
         return f.stringValue
     }
 
@@ -415,11 +415,11 @@ enum Dialog {
         a.messageText = title
         a.informativeText = message
         for b in buttons { a.addButton(withTitle: b) }
-        let r = await run(a, window)
+        let r = await runAlert(a, window)
         return r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
     }
 
-    private static func run(_ a: NSAlert, _ window: NSWindow?) async -> NSApplication.ModalResponse {
+    static func runAlert(_ a: NSAlert, _ window: NSWindow?) async -> NSApplication.ModalResponse {
         if let w = window ?? NSApp.keyWindow, w.isVisible {
             return await withCheckedContinuation { c in a.beginSheetModal(for: w) { c.resume(returning: $0) } }
         }

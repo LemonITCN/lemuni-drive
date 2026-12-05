@@ -252,6 +252,27 @@ final class FmtTests: XCTestCase {
         XCTAssertEqual(DriverForm.help(driver["fields"].array[2], english: false), "", "没有说明时为空（不显示「i」）")
     }
 
+    func testLoginKindFromModeActions() {
+        // 内核给了 auth.mode_actions 时按它，不再按方式名推断（docs/design.md 本批契约）
+        let driver: JSON = ["auth": ["modes": ["scan", "browser", "ck", "tk", "dev", "oauth", "keys"], "mode_field": "login_mode",
+                                     "mode_actions": ["scan": "qrcode", "browser": "webview", "ck": "paste_cookie", "tk": "paste_token",
+                                                      "dev": "device", "oauth": "authorize", "keys": "none"]],
+                            "fields": [["key": "login_mode", "type": "select", "options": [["value": "scan"], ["value": "keys"]]]]]
+        XCTAssertTrue(DriverForm.hasModeActions(driver))
+        XCTAssertFalse(DriverForm.hasModeActions(["auth": ["modes": ["x"]]]))
+        let kind = { (m: String) in DriverForm.loginKind(driver, mode: m) }
+        XCTAssertEqual(kind("scan"), .qrcode)
+        XCTAssertEqual(kind("browser"), .webview)
+        XCTAssertEqual(kind("ck"), .cookie)
+        XCTAssertEqual(kind("tk"), .token)
+        XCTAssertEqual(kind("dev"), .device)
+        XCTAssertEqual(kind("oauth"), .authorize)
+        XCTAssertEqual(kind("keys"), .none)
+        XCTAssertEqual(kind("qr_unknown"), .qrcode, "表里没有的方式退回按名字推断")
+        XCTAssertTrue(DriverForm.needsInteractiveAuth(driver, ["login_mode": "scan"]))
+        XCTAssertFalse(DriverForm.needsInteractiveAuth(driver, ["login_mode": "keys"]), "none 不需要交互登录")
+    }
+
     func testExtensionSocketArgs() {
         // 默认不让守护进程另开 socket（扩展直接连数据目录里的 daemon.sock）；只有开发时用 LEMUNI_EXTRA_SOCKET 指定
         XCTAssertNil(DaemonPaths.extraSocketOverride(env: [:]))

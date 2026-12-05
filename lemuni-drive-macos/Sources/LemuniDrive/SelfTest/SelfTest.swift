@@ -31,6 +31,10 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
         let st = AppState.shared
         st.use(dataDir: data.path)
+        // 偏好用临时的域：不碰用户的偏好（标签页、外观等）
+        let suite = "cn.lemonit.lemunidrive.selftest"
+        UserDefaults().removePersistentDomain(forName: suite)
+        if let d = UserDefaults(suiteName: suite) { Prefs.d = d }
         var fatal = ""
         L10n.set("zh-CN")
         if st.corePath == nil {
@@ -62,6 +66,8 @@ enum SelfTest {
         }
         writeReport(fatal: fatal)
         try? FileManager.default.removeItem(at: data)
+        try? FileManager.default.removeItem(at: PreviewCache.dir)
+        UserDefaults().removePersistentDomain(forName: suite)
         let ok = fatal.isEmpty && shots.allSatisfy(\.ok) && L10n.missing().values.allSatisfy(\.isEmpty) && L10n.unknown.isEmpty
         print("selftest: \(shots.filter(\.ok).count)/\(shots.count) 张图，输出 \(out.path)" + (fatal.isEmpty ? "" : "，失败：\(fatal)"))
         exit(ok ? 0 : 1)
@@ -105,6 +111,10 @@ enum SelfTest {
         try write(ws, "Code/build.sh", text("#!/bin/sh\necho build\n"))
         try write(ws, "Installer.zip", Data(repeating: 0x5A, count: 2_400_000))
         try write(ws, "Presentation.key", Data(repeating: 0x11, count: 860_000))
+        try write(ws, "Contract.pdf", Data(repeating: 0x25, count: 340_000))
+        try write(ws, "Song.mp3", Data(repeating: 0x33, count: 4_200_000))
+        try write(ws, ".hidden-config", text("secret=1\n"))
+        try FileManager.default.createDirectory(at: ws.appendingPathComponent("Empty"), withIntermediateDirectories: true)
         try write(ar, "2025/summary.pdf", Data(repeating: 0x25, count: 120_000))
         _ = try await api.patch("/settings", ["local_allowed_roots": JSON([data.appendingPathComponent("sample").path])])
         _ = try await api.post("/storages", ["name": "Workspace", "driver": "local", "config": ["root": JSON(ws.path)]])
@@ -207,7 +217,6 @@ enum SelfTest {
         _ = win.contentView
         // 整个窗口（含标题栏工具栏）：取主题框架视图
         let frame = win.contentView?.superview ?? win.contentView!
-        Prefs.d.set("list", forKey: "file_view")
 
         func page(_ id: String, path: String? = nil, name: String) async {
             w.show(id, path: path)
@@ -219,21 +228,115 @@ enum SelfTest {
             await snapshot(frame, name, window: win)
         }
 
-        await page("files", path: "/", name: "01-files-root")
-        await page("files", path: "/Workspace", name: "02-files-list")
-        if let f = w.page("files") as? FilesPage {
-            f.setViewMode("icons")
+        Prefs.defaultView = "cards"
+        ViewMemory.reset()
+        await page("files", path: "/Workspace", name: "01-files-cards")
+        if let f = w.page("files") as? FilesPage, let pane = f.pane {
+            func shot(_ name: String, _ ms: UInt64 = 300) async {
+                _ = await wait { f.ready }
+                await settle(ms)
+                win.layoutIfNeeded()
+                await snapshot(frame, name, window: win)
+            }
+            pane.setView("list")
+            await shot("02-files-list")
+            pane.setView("cards")
+            pane.setCardSize(96)
+            await shot("03-files-cards-small")
+            pane.setCardSize(232)
+            await shot("03b-files-cards-large")
+            pane.navigate("/Workspace/Photos")
+            _ = await wait { f.ready }
+            pane.setCardSize(176)
+            _ = await wait(20) { ThumbCache.shared.idle }
+            await shot("03c-files-photos", 500)
+            pane.navigate("/Workspace")
+            _ = await wait { f.ready }
+            pane.setCardSize(148)
+            pane.setView("list")
+            pane.searchFor("o")
+            await shot("04-files-search", 400)
+            pane.navigate("/Workspace/Empty")
+            await shot("04b-files-empty")
+            pane.navigate("/Workspace/No Such Folder")
+            await shot("04c-files-error")
+            // 加载骨架（卡片 / 列表）与「仍在读取」
+            pane.navigate("/Workspace")
+            _ = await wait { f.ready }
+            pane.setView("cards")
+            pane.showSkeleton()
+            await settle(150)
+            await snapshot(frame, "04d-skeleton-cards", window: win)
+            pane.setView("list")
+            pane.showSkeleton()
+            pane.showSlowForTest()
+            await settle(150)
+            await snapshot(frame, "04e-skeleton-list-slow", window: win)
+            pane.setView("cards")
+            pane.reload()
+            _ = await wait { f.ready }
+            // 两个标签 + 左右分屏（左卡片、右列表）
+            f.newTab(path: "/Archive/Documents")
+            _ = await wait { f.ready }
+            f.selectTab(0)
+            f.toggleSplit()
+            if let right = f.pane {
+                right.navigate("/Archive")
+                _ = await wait { f.ready }
+                right.setView("list")
+            }
+            await shot("04f-files-split-tabs", 400)
+            f.toggleSplit()
+            let p2 = f.pane ?? pane
+            // 账号型存储：第一层是存储桶（内核还没有账号型驱动时用固定数据画）
+            let account: JSON = ["name": "Tencent Cloud", "path": "/Tencent Cloud", "kind": "storage", "driver": "cos_account", "status": "ok", "is_dir": true]
+            let roots = AppState.shared.rootEntries
+            AppState.shared.rootEntries = roots + [account]
+            w.sidebar.setInfo("/Tencent Cloud", ["buckets": 4])
+            w.sidebar.reload(force: true)
+            let rows: [(String, String, String, String)] = [
+                ("media-assets-1250000000", "ap-guangzhou", "STANDARD", "2024-03-18T09:12:00Z"),
+                ("backup-cold-1250000000", "ap-shanghai", "ARCHIVE", "2023-11-02T16:40:00Z"),
+                ("logs-1250000000", "ap-beijing", "STANDARD_IA", "2025-06-21T02:05:00Z"),
+                ("web-static-1250000000", "ap-hongkong", "STANDARD", "2026-01-09T11:30:00Z"),
+            ]
+            var buckets: [JSON] = []
+            for r in rows {
+                var e: JSON = ["is_dir": true, "size": 0]
+                e["name"] = JSON(r.0)
+                e["path"] = JSON("/Tencent Cloud/" + r.0)
+                var x: JSON = [:]
+                x["region"] = JSON(r.1)
+                x["storage_class"] = JSON(r.2)
+                x["created"] = JSON(r.3)
+                e["extra"] = x
+                buckets.append(e)
+            }
+            p2.setView("cards")
+            p2.showFixture(path: "/Tencent Cloud", entries: buckets)
+            w.sidebar.select(path: "/Tencent Cloud")
             await settle(300)
-            await snapshot(frame, "03-files-icons", window: win)
-            f.setViewMode("list")
-            f.navigate("/Workspace/Photos")
-            _ = await wait { f.ready }
+            await snapshot(frame, "04g-files-buckets", window: win)
+            p2.setView("list")
             await settle(200)
-            f.search("o")
-            _ = await wait { f.ready }
-            await settle(400)
-            await snapshot(frame, "04-files-search", window: win)
-            f.navigate("/Workspace")
+            await snapshot(frame, "04h-files-buckets-list", window: win)
+            AppState.shared.rootEntries = roots
+            w.sidebar.reload(force: true)
+            // 用户自定义外观：海蓝 + 紧凑 + 不显示扩展名
+            Prefs.accent = .ocean
+            Prefs.density = "compact"
+            Prefs.showExtensions = false
+            Theme.apply()
+            p2.navigate("/Workspace/Documents")
+            p2.setView("list")
+            await shot("04i-files-custom-compact", 400)
+            p2.setView("cards")
+            await shot("04j-files-custom-cards", 300)
+            Prefs.accent = .lime
+            Prefs.density = "comfortable"
+            Prefs.showExtensions = true
+            Theme.apply()
+            p2.navigate("/Workspace")
             _ = await wait { f.ready }
             if let e = (try? await AppState.shared.local.get("/fs/stat", ["path": "/Workspace/Documents/Q4 Report.md"])) {
                 await sheet(InfoSheet(entry: e), "05-file-info")
@@ -241,6 +344,7 @@ enum SelfTest {
             await sheet(ShareSheet(paths: ["/Workspace/Documents/Q4 Report.md"]), "05b-share")
             await sheet(RemotePicker(title: tr("files.copy_to"), start: "/Archive", ok: tr("files.copy")), "05c-folder-picker", wait: 900)
         }
+        await clipboardCheck()
         await page("transfers", name: "06-transfers")
         await page("trash", name: "07-trash")
         await page("jobs", name: "08-jobs")
@@ -281,6 +385,7 @@ enum SelfTest {
         }
         await tab("audit", name: "14-settings-audit")
         await tab("general", name: "15-settings-general")
+        await tab("appearance", name: "15a-settings-appearance")
         await tab("advanced", name: "15b-settings-advanced")
         await tab("server", name: "15c-settings-server")
         let wiz = SetupWizard()
@@ -305,6 +410,54 @@ enum SelfTest {
         sw.refreshBanners()
         swin.close()
         win.close()
+    }
+
+    /// 复制粘贴（design.md §7），不出图只记结果：
+    ///   存储 → 访达：私有剪贴板里的条目带 LemuniDrive 类型，读 public.file-url 时才下载（文件与文件夹）；
+    ///   存储 → 存储：粘贴走 /fs/copy，目标里出现副本。用私有剪贴板，不碰用户的剪贴板。
+    static func clipboardCheck() async {
+        let name = "07z-clipboard"
+        let api = AppState.shared.local
+        let pb = NSPasteboard(name: .init("cn.lemonit.lemunidrive.selftest." + UUID().uuidString))
+        defer { pb.releaseGlobally() }
+        guard let f = try? await api.get("/fs/stat", ["path": "/Workspace/Documents/Budget 2027.csv"]),
+              let d = try? await api.get("/fs/stat", ["path": "/Workspace/Code"]) else { fail(name, "stat failed"); return }
+        FileClipboard.write([f, d], cut: false, api: api, to: pb)
+        guard let got = FileClipboard.entries(pb), got.entries.map({ $0["path"].str }) == [f["path"].str, d["path"].str], !got.cut else {
+            fail(name, "entry type missing"); return
+        }
+        guard (pb.types ?? []).contains(.fileURL) else { fail(name, "file-url not promised"); return }
+        let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard urls.count == 2,
+              let csv = try? String(contentsOf: urls[0], encoding: .utf8), csv.hasPrefix("month,amount"),
+              FileManager.default.fileExists(atPath: urls[1].appendingPathComponent("main.go").path) else {
+            fail(name, "lazy files not provided: \(urls.map(\.path))"); return
+        }
+        for u in urls { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }
+        let n = await FileOps.transfer([f], to: "/Archive", move: false, api: api, window: nil)
+        // 跨存储的复制由内核转为传输任务：等它完成
+        var copied = false
+        for _ in 0..<100 where n == 1 && !copied {
+            copied = (try? await api.get("/fs/stat", ["path": "/Archive/Budget 2027.csv"])) != nil
+            if !copied { await settle(100) }
+        }
+        guard copied else { fail(name, "fs/copy paste failed (started \(n))"); return }
+        _ = try? await api.post("/fs/delete", ["path": "/Archive/Budget 2027.csv"])
+        // 访达 → 存储：剪贴板里的本机文件作为 upload 传输任务上传
+        let local = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lmd-paste-\(UUID().uuidString.prefix(8)).txt")
+        try? Data("pasted from Finder\n".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        pb.clearContents()
+        pb.writeObjects([local as NSURL])
+        let msg = await FileClipboard.paste(into: "/Archive", api: api, existing: nil, window: nil, from: pb)
+        var uploaded = false
+        for _ in 0..<100 where !msg.isEmpty && !uploaded {
+            uploaded = (try? await api.get("/fs/stat", ["path": "/Archive/" + local.lastPathComponent])) != nil
+            if !uploaded { await settle(100) }
+        }
+        guard uploaded else { fail(name, "upload paste failed: \(msg)"); return }
+        _ = try? await api.post("/fs/delete", ["path": JSON("/Archive/" + local.lastPathComponent)])
+        shots.append(Shot(name: name, file: "", ok: true, error: "", ms: 0))
     }
 
     private static var sheetWindows: [ObjectIdentifier: NSWindow] = [:]
@@ -345,13 +498,27 @@ enum SelfTest {
             }
             if id == "baidu" {
                 if !mf.isEmpty { e.form.set(mf, .string(modes.first ?? "")) }
-                e.simulateLogin(account: "lemuni_demo")
+                e.simulateLogin(account: "lemuni_demo_account_with_a_rather_long_name@example.com")
                 await sheet(e, "09c-storage-baidu-signed-in", reuse: true)
                 // 已有存储登录过期：状态显示「需要重新登录」
                 let expired: JSON = ["id": 0, "name": "baidu", "driver": "baidu", "status": "auth_expired",
                                      "config": ["login_mode": JSON(modes.first ?? ""), "cookie": ["set": true], "root_path": "/"]]
                 await sheet(StorageEditor(driver: d, storage: expired), "09c-storage-baidu-expired")
             }
+        }
+        // 内核给了 auth.mode_actions：登录按钮文字与图标按它（这里用固定数据，内核还没有该键时也能看到效果）
+        if var d = drivers.first(where: { $0["id"].str == "baidu" }) {
+            let mf = d["auth"]["mode_field"].str
+            let modes = d["fields"].array.first { $0["key"].str == mf }?["options"].array.map { $0["value"].str } ?? []
+            var actions: [String: JSON] = [:]
+            for (i, m) in modes.enumerated() { actions[m] = JSON(["paste_token", "webview", "qrcode", "paste_cookie"][i % 4]) }
+            var auth = d["auth"]
+            auth["mode_actions"] = .object(actions)
+            d["auth"] = auth
+            let e = StorageEditor(driver: d, storage: nil)
+            _ = e.view
+            if let first = modes.first, !mf.isEmpty { e.form.set(mf, .string(first)) }
+            await sheet(e, "09n-storage-mode-actions")
         }
         // 编辑已有存储（本机目录）
         if let st = (try? await AppState.shared.local.get("/storages"))?.items.first(where: { $0["name"].str == "Workspace" }),
