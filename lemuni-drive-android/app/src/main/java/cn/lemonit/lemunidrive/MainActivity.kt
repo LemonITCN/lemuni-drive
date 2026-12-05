@@ -18,6 +18,7 @@ import cn.lemonit.lemunidrive.transfer.TransferService
 import cn.lemonit.lemunidrive.transfer.TasksRepo
 import cn.lemonit.lemunidrive.ui.Dest
 import cn.lemonit.lemunidrive.ui.files.ShareInbox
+import cn.lemonit.lemunidrive.ui.shares.ShareLinkInbox
 import cn.lemonit.lemunidrive.ui.LemuniApp
 import cn.lemonit.lemunidrive.ui.theme.LemuniTheme
 
@@ -53,6 +54,8 @@ class MainActivity : ComponentActivity() {
         if (i?.getStringExtra(EXTRA_OPEN) == OPEN_TRANSFERS) openRequest = Dest.TRANSFERS
         // 从其他应用分享进来的文件：回到文件页，底部出现「上传到这里」
         if (ShareInbox.accept(i)) openRequest = Dest.FILES
+        // 分享进来的文字（不带文件）：含网盘分享链接时直接打开「打开分享链接」页（主界面识别后决定）
+        else ShareLinkInbox.accept(i)
     }
 
     companion object {

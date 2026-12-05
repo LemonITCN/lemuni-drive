@@ -39,6 +39,13 @@ object Paths {
         return nb == "/" || na == nb || na.startsWith("$nb/")
     }
 
+    /** a 是否是 b 的上级目录（严格上级，不含 b 本身）。 */
+    fun isAncestor(a: String, b: String): Boolean {
+        val na = normalize(a)
+        val nb = normalize(b)
+        return na != nb && (na == "/" || nb.startsWith("$na/"))
+    }
+
     /** 文件名能否用作统一路径的一段（不含 / 、控制字符，不是 . 或 ..）。 */
     fun validName(n: String): Boolean =
         n.isNotBlank() && n != "." && n != ".." && !n.contains('/') && !n.contains('\\') && n.none { it.code < 0x20 || it.code == 0x7f }

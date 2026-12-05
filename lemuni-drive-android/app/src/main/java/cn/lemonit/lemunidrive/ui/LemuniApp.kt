@@ -64,7 +64,23 @@ import cn.lemonit.lemunidrive.ui.common.Toasts
 import cn.lemonit.lemunidrive.ui.files.FilesScreen
 import cn.lemonit.lemunidrive.ui.files.SPLIT_MIN_WIDTH
 import cn.lemonit.lemunidrive.ui.files.FilesViewModel
+import cn.lemonit.lemunidrive.ui.files.PrefsStore
 import cn.lemonit.lemunidrive.ui.files.Workspace
+import cn.lemonit.lemunidrive.ui.shares.KernelShareSource
+import cn.lemonit.lemunidrive.ui.shares.ShareBrowser
+import cn.lemonit.lemunidrive.ui.shares.ShareLinkInbox
+import cn.lemonit.lemunidrive.ui.shares.ShareSaveDialogFrame
+import cn.lemonit.lemunidrive.ui.shares.ShareSavePage
+import cn.lemonit.lemunidrive.ui.shares.ShareSource
+import cn.lemonit.lemunidrive.logic.ShareText
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import cn.lemonit.lemunidrive.ui.settings.SettingsHub
 import cn.lemonit.lemunidrive.ui.settings.SettingsPage
 import cn.lemonit.lemunidrive.ui.storages.StorageRequests
@@ -126,6 +142,7 @@ fun MainLayout(
     onOpenHandled: () -> Unit = {},
     initialDest: Dest = Dest.FILES,
     drawerOpen: Boolean = false,
+    shareSource: ShareSource = KernelShareSource,
 ) {
     var dest by rememberSaveable { mutableStateOf(initialDest) }
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -141,6 +158,28 @@ fun MainLayout(
     val active = local.count { it.active } + tasks.count { it.active }
     val drawer = rememberDrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    // 「打开分享链接」（docs/spec.md §8.4）：菜单 / 快捷键 / 粘贴 / 系统分享进来的文字
+    val ctx = LocalContext.current
+    val shareStore = remember { PrefsStore(ctx, "shares") }
+    var shareState by remember { mutableStateOf<ShareBrowser?>(null) }
+    fun openShare(text: String) {
+        shareState = ShareBrowser(scope, shareSource, shareStore, { ws.storages }, text, { ws.pane.path }).also { if (text.isNotBlank()) it.open() }
+    }
+    val shareReq = ShareLinkInbox.request
+    LaunchedEffect(shareReq) {
+        val r = shareReq ?: return@LaunchedEffect
+        ShareLinkInbox.request = null
+        if (!r.check) {
+            openShare(r.text); return@LaunchedEffect
+        }
+        // 先只解析文本（不联网），识别到链接才打开
+        val links = if (ShareText.mightContainLink(r.text)) runCatching { shareSource.parse(r.text) }.getOrDefault(emptyList()) else emptyList()
+        if (links.isNotEmpty()) openShare(r.text) else Toasts.show(ctx.getString(R.string.shares_no_link_in_text))
+    }
+    fun closeShare() {
+        shareState = null
+    }
 
     BackHandler(enabled = dest != Dest.FILES) { dest = Dest.FILES }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
@@ -165,7 +204,14 @@ fun MainLayout(
         )
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
+            // Ctrl+Shift+O（接键盘时；与桌面端 ⌘⇧O / Ctrl+Shift+O 一致）
+            if (ev.type == KeyEventType.KeyDown && (ev.isCtrlPressed || ev.isMetaPressed) && ev.isShiftPressed && ev.key == Key.O) {
+                ShareLinkInbox.openBlank(); true
+            } else false
+        },
+    ) {
         val windowW = maxWidth
         // 平板 / 折叠屏可分屏；窗口不够宽（折叠屏展开）时分屏期间侧栏收进抽屉，把宽度让给两个窗格
         val canSplit = permanentSidebar && windowW >= SPLIT_MIN_WIDTH
@@ -204,6 +250,28 @@ fun MainLayout(
                     drawerContent = { ModalDrawerSheet(drawerContainerColor = Lemuni.colors.side, modifier = Modifier.width(280.dp)) { sidebar(Modifier.safeDrawingPadding(), 280.dp) } },
                 ) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) { content() }
+                }
+            }
+            val share = shareState
+            if (share != null) {
+                val onAdd = {
+                    closeShare()
+                    settingsPage = SettingsPage.STORAGES; StorageRequests.add = true; go(Dest.SETTINGS)
+                }
+                val onSaved: (cn.lemonit.lemunidrive.core.Task) -> Unit = {
+                    closeShare()
+                    Toasts.show(ctx.getString(R.string.shares_started))
+                    go(Dest.TRANSFERS)
+                    scope.launch { runCatching { TasksRepo.refresh(); TasksRepo.pollWhileActive() } }
+                }
+                if (permanentSidebar) {
+                    ShareSaveDialogFrame(onDismiss = { closeShare() }) { m -> ShareSavePage(share, { closeShare() }, onAdd, onSaved, m) }
+                } else {
+                    // 手机：全屏页面
+                    BackHandler { if (share.picking) share.cancelPick() else closeShare() }
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Lemuni.colors.win) {
+                        ShareSavePage(share, { closeShare() }, onAdd, onSaved, Modifier.fillMaxSize().safeDrawingPadding())
+                    }
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp))

@@ -64,6 +64,16 @@ fun Api.tasks(state: String? = null, limit: Int = 100): List<Task> = get("/tasks
 fun Api.cancelTask(id: String) { post("/tasks/${enc(id)}/cancel") }
 fun Api.retryTask(id: String) { post("/tasks/${enc(id)}/retry") }
 
+// ---- 分享链接（docs/spec.md §8.4）----
+/** 只解析文本，不联网。 */
+fun Api.parseShares(text: String): List<ShareLink> = post("/shares/parse", jsonOf("text" to text))["links"].arr.map(ShareLink::from)
+
+/** 打开别人的分享并列出一层（或按 depth 递归）。 */
+fun Api.inspectShare(r: ShareInspectRequest): ShareInspect = ShareInspect.from(post("/shares/inspect", r.toJson()))
+
+/** 转存：立即返回 share_save 传输任务。 */
+fun Api.saveShare(r: ShareSaveRequest): Task = Task.from(post("/shares/save", r.toJson())["task"])
+
 // ---- 回收站 ----
 fun Api.trash(cursor: String? = null, storage: String? = null): Page<TrashItem> {
     val r = get("/trash", mapOf("cursor" to cursor, "storage" to storage, "limit" to 200))
