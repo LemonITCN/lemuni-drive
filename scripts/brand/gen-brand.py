@@ -11,7 +11,7 @@
   lemuni-drive-windows/.../LemuniDrive.ico    16–256 多尺寸
   lemuni-drive-linux/packaging/cn.lemonit.LemuniDrive.svg 与托盘位图 tray-<尺寸>.argb
   lemuni-drive-web/public/favicon.svg 与 src/components/brand/Logo.vue
-  lemuni-drive-windows/LemuniDrive/Theme/BrandMark.g.cs（界面里画品牌标）
+  lemuni-drive-windows/LemuniDrive/Theme/BrandMark.g.cs（界面里画品牌标，类 LemuniDrive.BrandMark）
   lemuni-drive-android/.../ic_launcher_foreground.xml、ic_launcher_background.xml、ic_launcher_monochrome.xml、ic_logo.xml
 
 依赖：rsvg-convert、magick（ImageMagick）、iconutil（macOS 自带）。用法：python3 scripts/brand/gen-brand.py
@@ -202,7 +202,7 @@ const uid = `lg${Math.random().toString(36).slice(2, 8)}`
           % (BG_TOP[1:], BG_BOTTOM[1:], GLYPH, agrad(GRAD_FROM[0], GRAD_FROM[1], GRAD_TO[0], GRAD_TO[1])))
     # Windows 界面里画品牌标用的图形常量
     write("lemuni-drive-windows/LemuniDrive/Theme/BrandMark.g.cs", """// 由 scripts/brand/gen-brand.py 生成，改图标请改那里。
-namespace LemuniDrive.Theme;
+namespace LemuniDrive;
 
 /// <summary>品牌标图形（1024 画布）：深色微渐变圆角底 + 黄绿渐变云朵，正中镂空鼠标箭头。</summary>
 internal static class BrandMark

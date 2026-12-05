@@ -1,5 +1,5 @@
 // 由 scripts/brand/gen-brand.py 生成，改图标请改那里。
-namespace LemuniDrive.Theme;
+namespace LemuniDrive;
 
 /// <summary>品牌标图形（1024 画布）：深色微渐变圆角底 + 黄绿渐变云朵，正中镂空鼠标箭头。</summary>
 internal static class BrandMark

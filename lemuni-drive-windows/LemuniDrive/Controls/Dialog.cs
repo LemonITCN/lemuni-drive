@@ -193,19 +193,19 @@ internal static class AppIcon
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            var s = px / LemuniDrive.Theme.BrandMark.Size;
+            var s = px / BrandMark.Size;
             dc.PushTransform(new ScaleTransform(s, s));
-            var bg = new LinearGradientBrush(Colors2.Parse(LemuniDrive.Theme.BrandMark.BgTop), Colors2.Parse(LemuniDrive.Theme.BrandMark.BgBottom), 90);
-            var r = LemuniDrive.Theme.BrandMark.Radius;
+            var bg = new LinearGradientBrush(Colors2.Parse(BrandMark.BgTop), Colors2.Parse(BrandMark.BgBottom), 90);
+            var r = BrandMark.Radius;
             dc.DrawRoundedRectangle(bg, null, new Rect(0, 0, 1024, 1024), r, r);
             var fg = new LinearGradientBrush
             {
                 MappingMode = BrushMappingMode.Absolute,
-                StartPoint = new Point(LemuniDrive.Theme.BrandMark.GradX1, LemuniDrive.Theme.BrandMark.GradY1),
-                EndPoint = new Point(LemuniDrive.Theme.BrandMark.GradX2, LemuniDrive.Theme.BrandMark.GradY2),
+                StartPoint = new Point(BrandMark.GradX1, BrandMark.GradY1),
+                EndPoint = new Point(BrandMark.GradX2, BrandMark.GradY2),
             };
-            foreach (var (o, c) in LemuniDrive.Theme.BrandMark.Stops) fg.GradientStops.Add(new GradientStop(Colors2.Parse(c), o));
-            dc.DrawGeometry(fg, null, Geometry.Parse(LemuniDrive.Theme.BrandMark.Glyph));
+            foreach (var (o, c) in BrandMark.Stops) fg.GradientStops.Add(new GradientStop(Colors2.Parse(c), o));
+            dc.DrawGeometry(fg, null, Geometry.Parse(BrandMark.Glyph));
             if (badge) dc.DrawEllipse(new SolidColorBrush(Colors2.Parse("#e5484d")), new Pen(Brushes.White, 48), new Point(832, 192), 160, 160);
             dc.Pop();
         }
