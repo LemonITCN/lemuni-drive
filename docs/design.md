@@ -71,7 +71,7 @@
 
 - ⌘C / Ctrl+C：复制选中条目；⌘X 剪切；⌘V 粘贴到当前目录；⌥⌘C 复制路径（统一路径，文本）。
 - 存储 → 存储：粘贴时调 /fs/copy（剪切为 /fs/move），跨存储或大文件转传输任务，提示条显示「已开始复制 N 项」，进度进传输浮层。
-- 存储 → 访达 / 资源管理器 / 文件管理器：系统剪贴板放「延迟提供的文件」——macOS 用 NSPasteboardItem 的 dataProvider（或 NSFilePromiseProvider）在 Finder 真正粘贴时再下载到临时目录并提供文件 URL；Windows 用 CFSTR_FILEDESCRIPTORW + CFSTR_FILECONTENTS（虚拟文件，资源管理器粘贴时按需读取）；Linux 用 text/uri-list（先下载到缓存目录，大文件给出进度）。同一机制用于从窗口拖出到桌面。
+- 存储 → 访达 / 资源管理器 / 文件管理器：系统剪贴板放「延迟提供的文件」——macOS 用 NSPasteboardItem 的 dataProvider（或 NSFilePromiseProvider）在 Finder 真正粘贴时再下载到临时目录并提供文件 URL；Windows 用 CFSTR_FILEDESCRIPTORW + CFSTR_FILECONTENTS（虚拟文件，资源管理器粘贴时按需读取）；Linux 用自定义 GdkContentProvider 延迟提供 text/uri-list 与 x-special/gnome-copied-files（文件管理器来要时才下载到缓存目录再给本机地址，大文件给出进度；这两种不列入可保存类型，剪贴板管理器不会触发下载）。同一机制用于从窗口拖出到桌面。
 - 访达 / 资源管理器 → 存储：读系统剪贴板 / 拖入的文件 URL，作为 upload 传输任务上传（文件夹递归）。
 - 冲突：同名时询问「替换 / 保留两者 / 跳过」，可勾选「对其余项同样处理」。
 - 手机：应用内复制 / 粘贴（选择 → 复制到 / 移动到），与系统分享面板互通。

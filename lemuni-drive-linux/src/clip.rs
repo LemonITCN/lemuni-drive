@@ -1,19 +1,24 @@
 //! 复制、剪切、粘贴（docs/design.md §7）。
 //!
-//! - Ctrl+C / Ctrl+X：系统剪贴板放应用私有类型（统一路径，`browse::MIME_PATHS`）与纯文本（统一路径）。
-//!   复制时另外在后台把条目下载到缓存目录（本机模式用 download 传输任务，进度在「传输」与浮层里），
-//!   下载完成且剪贴板仍是这一次的内容时，补上 text/uri-list 与 x-special/gnome-copied-files，
-//!   这样在文件管理器里就能粘贴成本机文件（Linux 没有延迟提供文件的通用机制，只能先下载再提供）。
+//! - Ctrl+C：系统剪贴板放自定义内容提供者 [`LazyFiles`]：应用私有类型（统一路径，`browse::MIME_PATHS`）、
+//!   纯文本（统一路径），以及 text/uri-list 与 x-special/gnome-copied-files。后两种是延迟提供的：
+//!   复制时什么都不下载，文件管理器真正粘贴、来要这两种数据时才把条目下载到缓存目录，下载完再把本机地址交过去
+//!   （本机模式用 download 传输任务，进度在「传输」与浮层里）。同一次复制只下载一次，之后再粘贴直接给缓存里的副本。
+//!   这两种类型不列入「可保存的类型」，剪贴板管理器保存剪贴板时不会因此触发下载。
+//! - Ctrl+X：只放私有类型与纯文本（剪切只在应用内有效，文件管理器那边只能复制，源不会被删除）。
 //! - Ctrl+V：剪贴板里有统一路径时调 /fs/copy（剪切为 /fs/move，跨存储内核自动转传输任务）；
 //!   否则读文件管理器放的 text/uri-list / x-special/gnome-copied-files / 纯文本路径，作为上传；
 //!   纯文本里是网盘分享链接时打开「打开分享链接」对话框（shareopen.rs）。
 //! - 同名冲突：替换 / 保留两者 / 跳过，可勾选「对其余项同样处理」。
 
-use std::cell::Cell;
+use std::cell::{OnceCell, RefCell};
+use std::future::Future;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::pin::Pin;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use gtk::gdk::subclass::prelude::*;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use lemuni_kit::browse::{self, MIME_PATHS};
@@ -27,28 +32,19 @@ use crate::ui;
 const URI_LIST: &str = "text/uri-list";
 const GNOME_COPIED: &str = "x-special/gnome-copied-files";
 
-thread_local! {
-    /// 每次复制加一；后台准备好本机副本时只在仍是同一次复制时更新剪贴板
-    static GEN: Cell<u64> = const { Cell::new(0) };
-}
-
 fn clipboard() -> Option<gdk::Clipboard> {
     gdk::Display::default().map(|d| d.clipboard())
 }
 
-fn provider(paths_text: &str, files: &[PathBuf]) -> gdk::ContentProvider {
-    let mut ps = vec![gdk::ContentProvider::for_bytes(MIME_PATHS, &glib::Bytes::from(paths_text.as_bytes()))];
-    if !files.is_empty() {
-        ps.push(gdk::ContentProvider::for_bytes(GNOME_COPIED, &glib::Bytes::from(browse::gnome_copied_files(files).as_bytes())));
-        ps.push(gdk::ContentProvider::for_bytes(URI_LIST, &glib::Bytes::from(browse::uri_list(files).as_bytes())));
-    }
-    // 纯文本：统一路径（贴到编辑器里是路径）
-    let plain: Vec<&str> = paths_text.lines().skip(1).collect();
-    ps.push(gdk::ContentProvider::for_value(&plain.join("\n").to_value()));
-    gdk::ContentProvider::new_union(&ps)
+/// 剪切用的内容：私有类型 + 纯文本，不给文件管理器文件。
+fn cut_provider(paths_text: &str, plain: &str) -> gdk::ContentProvider {
+    gdk::ContentProvider::new_union(&[
+        gdk::ContentProvider::for_bytes(MIME_PATHS, &glib::Bytes::from(paths_text.as_bytes())),
+        gdk::ContentProvider::for_value(&plain.to_value()),
+    ])
 }
 
-/// 缓存目录：~/.cache/lemuni-drive/clipboard/<时间戳>/。启动后第一次复制时清掉一天前的旧目录。
+/// 缓存目录：~/.cache/lemuni-drive/clipboard/<时间戳>/。每次准备前清掉一天前的旧目录。
 fn cache_dir() -> PathBuf {
     let base = std::env::var("XDG_CACHE_HOME").ok().filter(|x| x.starts_with('/')).map(PathBuf::from).unwrap_or_else(|| lemuni_kit::daemon::home().join(".cache"));
     base.join("lemuni-drive").join("clipboard")
@@ -66,39 +62,81 @@ fn sweep_old() {
     }
 }
 
-/// 复制 / 剪切选中的条目。
-pub fn copy(pane: &Rc<Pane>, list: Vec<Value>, cut: bool) {
-    let Some(cb) = clipboard() else { return };
-    let ps: Vec<String> = list.iter().map(|e| e.s("path")).collect();
-    let text = browse::encode_paths(cut, &ps);
-    let g = GEN.with(|x| {
-        x.set(x.get() + 1);
-        x.get()
-    });
-    let _ = cb.set_content(Some(&provider(&text, &[])));
-    let n = ps.len();
-    pane.flash(&tr_args(if cut { "browse.cut_done" } else { "browse.copied" }, &[("n", n.to_string())]));
-    // 剪切只在应用内有效；复制再准备本机副本供文件管理器粘贴
-    if cut || state::selftest() {
-        return;
-    }
-    let pane = Rc::downgrade(pane);
-    ui::spawn(async move {
-        let _ = gio::spawn_blocking(sweep_old).await;
-        let dir = cache_dir().join(format!("{}-{g}", lemuni_kit::fmt::now()));
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
+/// 一次复制的内容与「为文件管理器准备本机副本」的状态。
+struct Copied {
+    list: Vec<Value>,
+    paths_text: String,
+    plain: String,
+    pane: Weak<Pane>,
+    prep: RefCell<Prep>,
+}
+
+enum Prep {
+    Idle,
+    /// 正在下载；同时来要数据的请求在这里排队，下载完一起拿结果
+    Running(Vec<async_channel::Sender<Result<Vec<PathBuf>, String>>>),
+    Done(Vec<PathBuf>),
+}
+
+impl Copied {
+    fn flash(&self, t: &str) {
+        if let Some(p) = self.pane.upgrade() {
+            p.flash(t);
         }
-        let flash = |t: String| {
-            if let Some(p) = pane.upgrade() {
-                p.flash(&t);
+    }
+
+    /// 本机副本：第一次被要时下载，之后直接返回；失败后下一次粘贴会重试。
+    async fn files(self: Rc<Self>) -> Result<Vec<PathBuf>, String> {
+        let wait = {
+            let mut p = self.prep.borrow_mut();
+            match &mut *p {
+                Prep::Done(f) => return Ok(f.clone()),
+                Prep::Running(w) => {
+                    let (tx, rx) = async_channel::bounded(1);
+                    w.push(tx);
+                    Some(rx)
+                }
+                Prep::Idle => {
+                    *p = Prep::Running(Vec::new());
+                    None
+                }
             }
         };
-        flash(tr_args("browse.preparing", &[("n", n.to_string())]));
+        if let Some(rx) = wait {
+            return rx.recv().await.unwrap_or_else(|_| Err(tr("browse.prepare_cancelled")));
+        }
+        let r = self.download().await;
+        let next = match &r {
+            Ok(f) => Prep::Done(f.clone()),
+            Err(_) => Prep::Idle,
+        };
+        if let Prep::Running(w) = std::mem::replace(&mut *self.prep.borrow_mut(), next) {
+            for tx in w {
+                let _ = tx.try_send(r.clone());
+            }
+        }
+        match &r {
+            Ok(_) => self.flash(&tr("browse.prepared")),
+            Err(e) => self.flash(&tr_args("browse.prepare_failed", &[("e", e.clone())])),
+        }
+        r
+    }
+
+    /// 把复制的条目下载到新的缓存目录。
+    async fn download(&self) -> Result<Vec<PathBuf>, String> {
+        let _ = gio::spawn_blocking(sweep_old).await;
+        let n = self.list.len();
+        let dir = cache_dir().join(format!("{}-{}", lemuni_kit::fmt::now(), std::process::id()));
+        let dir = (0..)
+            .map(|i| if i == 0 { dir.clone() } else { PathBuf::from(format!("{}-{i}", dir.display())) })
+            .find(|d| !d.exists())
+            .unwrap_or(dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        self.flash(&tr_args("browse.preparing", &[("n", n.to_string())]));
         let mut files = Vec::new();
         if state::is_managing() || !state::is_local_owner() {
             // 管理服务器：界面里流式下载（只能下载文件）
-            for e in &list {
+            for e in &self.list {
                 if e.b("is_dir") {
                     continue;
                 }
@@ -107,68 +145,128 @@ pub fn copy(pane: &Rc<Pane>, list: Vec<Value>, cut: bool) {
                 crate::transfers::download(&e.s("path"), e.i("size"), dst, move |r| {
                     let _ = tx.try_send(r);
                 });
-                match rx.recv().await {
-                    Ok(Ok(p)) => files.push(p),
-                    Ok(Err(err)) => {
-                        flash(tr_args("browse.prepare_failed", &[("e", err)]));
-                        return;
-                    }
-                    Err(_) => return,
-                }
-                if GEN.with(|x| x.get()) != g {
-                    return;
+                files.push(rx.recv().await.map_err(|_| tr("browse.prepare_cancelled"))??);
+            }
+            if files.is_empty() {
+                return Err(tr("browse.prepare_dirs"));
+            }
+            return Ok(files);
+        }
+        // 本机：download 传输任务（文件夹也行），等它们完成
+        let mut ids = Vec::new();
+        for e in &self.list {
+            let dst = dir.join(e.s("name"));
+            let t = api::lpost("/tasks", json!({"kind": "download", "src": e.s("path"), "dst": dst.display().to_string(), "conflict": "rename"})).await.map_err(|e| e.text())?;
+            ids.push(t.s("id"));
+            files.push(dst);
+        }
+        for (i, id) in ids.iter().enumerate() {
+            loop {
+                let t = api::call_with(state::local(), "GET", format!("/tasks/{}/wait", api::enc(id)), vec![("timeout", Some("20".into()))], None, 40).await.map_err(|e| e.text())?;
+                match t.s("state").as_str() {
+                    "done" | "succeeded" | "completed" => break,
+                    "failed" | "error" | "cancelled" | "canceled" => return Err(t.s("error")),
+                    _ => {}
                 }
             }
-        } else {
-            // 本机：download 传输任务（文件夹也行），等它们完成
-            let mut ids = Vec::new();
-            for e in &list {
-                let dst = dir.join(e.s("name"));
-                match api::lpost("/tasks", json!({"kind": "download", "src": e.s("path"), "dst": dst.display().to_string(), "conflict": "rename"})).await {
-                    Ok(t) => {
-                        ids.push(t.s("id"));
-                        files.push(dst);
-                    }
-                    Err(err) => {
-                        flash(tr_args("browse.prepare_failed", &[("e", err.text())]));
-                        return;
-                    }
-                }
-            }
-            for (i, id) in ids.iter().enumerate() {
-                loop {
-                    if GEN.with(|x| x.get()) != g {
-                        return;
-                    }
-                    let r = api::call_with(state::local(), "GET", format!("/tasks/{}/wait", api::enc(id)), vec![("timeout", Some("20".into()))], None, 40).await;
-                    match r {
-                        Ok(t) => match t.s("state").as_str() {
-                            "done" | "succeeded" | "completed" => break,
-                            "failed" | "error" | "cancelled" | "canceled" => {
-                                flash(tr_args("browse.prepare_failed", &[("e", t.s("error"))]));
-                                return;
-                            }
-                            _ => {}
-                        },
-                        Err(err) => {
-                            flash(tr_args("browse.prepare_failed", &[("e", err.text())]));
-                            return;
-                        }
-                    }
-                }
-                if n > 1 {
-                    flash(tr_args("browse.preparing_n", &[("i", (i + 1).to_string()), ("n", n.to_string())]));
-                }
+            if n > 1 {
+                self.flash(&tr_args("browse.preparing_n", &[("i", (i + 1).to_string()), ("n", n.to_string())]));
             }
         }
-        // 剪贴板已被别人（或下一次复制）换掉时不再改
-        if GEN.with(|x| x.get()) != g || !cb.is_local() || files.is_empty() {
-            return;
+        Ok(files.into_iter().filter(|f| f.exists()).collect())
+    }
+}
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct LazyFiles {
+        pub(super) data: OnceCell<Rc<Copied>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for LazyFiles {
+        const NAME: &'static str = "LemuniLazyFiles";
+        type Type = super::LazyFiles;
+        type ParentType = gdk::ContentProvider;
+    }
+
+    impl ObjectImpl for LazyFiles {}
+
+    impl ContentProviderImpl for LazyFiles {
+        fn formats(&self) -> gdk::ContentFormats {
+            gdk::ContentFormatsBuilder::new()
+                .add_mime_type(MIME_PATHS)
+                .add_mime_type(GNOME_COPIED)
+                .add_mime_type(URI_LIST)
+                .add_type(String::static_type())
+                .build()
         }
-        let files: Vec<PathBuf> = files.into_iter().filter(|f| f.exists()).collect();
-        let _ = cb.set_content(Some(&provider(&text, &files)));
-        flash(tr("browse.prepared"));
-    });
+
+        // 剪贴板管理器 / 程序退出时保存剪贴板只保存这两种，不会因此把文件下载下来
+        fn storable_formats(&self) -> gdk::ContentFormats {
+            gdk::ContentFormatsBuilder::new().add_mime_type(MIME_PATHS).add_type(String::static_type()).build()
+        }
+
+        fn value(&self, type_: glib::Type) -> Result<glib::Value, glib::Error> {
+            match self.data.get() {
+                Some(d) if type_ == String::static_type() => Ok(d.plain.to_value()),
+                _ => self.parent_value(type_),
+            }
+        }
+
+        fn write_mime_type_future(&self, mime_type: &str, stream: &gio::OutputStream, io_priority: glib::Priority) -> Pin<Box<dyn Future<Output = Result<(), glib::Error>> + 'static>> {
+            let Some(d) = self.data.get().cloned() else {
+                return self.parent_write_mime_type_future(mime_type, stream, io_priority);
+            };
+            let mime = mime_type.to_string();
+            let stream = stream.clone();
+            Box::pin(async move {
+                let bytes = if mime == MIME_PATHS {
+                    d.paths_text.clone().into_bytes()
+                } else if mime == GNOME_COPIED || mime == URI_LIST {
+                    // 文件管理器真正来要文件时才下载
+                    let files = d.files().await.map_err(|e| glib::Error::new(gio::IOErrorEnum::Failed, &e))?;
+                    let text = if mime == GNOME_COPIED { browse::gnome_copied_files(&files) } else { browse::uri_list(&files) };
+                    text.into_bytes()
+                } else {
+                    return Err(glib::Error::new(gio::IOErrorEnum::NotSupported, "unsupported mime type"));
+                };
+                stream.write_all_future(bytes, io_priority).await.map(|_| ()).map_err(|(_, e)| e)
+            })
+        }
+    }
+}
+
+glib::wrapper! {
+    /// 复制到系统剪贴板的内容：文件管理器来要文件时才下载（见模块说明）。
+    pub struct LazyFiles(ObjectSubclass<imp::LazyFiles>) @extends gdk::ContentProvider;
+}
+
+impl LazyFiles {
+    fn new(data: Copied) -> Self {
+        let o: Self = glib::Object::new();
+        let _ = o.imp().data.set(Rc::new(data));
+        o
+    }
+}
+
+/// 复制 / 剪切选中的条目。
+pub fn copy(pane: &Rc<Pane>, list: Vec<Value>, cut: bool) {
+    let Some(cb) = clipboard() else { return };
+    let ps: Vec<String> = list.iter().map(|e| e.s("path")).collect();
+    let text = browse::encode_paths(cut, &ps);
+    // 纯文本：统一路径（贴到编辑器里是路径）
+    let plain = text.lines().skip(1).collect::<Vec<_>>().join("\n");
+    let n = ps.len();
+    let content: gdk::ContentProvider = if cut {
+        cut_provider(&text, &plain)
+    } else {
+        LazyFiles::new(Copied { list, paths_text: text, plain, pane: Rc::downgrade(pane), prep: RefCell::new(Prep::Idle) }).upcast()
+    };
+    let _ = cb.set_content(Some(&content));
+    pane.flash(&tr_args(if cut { "browse.cut_done" } else { "browse.copied" }, &[("n", n.to_string())]));
 }
 
 async fn read_mime(cb: &gdk::Clipboard, mime: &str) -> Option<String> {
