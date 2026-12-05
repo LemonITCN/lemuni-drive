@@ -15,6 +15,7 @@ import { resetPrefs } from '@/lib/prefs'
 import { useStorages } from '@/stores/storages'
 import { useClipboard } from '@/stores/clipboard'
 import { useToast } from '@/stores/toast'
+import { useDeleteDialog, type DeleteChoice } from '@/lib/deleteConfirm'
 import FilePane from './FilePane.vue'
 
 const ent = (path: string, o: Partial<Entry> = {}): Entry => ({ path, name: path.split('/').pop()!, is_dir: false, size: 10, mod_time: '2026-01-02T00:00:00Z', ...o })
@@ -219,5 +220,50 @@ describe('应用内复制粘贴', () => {
     expect(copy).toHaveBeenCalledWith('/s/a/x.txt', '/s/b/x.txt', 'error')
     expect(JSON.stringify(useToast().items)).toContain('已开始复制 1 项')
     m1.w.unmount()
+  })
+})
+
+describe('删除', () => {
+  async function pressDelete(shift: boolean, choice: DeleteChoice, infoFails = false) {
+    vi.spyOn(Api, 'list').mockResolvedValue({ items: [ent('/s/a/x.txt'), ent('/s/a/y.txt')] })
+    const m = await mountPane('/s/a')
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true }))
+    await flushPromises()
+    const info = infoFails
+      ? vi.spyOn(Api, 'deleteInfo').mockRejectedValue(new ApiError(500, 'x', 'x'))
+      : vi.spyOn(Api, 'deleteInfo').mockResolvedValue({ mode: 'native', days: 30, can_purge: true, items: [] })
+    const remove = vi.spyOn(Api, 'remove').mockResolvedValue({})
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', shiftKey: shift }))
+    await flushPromises()
+    const d = useDeleteDialog()
+    expect(d.state.open).toBe(true)
+    expect(d.state.title).toBe('删除 2 项？')
+    const st = { preferPurge: d.state.preferPurge, model: { ...d.state.model } }
+    d.resolve(choice)
+    await flushPromises()
+    m.w.unmount()
+    return { info, remove, st }
+  }
+
+  it('Delete 先问 delete-info 再弹确认框；选「移到回收站」逐个删除且不带 permanent', async () => {
+    const { info, remove, st } = await pressDelete(false, 'trash')
+    expect(info).toHaveBeenCalledWith(['/s/a/x.txt', '/s/a/y.txt'])
+    expect(st.preferPurge).toBe(false)
+    expect(remove.mock.calls).toEqual([['/s/a/x.txt', false], ['/s/a/y.txt', false]])
+    expect(JSON.stringify(useToast().items)).toContain('已将 2 个项目移到回收站')
+  })
+
+  it('Shift+Delete 默认焦点在彻底删除；选「彻底删除」带 permanent', async () => {
+    const { remove, st } = await pressDelete(true, 'purge')
+    expect(st.preferPurge).toBe(true)
+    expect(remove.mock.calls).toEqual([['/s/a/x.txt', true], ['/s/a/y.txt', true]])
+    expect(JSON.stringify(useToast().items)).toContain('已彻底删除 2 个项目')
+  })
+
+  it('delete-info 失败时照样给两个按钮；取消则不删除', async () => {
+    const { remove, st } = await pressDelete(false, null, true)
+    expect([st.model.canTrash, st.model.canPurge, st.model.emulated]).toEqual([true, true, false])
+    expect(remove).not.toHaveBeenCalled()
   })
 })

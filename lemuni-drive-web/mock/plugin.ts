@@ -603,13 +603,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     moveTree(n.path, dst, p === '/fs/copy')
     return send(res, 200, { entry: toEntry(getNode(dst)!) })
   }
+  if (p === '/fs/delete-info' && m === 'POST') {
+    // 网盘类驱动有自带回收站；对象存储、WebDAV 等由 LemuniDrive 模拟（.lemuni-trash）
+    const b = await json(req)
+    const native = new Set(['baidu', 'quark', 'aliyundrive', '115', 'pikpak'])
+    const days = state.settings.trash_retention_days
+    const items = (b.paths as string[]).map((path) => {
+      const drv = state.storages.find((s) => s.name === path.split('/')[1])?.driver || ''
+      return { path, mode: days <= 0 ? 'off' : native.has(drv) ? 'native' : 'emulated', days, can_purge: true }
+    })
+    const modes = new Set(items.map((x) => x.mode))
+    return send(res, 200, { mode: modes.size === 1 ? items[0].mode : 'mixed', days, can_purge: true, items })
+  }
   if (p === '/fs/delete' && m === 'POST') {
     const b = await json(req)
     const n = getNode(b.path)
     if (!n) return fail(res, 404, 'not_found', '不存在')
     const top = n.path.split('/')[1]
     if (state.storages.find((s) => s.name === top)?.read_only) return fail(res, 403, 'forbidden', '存储为只读')
-    state.trash.unshift({ id: 'tr' + id(), path: n.path, is_dir: n.is_dir, size: n.size, deleted_by: state.user.username, source: 'web', deleted_at: now(), expires_at: new Date(Date.now() + 30 * 864e5).toISOString() })
+    if (!b.permanent) state.trash.unshift({ id: 'tr' + id(), path: n.path, is_dir: n.is_dir, size: n.size, deleted_by: state.user.username, source: 'web', deleted_at: now(), expires_at: new Date(Date.now() + 30 * 864e5).toISOString() })
     for (const k of [...state.files.keys()]) if (k === n.path.toLowerCase() || k.startsWith(n.path.toLowerCase() + '/')) state.files.delete(k)
     audit('fs.delete', n.path)
     return send(res, 200, { ok: true })
