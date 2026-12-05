@@ -201,6 +201,9 @@ final class DeleteSheet: SheetController {
             }
         }
         body.addArrangedSubview(trashLine)
+        if mode == "mixed" && info["items"].array.contains(where: { $0["mode"].str == "off" }) {
+            body.addArrangedSubview(UI.label(tr("files.delete_some_off"), size: 12, color: .secondaryLabelColor, wrap: true))
+        }
         if canPurge && !trashOff {
             body.addArrangedSubview(UI.label(tr("files.delete_purge_detail"), size: 12, color: .secondaryLabelColor, wrap: true))
         }
