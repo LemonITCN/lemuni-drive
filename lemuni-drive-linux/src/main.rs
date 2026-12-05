@@ -4,7 +4,7 @@
 //! 与 Web、命令行、MCP 用同一套接口；权限、驱动、传输、挂载都在守护进程里。代码结构：
 //!   lemuni-kit（kit/）通道客户端、事件流、驱动表单、文案等纯逻辑；
 //!   state 全局状态与异步调用；ui 控件与对话框；window 主窗口；pages 各功能页；
-//!   boot 启动与握手；tray 托盘；transfers 界面里的上传下载；login 扫码与内嵌登录页；selftest 离屏自测。
+//!   boot 启动与握手；tray 托盘；transfers 界面里的上传下载；login 扫码与内嵌登录页；shareopen 打开分享链接；selftest 离屏自测。
 //!
 //! 用法：
 //!   LemuniDrive                         打开主窗口（已运行时激活已有窗口）
@@ -23,6 +23,7 @@ mod pages;
 mod preview;
 mod selftest;
 mod settings_window;
+mod shareopen;
 mod state;
 mod theme;
 mod transfers;

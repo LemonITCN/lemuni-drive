@@ -298,7 +298,8 @@ impl MainWindow {
 
     /// 快捷键（§3、§4、§7；desktop.md §6.3）：Ctrl+T 新标签、Ctrl+W 关闭、Ctrl+Shift+[ / ] 与 Ctrl+PageUp / PageDown 切换、
     /// Ctrl+\ 分屏、Ctrl+1 卡片、Ctrl+2 列表、Ctrl+= / Ctrl+- / Ctrl+0 卡片大小、Ctrl+Shift+N 新建文件夹、F2 改名、
-    /// F5 / Ctrl+R 刷新、Ctrl+F 搜索、Alt+↑ 上一级、Alt+← / Alt+→ 后退前进、Ctrl+Alt+C 复制路径、Ctrl+, 设置。
+    /// F5 / Ctrl+R 刷新、Ctrl+F 搜索、Alt+↑ 上一级、Alt+← / Alt+→ 后退前进、Ctrl+Alt+C 复制路径、Ctrl+, 设置、
+    /// Ctrl+Shift+O 打开分享链接（spec §8.4）。
     /// Ctrl+C / X / V 与 Delete 由窗格自己处理（输入框里的复制粘贴不受影响）。
     fn install_actions(self: &Rc<Self>) {
         let add = |name: &str, f: Rc<dyn Fn(&Rc<MainWindow>)>| {
@@ -352,6 +353,14 @@ impl MainWindow {
         add("next-tab", files(|f| f.cycle_tab(1)));
         add("prev-tab", files(|f| f.cycle_tab(-1)));
         add("split", files(|f| f.toggle_split()));
+        // 打开分享链接（spec §8.4）：从文件页打开时以焦点窗格的目录作为默认保存位置的参考
+        add(
+            "open-share",
+            Rc::new(|w| {
+                let origin = w.focused_pane().map(|p| p.path());
+                crate::shareopen::open_dialog(None, origin);
+            }),
+        );
         if let Some(app) = self.window.application() {
             for (a, keys) in [
                 ("win.refresh", &["F5", "<Control>r"][..]),
@@ -373,6 +382,7 @@ impl MainWindow {
                 ("win.next-tab", &["<Control><Shift>bracketright", "<Control>Page_Down", "<Control>Tab"][..]),
                 ("win.prev-tab", &["<Control><Shift>bracketleft", "<Control>Page_Up", "<Control><Shift>Tab"][..]),
                 ("win.split", &["<Control>backslash"][..]),
+                ("win.open-share", &["<Control><Shift>o"][..]),
             ] {
                 app.set_accels_for_action(a, keys);
             }
@@ -684,7 +694,7 @@ impl MainWindow {
 }
 
 /// 品牌色方块：圆角色块 + 白色缩写（两字以内）。
-fn brand_badge(name: &str, driver: &str) -> gtk::Overlay {
+pub fn brand_badge(name: &str, driver: &str) -> gtk::Overlay {
     let o = gtk::Overlay::new();
     let c = design::brand_color(driver);
     let da = gtk::DrawingArea::new();

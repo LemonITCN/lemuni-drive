@@ -5,7 +5,8 @@
 //!   下载完成且剪贴板仍是这一次的内容时，补上 text/uri-list 与 x-special/gnome-copied-files，
 //!   这样在文件管理器里就能粘贴成本机文件（Linux 没有延迟提供文件的通用机制，只能先下载再提供）。
 //! - Ctrl+V：剪贴板里有统一路径时调 /fs/copy（剪切为 /fs/move，跨存储内核自动转传输任务）；
-//!   否则读文件管理器放的 text/uri-list / x-special/gnome-copied-files / 纯文本路径，作为上传。
+//!   否则读文件管理器放的 text/uri-list / x-special/gnome-copied-files / 纯文本路径，作为上传；
+//!   纯文本里是网盘分享链接时打开「打开分享链接」对话框（shareopen.rs）。
 //! - 同名冲突：替换 / 保留两者 / 跳过，可勾选「对其余项同样处理」。
 
 use std::cell::Cell;
@@ -202,6 +203,7 @@ pub fn paste(pane: &Rc<Pane>) {
                 return;
             }
         }
+        let mut text = String::new();
         for mime in [GNOME_COPIED, URI_LIST, "text/plain;charset=utf-8", "text/plain"] {
             if !formats.contain_mime_type(mime) {
                 continue;
@@ -212,7 +214,15 @@ pub fn paste(pane: &Rc<Pane>) {
                     pane.upload_local(files);
                     return;
                 }
+                if text.trim().is_empty() && mime.starts_with("text/plain") {
+                    text = t;
+                }
             }
+        }
+        // 粘贴的是文字：里面有网盘分享链接时打开「打开分享链接」（spec §8.4；/shares/parse 只解析不联网）
+        if !text.trim().is_empty() && !crate::shareopen::parse_links(&text).await.is_empty() {
+            crate::shareopen::open_dialog(Some(text), Some(pane.path()));
+            return;
         }
         pane.flash(&tr("browse.nothing_to_paste"));
     });

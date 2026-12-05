@@ -399,6 +399,7 @@ async fn pages(app: &gtk::Application) {
     let (s, _) = crate::pages::files::folder_picker(&tr("files.copy_to"), "/Archive", &tr("files.copy"), false, false);
     sheet_shot(&s, "05c-folder-picker", 900).await;
     close(&s);
+    share_shots().await;
 
     page_shot(&w, "transfers", None, "06-transfers").await;
     page_shot(&w, "trash", None, "07-trash").await;
@@ -682,4 +683,87 @@ async fn files_shots(w: &Rc<MainWindow>) {
             cur.set_view("cards");
         }
     }
+}
+
+fn api_err(code: &str, message: &str) -> lemuni_kit::http::Error {
+    lemuni_kit::http::Error::Api { status: 400, code: code.into(), message: message.into(), detail: Value::Null }
+}
+
+/// 打开分享链接（spec §8.4「界面」）：内核的 /shares/* 用固定数据代替（不联网），画加载、目录树、已选、
+/// 跨网盘中转提示、需要提取码、已失效、不支持的网盘、需要人工验证、没有可用的同网盘存储。
+async fn share_shots() {
+    use crate::shareopen::ShareDialog;
+    let zh = strings::is_zh();
+    let baidu = if zh { "百度网盘" } else { "Baidu Netdisk" };
+    // 侧栏里加一个百度网盘存储（只画外观，不连接）
+    let my_baidu = if zh { "我的百度" } else { "My Baidu" };
+    state::with_mut(|s| s.root_entries.push(json!({"name": my_baidu, "path": format!("/{my_baidu}"), "kind": "storage", "driver": "baidu", "status": "ok", "is_dir": true})));
+    let text = if zh { "链接: https://pan.baidu.com/s/1LmSelfTestShare 提取码: 8k2d 复制这段内容后打开百度网盘手机App，操作更方便哦" } else { "Link: https://pan.baidu.com/s/1LmSelfTestShare code: 8k2d" };
+    let link = json!({"provider": "baidu", "provider_name": baidu, "supported": true, "url": "https://pan.baidu.com/s/1LmSelfTestShare", "id": "1LmSelfTestShare", "has_password": true, "sub_path": ""});
+    let n = |zh_: &str, en: &str| if zh { zh_.to_string() } else { en.to_string() };
+    let (videos, notes) = (n("课程视频", "Lectures"), n("讲义", "Handouts"));
+    let entry = |p: String, dir: bool, size: i64, t: &str| json!({"path": p, "name": lemuni_kit::paths::base(&p), "is_dir": dir, "size": size, "mod_time": t, "id": "x"});
+    let root = json!({
+        "provider": "baidu", "provider_name": baidu, "link": "https://pan.baidu.com/s/1LmSelfTestShare",
+        "info": {"title": n("2026 秋季课程资料", "Autumn 2026 course materials"), "owner": "lemon_teacher", "created": "2026-11-28T10:00:00Z", "expires": "2026-12-28T10:00:00Z", "file_count": 23, "total_size": 4_831_838_208i64},
+        "path": "/",
+        "entries": [
+            entry(format!("/{videos}"), true, -1, "2026-11-27T09:00:00Z"),
+            entry(format!("/{notes}"), true, -1, "2026-11-26T09:00:00Z"),
+            entry(n("/课程大纲.pdf", "/Syllabus.pdf"), false, 2_202_009, "2026-11-20T09:00:00Z"),
+            entry(n("/习题答案.zip", "/Answers.zip"), false, 90_177_536, "2026-11-25T21:30:00Z"),
+            entry("/README.txt".into(), false, 1_204, "2026-11-20T09:00:00Z"),
+        ],
+        "next_cursor": "p2", "truncated": true, "stats": {"files": 3, "dirs": 2, "size": 92_380_749i64},
+        "opened_via": my_baidu, "can_save_to": [my_baidu],
+    });
+    let vids = json!({"path": format!("/{videos}"), "entries": (1..=4).map(|i| entry(format!("/{videos}/{:02}-{}.mp4", i, n("第", "Week ") + &i.to_string() + &n("讲", "")), false, 600_000_000 + i * 37_000_000, "2026-11-27T09:00:00Z")).collect::<Vec<_>>(), "next_cursor": "c2"});
+
+    // 加载中
+    let d = ShareDialog::new(text, Some("/Workspace".into()));
+    d.apply_links(vec![link.clone()]);
+    d.show_loading();
+    sheet_shot(&d.sheet, "20a-share-loading", 300).await;
+    // 目录树（默认保存到同网盘存储）
+    d.apply_inspect(root.clone());
+    d.set_target(&format!("/{my_baidu}/{}", n("我的资源/课程", "Saved/Courses")), false);
+    sheet_shot(&d.sheet, "20b-share-tree", 300).await;
+    // 展开、勾选、正在读取的子目录
+    d.fixture_expand(&format!("/{videos}"));
+    d.apply_children(&format!("/{videos}"), &vids, false);
+    d.fixture_loading_dir(&format!("/{notes}"));
+    d.fixture_toggle(&format!("/{videos}"), true);
+    d.fixture_toggle(&vids["entries"][1].s("path"), false);
+    d.fixture_toggle(&n("/课程大纲.pdf", "/Syllabus.pdf"), true);
+    sheet_shot(&d.sheet, "20c-share-selected", 300).await;
+    // 目标不是百度网盘：经中转
+    d.set_target("/Workspace/Documents", true);
+    sheet_shot(&d.sheet, "20d-share-cross", 300).await;
+    close(&d.sheet);
+
+    // 需要提取码（填了但不对）
+    let d = ShareDialog::new("https://pan.baidu.com/s/1LmSelfTestShare", None);
+    d.apply_links(vec![link.clone()]);
+    d.set_password("abcd");
+    d.apply_error(&api_err("share_password_required", ""));
+    sheet_shot(&d.sheet, "20e-share-password", 300).await;
+    // 已失效
+    d.apply_error(&api_err("share_unavailable", ""));
+    sheet_shot(&d.sheet, "20f-share-unavailable", 300).await;
+    // 需要人工验证
+    d.apply_error(&api_err("verification_required", ""));
+    sheet_shot(&d.sheet, "20h-share-verification", 300).await;
+    close(&d.sheet);
+    // 不支持的网盘
+    let d = ShareDialog::new("https://pan.xunlei.com/s/VNselftest", None);
+    d.apply_links(vec![json!({"provider": "xunlei", "provider_name": n("迅雷云盘", "Thunder Cloud"), "supported": false, "url": "https://pan.xunlei.com/s/VNselftest", "id": "VNselftest", "has_password": false})]);
+    sheet_shot(&d.sheet, "20g-share-unsupported", 300).await;
+    close(&d.sheet);
+    // 没有可用的同网盘登录存储（这个网盘不能匿名查看）
+    let d = ShareDialog::new("https://pan.quark.cn/s/0a1b2c3d4e5f", None);
+    d.apply_links(vec![json!({"provider": "quark", "provider_name": n("夸克网盘", "Quark Drive"), "supported": true, "url": "https://pan.quark.cn/s/0a1b2c3d4e5f", "id": "0a1b2c3d4e5f", "has_password": false})]);
+    d.apply_error(&api_err("not_supported", ""));
+    sheet_shot(&d.sheet, "20i-share-no-storage", 300).await;
+    close(&d.sheet);
+    state::with_mut(|s| s.root_entries.retain(|e| e.s("name") != my_baidu));
 }

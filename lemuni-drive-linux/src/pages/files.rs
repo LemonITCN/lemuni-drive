@@ -570,7 +570,12 @@ impl Page for FilesPage {
         );
         pop.set_child(Some(&b));
         up.set_popover(Some(&pop));
-        vec![up.upcast(), newf.upcast()]
+        let w = Rc::downgrade(&self);
+        let share = ui::icon_button("insert-link-symbolic", &format!("{} (Ctrl+Shift+O)", tr("shareopen.title")), move || {
+            let origin = w.upgrade().and_then(|p| p.focused_pane()).map(|p| p.path());
+            crate::shareopen::open_dialog(None, origin);
+        });
+        vec![share.upcast(), up.upcast(), newf.upcast()]
     }
     fn reload(self: Rc<Self>) {
         if self.tabs.borrow().is_empty() {

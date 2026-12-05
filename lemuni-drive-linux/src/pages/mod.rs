@@ -208,6 +208,12 @@ pub mod task_text {
             "move" => a("task.move"),
             "sync" => a("task.sync"),
             "fetch_url" => tr_args("task.fetch", &[("name", dst)]),
+            "share_save" => {
+                // 分享转存：标题用分享标题（或网盘名），目标是 target（内核也可能写在 dst）
+                let name = ["title", "share_title", "provider_name", "url"].iter().map(|k| sp.s(k)).find(|s| !s.is_empty()).unwrap_or_default();
+                let dst = if dst.is_empty() { sp.s("target") } else { dst };
+                tr_args("task.share_save", &[("name", name), ("dst", dst)])
+            }
             _ => a("task.copy"),
         }
     }
@@ -219,6 +225,7 @@ pub mod task_text {
             "delete" => "user-trash-symbolic",
             "move" => "go-next-symbolic",
             "sync" => "emblem-synchronizing-symbolic",
+            "share_save" => "insert-link-symbolic",
             _ => "edit-copy-symbolic",
         }
         .into()
