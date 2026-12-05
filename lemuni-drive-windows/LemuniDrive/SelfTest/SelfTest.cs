@@ -293,6 +293,7 @@ internal static class SelfTest
             try { ExpectDialog("dialog-conflict", () => ConflictDialog.Ask("Q4 Report.md", 3)); }
             finally { ConflictDialog.SelfTestHook = false; }
         });
+        DeletePages();
         w.Navigate("files", "/Workspace");
         Page("dialog-file-info", () => ExpectDialog("dialog-file-info", () => InfoDialog.Open(Json.O("name", "Q4 Report.md", "path", "/Workspace/Documents/Q4 Report.md", "size", 64, "is_dir", false))));
         Page("dialog-share", () => ExpectDialog("dialog-share", () => ShareDialog.Open(new List<string> { "/Workspace/Documents/Q4 Report.md" })));
@@ -699,6 +700,31 @@ internal static class SelfTest
         Run("dialog-share-verify", new FakeShares(FakeShares.BaiduLink(baidu, true)) { Error = new ApiError(403, "verification_required", zh ? "网盘要求完成验证" : "Verification required") }, baiduText);
         Run("dialog-share-anonymous", new FakeShares(Json.O("provider", "quark", "provider_name", zh ? "夸克网盘" : "Quark", "supported", true, "url", "https://pan.quark.cn/s/3f8e2a1b9c0d", "id", "3f8e2a1b9c0d", "has_password", false)) { Anonymous = true },
             "https://pan.quark.cn/s/3f8e2a1b9c0d");
+    }
+
+    /// <summary>
+    /// 删除确认框（docs/spec.md §8.3）：自带回收站、模拟回收站（i 的说明展开）、多个存储方式不同（点名存储）、回收站已关闭。
+    /// /fs/delete-info 的返回用固定数据（CI 上没有真实网盘）。
+    /// </summary>
+    private static void DeletePages()
+    {
+        var zh = L.IsZh;
+        JObj It(string p, string mode) => Json.O("path", p, "mode", mode, "days", mode == "off" ? 0 : 30, "can_purge", true);
+        JObj Info(string mode, params JObj[] items) => Json.O("mode", mode, "days", mode == "off" ? 0 : 30, "can_purge", true, "items", new JArr(items));
+        JObj F(string path) => Json.O("name", UPath.Base(path), "path", path, "is_dir", false);
+        var report = zh ? "/BaiduPan/文档/第四季度报告.md" : "/BaiduPan/Documents/Q4 Report.md";
+        var bucket = zh ? "/Archive/备份/2026-11.tar" : "/Archive/Backups/2026-11.tar";
+        void Run(string name, List<JObj> items, JObj info, bool expand = false, bool purge = false)
+        {
+            DeleteDialog.ExpandNoteForTest = expand;
+            try { Page(name, () => ExpectDialog(name, () => DeleteDialog.Ask(items, info, purge))); }
+            finally { DeleteDialog.ExpandNoteForTest = false; }
+        }
+        Run("dialog-delete-native", new() { F(report) }, Info("native", It(report, "native")));
+        Run("dialog-delete-emulated", new() { F(bucket) }, Info("emulated", It(bucket, "emulated")), expand: true);
+        Run("dialog-delete-mixed", new() { F(report), F(bucket), F("/R2/site.zip") },
+            Info("mixed", It(report, "native"), It(bucket, "emulated"), It("/R2/site.zip", "emulated")), expand: true);
+        Run("dialog-delete-off", new() { F(bucket), F("/R2/site.zip") }, Info("off", It(bucket, "off"), It("/R2/site.zip", "off")), purge: true);
     }
 
     private static bool dialogNoIdle;

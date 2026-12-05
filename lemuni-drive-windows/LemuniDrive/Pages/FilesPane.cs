@@ -974,15 +974,35 @@ internal sealed class FilesPane : Border
         Run(() => Api.Post("/fs/rename", Json.O("path", e.Str("path"), "new_name", name)));
     }
 
+    private bool deleteAsking;
+
+    /// <summary>
+    /// 删除（右键菜单、Delete 键、多选共用；docs/spec.md §8.3「删除确认」）：先调 /fs/delete-info 取回收站方式，再弹确认框
+    /// 选「移到回收站」或「彻底删除」。取说明失败时按未知处理（两个按钮都给，不显示 i）。Shift+Delete 默认焦点在「彻底删除」。
+    /// </summary>
     private void Delete(List<JObj> items)
     {
         var list2 = Movable(items);
-        if (list2.Count == 0) return;
-        var title = list2.Count == 1 ? L.T("files.delete_one", "name", list2[0].Str("name")) : L.T("files.delete_many", "n", list2.Count);
-        if (!Dialogs.Confirm(title, L.T("files.delete_detail"), L.T("files.delete"), danger: true)) return;
-        Run(async () =>
+        if (list2.Count == 0 || deleteAsking) return;
+        var preferPurge = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        deleteAsking = true;
+        Ui.Run(async () =>
         {
-            foreach (var e in list2) await Api.Post("/fs/delete", Json.O("path", e.Str("path")), null, 120000);
+            DeleteDialog.Choice choice;
+            try
+            {
+                JObj? info = null;
+                try { info = await Api.Post("/fs/delete-info", Json.O("paths", new JArr(list2.Select(e => (object?)e.Str("path")))), null, 15000); }
+                catch (Exception e) { Log.Info("取删除说明失败，按未知处理：" + Errors.Text(e)); }
+                choice = DeleteDialog.Ask(list2, info, preferPurge);
+            }
+            finally { deleteAsking = false; }
+            if (choice == DeleteDialog.Choice.Cancel) return;
+            var permanent = choice == DeleteDialog.Choice.Purge;
+            Run(async () =>
+            {
+                foreach (var e in list2) await Api.Post("/fs/delete", Json.O("path", e.Str("path"), "permanent", permanent), null, 120000);
+            });
         });
     }
 

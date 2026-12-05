@@ -69,6 +69,7 @@ internal static class Program
         BrowseTests();
         LoginKindTests();
         ShareTests();
+        DeleteTests();
         Console.WriteLine($"通过 {passed}，失败 {failed}");
         return failed == 0 ? 0 : 1;
     }
@@ -365,6 +366,41 @@ internal static class Program
     }
 
     private static JObj SE(string path, bool dir, long size = -1) => Json.O("path", path, "name", UPath.Base(path), "is_dir", dir, "size", size);
+
+    private static JObj DI(string path, string mode, bool purge = true) => Json.O("path", path, "mode", mode, "days", 30, "can_purge", purge);
+
+    private static void DeleteTests()
+    {
+        // 接口失败：两个按钮都给，不显示 i
+        var p = DeletePlan.From(null);
+        Check(!p.Known && p.CanTrash && p.CanPurge && !p.Emulated, "删除：未知模式两个按钮、无 i");
+        // 自带回收站
+        p = DeletePlan.From(Json.O("mode", "native", "days", 30, "can_purge", true, "items", Json.A(DI("/Baidu/a.txt", "native"))));
+        Check(p.CanTrash && p.CanPurge && !p.Emulated, "删除：native 无 i");
+        Eq(p.Days, 30, "删除：保留天数");
+        // 模拟回收站：有 i，不点名存储
+        p = DeletePlan.From(Json.O("mode", "emulated", "days", 7, "can_purge", true, "items", Json.A(DI("/S3/a", "emulated"), DI("/S3/b", "emulated"))));
+        Check(p.Emulated && p.EmulatedStorages.Count == 0, "删除：emulated 有 i、不点名");
+        // 回收站关闭：只有彻底删除
+        p = DeletePlan.From(Json.O("mode", "off", "days", 0, "can_purge", true, "items", Json.A(DI("/S3/a", "off"))));
+        Check(!p.CanTrash && p.CanPurge && !p.Emulated && p.Off, "删除：off 只有彻底删除");
+        // 没有 purge 权限
+        p = DeletePlan.From(Json.O("mode", "native", "days", 30, "can_purge", false, "items", Json.A(DI("/Baidu/a", "native", false))));
+        Check(p.CanTrash && !p.CanPurge, "删除：can_purge=false 不显示彻底删除");
+        p = DeletePlan.From(Json.O("mode", "off", "days", 0, "can_purge", false, "items", Json.A(DI("/S3/a", "off", false))));
+        Check(p.Nothing, "删除：关闭且无 purge 只能取消");
+        // mixed：点名用模拟回收站的存储，去重，最多 3 个
+        p = DeletePlan.From(Json.O("mode", "mixed", "days", 30, "can_purge", true, "items", Json.A(
+            DI("/Baidu/a", "native"), DI("/S3/a", "emulated"), DI("/S3/b", "emulated"), DI("/COS/x", "emulated"), DI("/R2/y", "emulated"), DI("/B2/z", "emulated"))));
+        Check(p.Emulated, "删除：mixed 有 emulated 条目显示 i");
+        Eq(p.NameList("、"), "S3、COS、R2", "删除：mixed 点名前 3 个存储");
+        Eq(p.EmulatedStorageCount, 4, "删除：mixed 存储总数");
+        Check(p.NamesTruncated, "删除：超过 3 个时截断");
+        // mixed 但没有 emulated 条目：不显示 i
+        p = DeletePlan.From(Json.O("mode", "mixed", "days", 30, "can_purge", true, "items", Json.A(DI("/Baidu/a", "native"), DI("/Ali/b", "native"))));
+        Check(!p.Emulated, "删除：mixed 全 native 无 i");
+        Eq(DeletePlan.StorageOf("/Workspace/Docs/a.txt"), "Workspace", "删除：路径取存储名");
+    }
 
     private static void ShareTests()
     {
