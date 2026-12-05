@@ -191,6 +191,11 @@ lemuni-drive version
 | s3_account | S3 兼容账号（全部存储桶） | 新增（2026-12） | 账号型：ListBuckets，按地域分端点的服务商自动识别存储桶地域（§6.2） |
 | baidu | 百度网盘 | ✓ | 登录：网页扫码（Cookie，默认）/ 百度官方登录页（客户端内嵌，账号密码、短信、扫码、第三方）/ 粘贴 Cookie / 开放平台设备码（填自己的 AppKey） |
 | aliyundrive | 阿里云盘 | ✓ | 登录：网页扫码 / 阿里云盘官方登录页（客户端内嵌）/ 粘贴 refresh_token / 开放平台 |
+| quark | 夸克网盘 | 三期（已实现） | 扫码 / 内嵌登录页 / 粘贴 Cookie；分享转存 §8.4 |
+| uc | UC 网盘 | 三期（已实现） | 与夸克同源接口 |
+| cloud115 | 115 网盘 | 三期（已实现） | 扫码 / 粘贴 Cookie |
+| pan123 | 123 云盘 | 三期（已实现） | 账号密码 / 开放平台 |
+| tianyi | 天翼云盘 | 三期（已实现） | 扫码 / 账号密码 |
 | webdav | WebDAV | ✓ | 含坚果云、NextCloud、Alist/OpenList 等 |
 | sftp | SFTP | ✓ | 主机指纹首次确认后固定 |
 | ftp | FTP / FTPS | 二期（已实现） | 显式 / 隐式 TLS，被动模式，连接池 |
@@ -200,7 +205,7 @@ lemuni-drive version
 | dropbox | Dropbox | 二期（已实现） | 授权码 + PKCE（填自己应用的 App key） |
 | azureblob | Azure Blob 存储 | 二期（已实现） | 访问密钥或 SAS，全球 / 中国区 / 美国政府云 |
 | lemuni | LemuniDrive 服务器 | ✓ | 远程服务器的存储（§11），由「添加服务器」自动产生 |
-| 115、123pan、quark、uc、tianyi、xunlei、box、pikpak、mega、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
+| xunlei、box、pikpak、mega、gcs、obs、kodo、upyun、bos、ks3、teambition、yandex、pcloud、icloud … | | 后续 | 按 docs/drivers.md 的流程陆续加 |
 
 网盘驱动只用账号本身的权益，**不实现绕过会员限速、绕过风控的功能**。
 
@@ -248,7 +253,7 @@ lemuni-drive version
 
 目标：任何端（界面、命令行、交互菜单、MCP）都能把一段文字（里面有别人分享的网盘链接，可能带「提取码：xxxx」）交给内核，看清里面有什么，再把选中的文件转存到自己的存储。AI 的典型用法：用户把链接和要求告诉 AI，AI 调 `inspect_share` 看内容、自己挑选，再调 `save_share` 转存到指定存储的指定目录，最后 `wait_task` 确认结果。
 
-**支持的网盘（第一批）**：百度网盘、阿里云盘、夸克、UC 网盘、115、123 云盘、天翼云盘（驱动 ID 同 §6.1）。驱动契约见 `internal/vfs/share.go` 与 docs/drivers.md §5（分享链接）。另有一张「已知但暂不支持」的域名表（迅雷、蓝奏云、移动云盘、PikPak、微云、联通云盘、Teambition、OneDrive / Google Drive 分享……），识别出来时返回 `supported: false` 与网盘名，不报「无法识别」。
+**支持的网盘（第一批）**：百度网盘 baidu、阿里云盘 aliyundrive、夸克 quark、UC 网盘 uc、115 网盘 cloud115、123 云盘 pan123、天翼云盘 tianyi。返回里 `provider_name` 为中文名、`provider_name_en` 为英文名。驱动契约见 `internal/vfs/share.go` 与 docs/drivers.md §5（分享链接）。另有一张「已知但暂不支持」的域名表（迅雷、蓝奏云、移动云盘、PikPak、微云、联通云盘、Teambition、OneDrive / Google Drive 分享……），识别出来时返回 `supported: false` 与网盘名，不报「无法识别」。
 
 **1. 识别**（`internal/sharelink`）
 - 从任意文本里找出全部 http(s) 地址（也认没写 `https://` 的 `pan.baidu.com/s/…` 这类），按各驱动注册的域名匹配，交给驱动 `Parse`。

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// 分享链接：打开别人分享的网盘链接、列出里面的文件、转存到自己的网盘（docs/spec.md §8.4，docs/drivers.md §8）。
+// 分享链接：打开别人分享的网盘链接、列出里面的文件、转存到自己的网盘（docs/spec.md §8.4，docs/drivers.md §5）。
 //
 // 职责划分：
 //   - 驱动包在 init 里 RegisterShareProvider，声明自己认识的域名与链接解析（Parse），

@@ -62,6 +62,26 @@ func lookupKnown(host string) (knownDisk, bool) {
 }
 
 // knownName 返回网盘的显示名（驱动注册了分享能力时用驱动给的名字）。
+// knownNameEN 是英文显示名（界面英文模式用）。
+func knownNameEN(id string) string {
+	if p, ok := vfs.LookupShareProvider(id); ok && p.NameEN != "" {
+		return p.NameEN
+	}
+	if n, ok := knownEN[id]; ok {
+		return n
+	}
+	return knownName(id)
+}
+
+var knownEN = map[string]string{
+	"baidu": "Baidu Netdisk", "aliyundrive": "Aliyun Drive", "quark": "Quark Drive", "uc": "UC Drive",
+	"cloud115": "115 Cloud", "pan123": "123 Cloud", "tianyi": "Tianyi Cloud", "xunlei": "Xunlei Drive",
+	"lanzou": "Lanzou Cloud", "caiyun": "China Mobile Cloud", "pikpak": "PikPak", "weiyun": "Tencent Weiyun",
+	"wocloud": "China Unicom Cloud", "teambition": "Teambition Drive", "onedrive": "OneDrive",
+	"googledrive": "Google Drive", "dropbox": "Dropbox", "jianguoyun": "Nutstore",
+	ProviderShortLink: "Short link",
+}
+
 func knownName(id string) string {
 	if p, ok := vfs.LookupShareProvider(id); ok && p.Name != "" {
 		return p.Name

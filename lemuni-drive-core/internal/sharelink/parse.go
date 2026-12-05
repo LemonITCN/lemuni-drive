@@ -35,8 +35,9 @@ const ProviderShortLink = "short_link"
 // Link 是从文本里识别出的一个链接（POST /shares/parse 的 links 元素）。
 type Link struct {
 	// Provider 是网盘驱动 ID（未注册分享能力的网盘为「已知网盘表」里的标识；短链接为 short_link）。
-	Provider     string `json:"provider"`
-	ProviderName string `json:"provider_name"`
+	Provider       string `json:"provider"`
+	ProviderName   string `json:"provider_name"`
+	ProviderNameEN string `json:"provider_name_en"`
 	// Supported 表示能打开（驱动已注册分享能力，或是可以跟随的短链接）。
 	Supported bool `json:"supported"`
 	// URL 是规范化后的地址（不含提取码）。
@@ -160,14 +161,14 @@ func classify(raw, pwd string) (Link, bool) {
 		if ref.URL == "" {
 			ref.URL = stripSecrets(u.String())
 		}
-		return Link{Provider: p.ID, ProviderName: p.Name, Supported: true, URL: ref.URL, ID: ref.ID,
+		return Link{Provider: p.ID, ProviderName: p.Name, ProviderNameEN: knownNameEN(p.ID), Supported: true, URL: ref.URL, ID: ref.ID,
 			HasPassword: ref.Password != "", SubPath: ref.SubPath, ref: ref}, true
 	}
 	if k, ok := lookupKnown(host); ok {
 		if strings.Trim(u.EscapedPath(), "/") == "" && u.RawQuery == "" {
 			return Link{}, false // 网盘首页，不是分享链接
 		}
-		return Link{Provider: k.id, ProviderName: k.name, Supported: false, URL: stripSecrets(u.String()), HasPassword: pwd != ""}, true
+		return Link{Provider: k.id, ProviderName: k.name, ProviderNameEN: knownNameEN(k.id), Supported: false, URL: stripSecrets(u.String()), HasPassword: pwd != ""}, true
 	}
 	if shortHost(host) {
 		if strings.Trim(u.EscapedPath(), "/") == "" {
@@ -176,7 +177,7 @@ func classify(raw, pwd string) (Link, bool) {
 		if !hasScheme {
 			u.Scheme = "https"
 		}
-		return Link{Provider: ProviderShortLink, ProviderName: "短链接", Supported: true, URL: u.String(),
+		return Link{Provider: ProviderShortLink, ProviderName: "短链接", ProviderNameEN: "Short link", Supported: true, URL: u.String(),
 			HasPassword: pwd != "", short: true, raw: u, ref: vfs.ShareRef{Password: pwd}}, true
 	}
 	return Link{}, false

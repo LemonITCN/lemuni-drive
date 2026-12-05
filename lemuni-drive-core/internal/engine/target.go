@@ -338,3 +338,11 @@ func (p *Principal) HostAllowed() bool {
 	}
 	return true
 }
+
+// ContentsChanged 在绕过引擎写入了本目录（如网盘服务端转存）之后调用：丢弃本目录的列表缓存并发目录变更事件。
+func (t *Target) ContentsChanged() {
+	t.l.inst.dirs.drop(t.l.inner, "")
+	t.e.runChangeHooks(t.l.uni(t.l.inner))
+	rec := t.l.inst.record()
+	t.e.bus.Publish(Event{Type: "fs.changed", UserID: rec.OwnerID, Data: map[string]any{"path": t.l.uni(t.l.inner)}})
+}

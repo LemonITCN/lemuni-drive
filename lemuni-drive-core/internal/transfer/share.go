@@ -425,6 +425,7 @@ func (r *run) shareSavePhase(link sharelink.Link, opener, saveRoot *engine.Targe
 			case <-time.After(wait):
 			}
 		}
+		dir.ContentsChanged()
 		r.recordSave(todo, res, base, prefix)
 		r.save(true)
 	}

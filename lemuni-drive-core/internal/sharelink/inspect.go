@@ -32,17 +32,18 @@ type Stats struct {
 
 // InspectResult 是浏览结果。
 type InspectResult struct {
-	Provider     string           `json:"provider"`
-	ProviderName string           `json:"provider_name"`
-	Link         string           `json:"link"`
-	Info         vfs.ShareInfo    `json:"info"`
-	Path         string           `json:"path"`
-	Entries      []vfs.ShareEntry `json:"entries"`
-	NextCursor   string           `json:"next_cursor,omitempty"`
-	Truncated    bool             `json:"truncated"`
-	Stats        Stats            `json:"stats"`
-	OpenedVia    string           `json:"opened_via"`
-	CanSaveTo    []string         `json:"can_save_to"`
+	Provider       string           `json:"provider"`
+	ProviderName   string           `json:"provider_name"`
+	ProviderNameEN string           `json:"provider_name_en"`
+	Link           string           `json:"link"`
+	Info           vfs.ShareInfo    `json:"info"`
+	Path           string           `json:"path"`
+	Entries        []vfs.ShareEntry `json:"entries"`
+	NextCursor     string           `json:"next_cursor,omitempty"`
+	Truncated      bool             `json:"truncated"`
+	Stats          Stats            `json:"stats"`
+	OpenedVia      string           `json:"opened_via"`
+	CanSaveTo      []string         `json:"can_save_to"`
 }
 
 // frame 是深度优先遍历的一层：目录、所在层级（根的子项为 1）、当前页游标与页内偏移。
@@ -141,10 +142,18 @@ func (s *Service) inspect1(ctx context.Context, p *engine.Principal, l Link, req
 	if err != nil {
 		return nil, err
 	}
+	// 链接指向子目录时，有的驱动（阿里云盘只给 file_id）要打开会话后才知道真实的分享内路径
+	sub := l.ref.SubPath
+	if sp := sess.Ref().SubPath; sp != "" {
+		sub = sp
+	}
+	if req.Path == "" && req.Cursor == "" && sub != "" {
+		root = cleanPath(sub)
+	}
 	// dir 必须是此前列出过的目录：不是根时先从根逐级找到它（同一会话里驱动有缓存，代价很小）
 	lst := newLister(sess)
 	listRoot := root
-	if req.Cursor == "" && root != "/" && root != l.ref.SubPath {
+	if req.Cursor == "" && root != "/" && root != sub && root != l.ref.SubPath {
 		e, err := s.find(ctx, lst, l, root)
 		if err != nil {
 			s.dropOnShareErr(p, l, via, err)
@@ -159,7 +168,7 @@ func (s *Service) inspect1(ctx context.Context, p *engine.Principal, l Link, req
 		stack = []frame{{Dir: listRoot, Lvl: 1}}
 	}
 
-	out := &InspectResult{Provider: l.Provider, ProviderName: knownName(l.Provider), Link: l.URL, Info: cleanInfo(sess.Info()),
+	out := &InspectResult{Provider: l.Provider, ProviderName: knownName(l.Provider), ProviderNameEN: knownNameEN(l.Provider), Link: l.URL, Info: cleanInfo(sess.Info()),
 		Path: cleanPath(root), Entries: []vfs.ShareEntry{}, OpenedVia: via}
 	unexpanded := 0
 	for len(stack) > 0 {
@@ -202,7 +211,7 @@ func (s *Service) inspect1(ctx context.Context, p *engine.Principal, l Link, req
 		}
 	}
 	// 整个分享都列全了（从根开始、没有截断、没有没展开的目录）：网盘没给统计时用本次结果补上
-	if req.Cursor == "" && !out.Truncated && unexpanded == 0 && (root == "/" || root == l.ref.SubPath) {
+	if req.Cursor == "" && !out.Truncated && unexpanded == 0 && (root == "/" || root == l.ref.SubPath || root == cleanPath(sub)) {
 		if out.Info.FileCount < 0 {
 			out.Info.FileCount = out.Stats.Files
 		}

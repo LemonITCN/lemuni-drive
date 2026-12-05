@@ -70,7 +70,8 @@ func Errorf(op, path string, kind error, format string, args ...any) error {
 func KindOf(err error) error {
 	for _, k := range []error{ErrNotExist, ErrExist, ErrNotDir, ErrIsDir, ErrNotEmpty, ErrPermission,
 		ErrAuthExpired, ErrRateLimited, ErrQuotaExceeded, ErrNotSupported, ErrInvalidPath, ErrInvalidConfig,
-		ErrTooLarge, ErrSizeMismatch, ErrConflict, ErrUnavailable} {
+		ErrTooLarge, ErrSizeMismatch, ErrConflict, ErrUnavailable,
+		ErrSharePassword, ErrShareUnavailable, ErrVerificationRequired} {
 		if errors.Is(err, k) {
 			return k
 		}
