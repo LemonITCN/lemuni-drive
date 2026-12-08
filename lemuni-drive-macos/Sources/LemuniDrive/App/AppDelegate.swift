@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task.detached(priority: .background) { @MainActor in
             PreviewCache.purge()
             FileClipboard.purgeTemp()
+            UploadStaging.purge()
         }
         Task { await handle(await Boot.connect()) }
     }

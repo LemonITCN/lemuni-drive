@@ -30,6 +30,8 @@ pub struct State {
     update_seen: Option<String>,
     pub root_entries: Vec<Value>,
     pub running: BTreeMap<String, Value>,
+    /// 刚结束的任务与结束时间（挡住 5 秒内晚到的进度事件；重试沿用同一 ID，所以只挡一小段时间）。
+    pub finished: BTreeMap<String, std::time::Instant>,
     pub server: Value,
     pub mounts: Vec<Value>,
     pub drivers: Vec<Value>,
@@ -75,6 +77,7 @@ pub fn init(data_dir: PathBuf, selftest: bool) {
             update_seen: None,
             root_entries: Vec::new(),
             running: BTreeMap::new(),
+            finished: BTreeMap::new(),
             server: Value::Null,
             mounts: Vec::new(),
             drivers: Vec::new(),
@@ -255,19 +258,39 @@ fn dispatch(t: &str, d: &Value) {
     match t {
         "task.progress" => {
             let id = d.s("id");
-            with_mut(|s| {
-                let e = s.running.entry(id.clone()).or_insert_with(|| serde_json::json!({"id": id}));
-                if let (Some(o), Some(n)) = (e.as_object_mut(), d.as_object()) {
-                    for (k, v) in n {
-                        o.insert(k.clone(), v.clone());
+            // 刚结束的任务：旧版守护进程的最后一条进度可能晚于 task.done 到达，忽略，否则浮层留下一条不动的条目
+            let late = with(|s| s.finished.get(&id).is_some_and(|at| at.elapsed() < Duration::from_secs(5)));
+            if !late {
+                let has_spec = with_mut(|s| {
+                    let e = s.running.entry(id.clone()).or_insert_with(|| serde_json::json!({"id": id}));
+                    if let (Some(o), Some(n)) = (e.as_object_mut(), d.as_object()) {
+                        for (k, v) in n {
+                            o.insert(k.clone(), v.clone());
+                        }
                     }
+                    e.get("spec").is_some_and(|v| !v.is_null())
+                });
+                // 旧版守护进程的进度事件不带 spec：取完整任务，标题才显示得出来
+                if !has_spec {
+                    glib::spawn_future_local(async {
+                        refresh_running().await;
+                        emit_changed();
+                    });
                 }
-            });
+            }
         }
         "task.done" => {
             let id = d.s("id");
             with_mut(|s| {
                 s.running.remove(&id);
+                if s.finished.len() > 500 {
+                    s.finished.clear();
+                }
+                s.finished.insert(id, std::time::Instant::now());
+            });
+            glib::spawn_future_local(async {
+                refresh_running().await;
+                emit_changed();
             });
         }
         "storage.status" => {

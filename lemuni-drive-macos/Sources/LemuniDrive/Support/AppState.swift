@@ -152,11 +152,20 @@ final class AppState {
         switch type {
         case "task.progress":
             let id = data["id"].str
+            // 刚结束的任务：旧版守护进程的最后一条进度可能晚于 task.done 到达，忽略，否则浮层留下一条不动的条目
+            if let at = finishedTasks[id], Date().timeIntervalSince(at) < 5 { return }
+            let known = running[id] != nil && !(running[id]?["spec"].isNull ?? true)
             var t = running[id] ?? ["id": JSON(id)]
             for (k, v) in data.object { t[k] = v }
             running[id] = t
+            // 进度事件只带数字，没有任务类型与源 / 目标：补取任务详情，标题才显示得出来
+            if !known && data["spec"].isNull { Task { await fillTask(id) } }
         case "task.done":
-            running[data["id"].str] = nil
+            let id = data["id"].str
+            running[id] = nil
+            if finishedTasks.count > 500 { finishedTasks.removeAll() }
+            finishedTasks[id] = Date()
+            Task { await refreshRunning() }
         case "storage.status", "fs.changed":
             if type == "storage.status" || data["path"].str.split(separator: "/").count <= 1 {
                 Task { await refreshRoot() }
@@ -221,11 +230,29 @@ final class AppState {
         }
     }
 
+    /// 进度事件里新出现的任务：取完整详情（类型、源、目标）合进 running。
+    private func fillTask(_ id: String) async {
+        guard let full = try? await local.get("/tasks/\(id)") else { return }
+        guard var t = running[id] else { return }
+        if full["state"].str != "running" && full["state"].str != "queued" {
+            running[id] = nil
+            changed.emit(())
+            return
+        }
+        for (k, v) in full.object where t[k].isNull { t[k] = v }
+        running[id] = t
+        changed.emit(())
+    }
+
+    /// 刚结束的任务与结束时间（挡住 5 秒内晚到的进度事件；重试沿用同一 ID，所以只挡一小段时间）。
+    private var finishedTasks: [String: Date] = [:]
+
     func refreshRunning() async {
         guard let r = try? await local.get("/tasks", ["limit": "200"]) else { return }
         var m: [String: JSON] = [:]
         for t in r.items where t["state"].str == "running" || t["state"].str == "queued" { m[t["id"].str] = t }
         running = m
+        changed.emit(())
     }
 
     func refreshServer() async {

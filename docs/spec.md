@@ -615,7 +615,7 @@ lemuni-drive version
 
 ### 15.3 事件
 
-SSE `event: <类型>`：`task.progress`、`task.done`、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`client.update`（客户端安装包的下载状态，数据同 `/client/update` 的 `download`）、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）、`fp.syncroot`（Windows 同步根的新建、移除、按需下载 / 上传失败：`{id, type, path, error}`）。
+SSE `event: <类型>`：`task.progress`、`task.done`（两者都带 `spec`；同一任务的 `task.done` 之后不再有 `task.progress`）、`storage.status`（含 `auth_expired`）、`mount.status`、`upload.progress`、`server.status`、`update.available`、`client.update`（客户端安装包的下载状态，数据同 `/client/update` 的 `download`）、`fs.changed`（目录变更）、`fp.changed`（系统级占位的某个根有新变更：`{root, domain_id, anchor}`，docs/desktop.md §9）、`fp.syncroot`（Windows 同步根的新建、移除、按需下载 / 上传失败：`{id, type, path, error}`）。
 
 ### 15.4 目录缓存与 ETag（先显缓存后刷新）
 

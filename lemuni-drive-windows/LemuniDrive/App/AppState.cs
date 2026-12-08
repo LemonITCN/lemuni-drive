@@ -155,6 +155,8 @@ internal static class AppState
 
     public static List<JObj> RootEntries = new();
     public static readonly Dictionary<string, JObj> Running = new(StringComparer.Ordinal);
+    /// 刚结束的任务与结束时间（挡住 5 秒内晚到的进度事件；重试沿用同一 ID，所以只挡一小段时间）。
+    private static readonly Dictionary<string, DateTime> finishedTasks = new(StringComparer.Ordinal);
     public static JObj Server = new();
     public static List<JObj> Mounts = new();
     public static List<JObj> SyncRoots = new();
@@ -219,14 +221,25 @@ internal static class AppState
             case "task.progress":
             {
                 var id = data.Str("id");
-                if (!Running.TryGetValue(id, out var t)) t = Json.O("id", id);
-                foreach (var kv in data) t[kv.Key] = kv.Value;
-                Running[id] = t;
+                // 已结束的任务：旧版守护进程的最后一条进度可能晚于 task.done 到达，忽略，否则浮层留下一条不动的条目
+                if (finishedTasks.TryGetValue(id, out var at) && (DateTime.UtcNow - at).TotalSeconds < 5) break;
+                var known = Running.TryGetValue(id, out var t);
+                if (!known) t = Json.O("id", id);
+                foreach (var kv in data) t![kv.Key] = kv.Value;
+                Running[id] = t!;
+                // 旧版守护进程的进度事件不带 spec：取完整任务，标题才显示得出来
+                if (!t!.Has("spec")) Ui.Run(async () => { await RefreshRunning(); Changed.Notify(); });
                 break;
             }
             case "task.done":
-                Running.Remove(data.Str("id"));
+            {
+                var id = data.Str("id");
+                Running.Remove(id);
+                if (finishedTasks.Count > 500) finishedTasks.Clear();
+                finishedTasks[id] = DateTime.UtcNow;
+                Ui.Run(async () => { await RefreshRunning(); Changed.Notify(); });
                 break;
+            }
             case "storage.status":
                 Ui.Run(RefreshRoot);
                 break;

@@ -87,9 +87,29 @@ export class Transfers {
     this.listening = true;
     app.onEvent((ev: string, data: Record<string, Object>) => {
       if (ev === 'task.progress' || ev === 'task.done') {
-        this.applyTask(data as Object as Task);
+        this.applyEvent(data as Object as Task, ev === 'task.done');
       }
     });
+  }
+
+  /** 事件流里的任务只带进度相关字段：合并进已有任务（不能整条替换，否则创建时间等字段会丢）；
+   *  没见过的任务或任务结束时重新拉一次列表。 */
+  private applyEvent(ev: Task, done: boolean): void {
+    if (ev === undefined || ev === null || ev.id === undefined) {
+      return;
+    }
+    const list = this.tasks.slice();
+    const i = list.findIndex((x: Task) => x.id === ev.id);
+    if (i < 0 || done) {
+      if (i >= 0) {
+        list[i] = mergeTask(list[i], ev);
+        this.tasks = list;
+      }
+      this.loadTasks();
+      return;
+    }
+    list[i] = mergeTask(list[i], ev);
+    this.tasks = list;
   }
 
   /** 收到任务（事件流推送或刚创建）：按 ID 更新或加到最前。 */
@@ -284,4 +304,23 @@ export const transfers: Transfers = new Transfers();
 /** 上传结果的统一提示。 */
 export function uploadSummary(ok: number, failed: number): string {
   return failed === 0 ? t('upload.done', ok) : t('upload.partial', ok, failed);
+}
+
+/** 用事件里带了的字段覆盖旧任务，没带的保留。 */
+function mergeTask(old: Task, ev: Task): Task {
+  const merged: Task = {
+    id: old.id,
+    spec: ev.spec !== undefined ? ev.spec : old.spec,
+    state: ev.state !== undefined ? ev.state : old.state,
+    error: ev.error !== undefined ? ev.error : old.error,
+    files_total: ev.files_total !== undefined ? ev.files_total : old.files_total,
+    files_done: ev.files_done !== undefined ? ev.files_done : old.files_done,
+    files_failed: ev.files_failed !== undefined ? ev.files_failed : old.files_failed,
+    bytes_total: ev.bytes_total !== undefined ? ev.bytes_total : old.bytes_total,
+    bytes_done: ev.bytes_done !== undefined ? ev.bytes_done : old.bytes_done,
+    speed: ev.speed !== undefined ? ev.speed : old.speed,
+    created: ev.created !== undefined ? ev.created : old.created,
+    finished: ev.finished !== undefined ? ev.finished : old.finished
+  };
+  return merged;
 }

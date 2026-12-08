@@ -36,6 +36,11 @@ type run struct {
 	copying  bool // share_save 的跨网盘复制阶段（失败列表显示目标路径）
 	samples  []sample
 	lastPush time.Time
+
+	// pubMu 让进度事件与 task.done 按顺序发出；ended 之后不再发进度
+	// （否则最后一次进度可能晚于 task.done 到达客户端，界面留下一条不动的进行中任务）。
+	pubMu sync.Mutex
+	ended bool
 }
 
 type sample struct {
@@ -216,11 +221,16 @@ func (r *run) save(force bool) {
 		r.m.log.Warn("保存任务进度失败", "task", r.id, "error", err)
 	}
 	if !terminal(snap.State) {
-		r.m.eng.Events().Publish(engine.Event{Type: "task.progress", UserID: snap.UserID, Data: map[string]any{
-			"id": snap.ID, "state": snap.State, "files_total": snap.FilesTotal, "files_done": snap.FilesDone,
-			"files_skipped": snap.FilesSkipped, "files_failed": snap.FilesFailed, "bytes_total": snap.BytesTotal,
-			"bytes_done": snap.BytesDone, "speed": speed,
-		}})
+		r.pubMu.Lock()
+		if !r.ended {
+			// 带上 spec：客户端第一次见到这个任务时也能显示类型与源 / 目标
+			r.m.eng.Events().Publish(engine.Event{Type: "task.progress", UserID: snap.UserID, Data: map[string]any{
+				"id": snap.ID, "state": snap.State, "spec": snap.Spec, "files_total": snap.FilesTotal, "files_done": snap.FilesDone,
+				"files_skipped": snap.FilesSkipped, "files_failed": snap.FilesFailed, "bytes_total": snap.BytesTotal,
+				"bytes_done": snap.BytesDone, "speed": speed,
+			}})
+		}
+		r.pubMu.Unlock()
 	}
 }
 
@@ -249,10 +259,13 @@ func (r *run) finish(fatal error) {
 	r.mu.Lock()
 	t := *r.t
 	r.mu.Unlock()
+	r.pubMu.Lock()
+	r.ended = true
 	r.m.eng.Events().Publish(engine.Event{Type: "task.done", UserID: t.UserID, Data: map[string]any{
-		"id": t.ID, "state": t.State, "error": t.Error, "files_done": t.FilesDone, "files_skipped": t.FilesSkipped,
-		"files_failed": t.FilesFailed, "bytes_done": t.BytesDone, "job_id": t.JobID,
+		"id": t.ID, "state": t.State, "spec": t.Spec, "error": t.Error, "files_done": t.FilesDone, "files_skipped": t.FilesSkipped,
+		"files_failed": t.FilesFailed, "bytes_total": t.BytesTotal, "bytes_done": t.BytesDone, "job_id": t.JobID,
 	}})
+	r.pubMu.Unlock()
 }
 
 // errText 是写进任务的错误文字（不含底层细节）。

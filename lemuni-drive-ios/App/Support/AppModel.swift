@@ -121,6 +121,9 @@ final class AppModel: ObservableObject {
         if let r = try? await client.get("/fs/list", ["path": "/", "limit": "1000"]) { roots = r.items }
     }
 
+    /// 刚结束的任务与结束时间（挡住 5 秒内晚到的进度事件；重试沿用同一 ID，所以只挡一小段时间）。
+    private var finishedTasks: [String: Date] = [:]
+
     func refreshTasks() async {
         if let r = try? await client.get("/tasks", ["limit": "300"]) { tasks = r.items }
     }
@@ -146,12 +149,16 @@ final class AppModel: ObservableObject {
         switch type {
         case "task.progress", "task.updated":
             let id = data["id"].str
+            // 刚结束的任务：旧版守护进程的最后一条进度可能晚于 task.done 到达，忽略，否则任务又显示成进行中
+            if let at = finishedTasks[id], Date().timeIntervalSince(at) < 5 { return }
             if let i = tasks.firstIndex(where: { $0["id"].str == id }) {
                 for (k, v) in data.object { tasks[i][k] = v }
             } else {
                 Task { await refreshTasks() }
             }
         case "task.done":
+            if finishedTasks.count > 500 { finishedTasks.removeAll() }
+            finishedTasks[data["id"].str] = Date()
             Task { await refreshTasks() }
             let dst = data["spec"]["dst"].str
             if !dst.isEmpty { notifyChanged(Paths.parent(dst)) }

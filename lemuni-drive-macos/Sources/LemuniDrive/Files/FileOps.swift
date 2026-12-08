@@ -1,4 +1,5 @@
 import AppKit
+import os
 import LemuniDriveKit
 import UniformTypeIdentifiers
 
@@ -64,8 +65,38 @@ enum FileClipboard {
     /// 剪贴板 / 拖拽里的本机文件（没有 LemuniDrive 条目时才读，避免触发自己的延迟下载）。
     static func localFiles(_ pb: NSPasteboard) -> [URL] {
         if (pb.types ?? []).contains(entryType) { return [] }
-        return (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if let list = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !list.isEmpty { return list }
+        // 有的程序给的 file-url 标准读法读不出（如带 file:///.file/id= 引用），逐项按原始字符串解析
+        var out: [URL] = []
+        for it in pb.pasteboardItems ?? [] {
+            guard let raw = it.string(forType: .fileURL), let u = URL(string: raw), u.isFileURL else { continue }
+            out.append(u.standardizedFileURL)
+        }
+        if !out.isEmpty { return out }
+        // 老式文件名列表
+        if let names = pb.propertyList(forType: filenamesType) as? [String] {
+            return names.map { URL(fileURLWithPath: $0) }
+        }
+        return []
     }
+
+    nonisolated static let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+
+    /// 拖入能接受的外部类型：本机文件、老式文件名列表、文件承诺。
+    static var dropTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL, entryType, filenamesType] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    }
+
+    /// 拖入被拒时记下拖拽数据里有哪些类型（只记类型名，不记内容），排查别的程序拖出的格式用。
+    static func logRejected(_ pb: NSPasteboard) {
+        let types = (pb.pasteboardItems ?? []).map { ($0.types.map(\.rawValue)).joined(separator: ",") }
+        dropLog.notice("drop rejected, item types: \(types.joined(separator: " | "), privacy: .public)")
+    }
+    static func logDrop(_ files: Int, _ pb: NSPasteboard) {
+        let types = (pb.pasteboardItems ?? []).map { ($0.types.map(\.rawValue)).joined(separator: ",") }
+        dropLog.notice("drop accepted, files: \(files), item types: \(types.joined(separator: " | "), privacy: .public)")
+    }
+    private static let dropLog = Logger(subsystem: "cn.lemonit.lemunidrive", category: "drop")
 
     /// ⌘V：粘贴到统一路径目录 dir。返回给提示条的文字（为空表示没有可粘贴的）。
     static func paste(into dir: String, api: LemuniClient, existing: [JSON]?, window: NSWindow?, from pb: NSPasteboard = .general) async -> String {
@@ -305,18 +336,178 @@ enum FileOps {
                 }
                 if conflict == "skip" { continue }
             }
+            let staged = UploadStaging.isStaged(u)
             if viaTask {
                 do {
-                    _ = try await api.post("/tasks", ["kind": "upload", "src": JSON(u.path), "dst": JSON(Paths.join(dir, u.lastPathComponent)), "conflict": JSON(conflict)])
+                    // 守护进程读不到的位置（微信等程序的数据目录）由界面先克隆到暂存区，传完由任务删掉暂存
+                    let src: URL
+                    do {
+                        src = staged ? u : try await UploadStaging.readableByDaemon(u, api: api)
+                    } catch where UploadStaging.isPermissionDenied(error) {
+                        await UploadStaging.explainNoAccess(u.lastPathComponent, window: window)
+                        return started
+                    }
+                    let tmp = UploadStaging.isStaged(src)
+                    var body: JSON = ["kind": "upload", "src": JSON(src.path), "dst": JSON(Paths.join(dir, u.lastPathComponent)), "conflict": JSON(conflict)]
+                    if tmp { body["delete_source"] = JSON(true) }
+                    _ = try await api.post("/tasks", body)
                 } catch {
                     Dialog.error(error, in: window)
                     return started
                 }
             } else {
-                st.uploads.upload([u], to: dir, conflict: conflict, api: api)
+                st.uploads.upload([u], to: dir, conflict: conflict, api: api,
+                                  done: staged ? { UploadStaging.discard(u) } : nil)
             }
             started += 1
         }
         return started
+    }
+}
+
+/// 上传暂存区：拖入 / 粘贴 / 选取的文件只有界面进程得到了系统授权（用户的操作），
+/// 后台守护进程是另一个进程，读不到微信等程序的数据目录（~/Library/Containers/… 等，系统报「没有权限」）。
+/// 这类文件由界面克隆到数据目录下的暂存区（同一卷上是 APFS 克隆，不占额外空间），上传任务传完删除；
+/// 拖入的「文件承诺」（聊天程序拖出的文件常是这种）也先收到这里。
+enum UploadStaging {
+    static var root: URL {
+        URL(fileURLWithPath: AppState.shared.dataDir).appendingPathComponent("upload-staging")
+    }
+
+    static func isStaged(_ u: URL) -> Bool {
+        u.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/")
+    }
+
+    /// 新建一个暂存子目录。
+    static func newDir() throws -> URL {
+        let d = root.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    /// 守护进程能读到 u 时原样返回；读不到时克隆进暂存区，返回暂存里的地址。
+    static func readableByDaemon(_ u: URL, api: LemuniClient) async throws -> URL {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) else { return u }
+        let probe = isDir.boolValue ? u.path : u.deletingLastPathComponent().path
+        if (try? await api.get("/host/list", ["path": probe, "limit": "1"], timeout: 15)) != nil { return u }
+        let dir = try newDir()
+        let dst = dir.appendingPathComponent(u.lastPathComponent)
+        do {
+            try await Task.detached(priority: .userInitiated) { try FileManager.default.copyItem(at: u, to: dst) }.value
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
+        }
+        return dst
+    }
+
+    /// 读文件被系统拒绝（macOS 的「访问其他 App 的数据」等隐私保护）。
+    static func isPermissionDenied(_ error: Error) -> Bool {
+        let e = error as NSError
+        if e.domain == NSCocoaErrorDomain && [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(e.code) { return true }
+        if let u = e.userInfo[NSUnderlyingErrorKey] as? NSError, u.domain == NSPOSIXErrorDomain, [Int(EPERM), Int(EACCES)].contains(u.code) { return true }
+        return e.domain == NSPOSIXErrorDomain && [Int(EPERM), Int(EACCES)].contains(e.code)
+    }
+
+    /// 说明要开「完全磁盘访问权限」，并可直接打开系统设置那一页。
+    static func explainNoAccess(_ name: String, window: NSWindow?) async {
+        if Dialog.suppressed { return }
+        let a = NSAlert()
+        a.messageText = tr("upload.no_access_title", ["name": name])
+        a.informativeText = tr("upload.no_access_body")
+        a.alertStyle = .warning
+        a.addButton(withTitle: tr("upload.open_settings"))
+        a.addButton(withTitle: tr("common.cancel"))
+        if await Dialog.runAlert(a, window) == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// 删掉一个暂存的文件 / 文件夹（同一子目录里可能还有别的在传，空子目录留给 purge）。
+    static func discard(_ u: URL) {
+        guard isStaged(u) else { return }
+        try? FileManager.default.removeItem(at: u)
+    }
+
+    /// 启动时清理：已经传完（里面没有文件了）的子目录，以及放了 7 天以上的（失败任务留着重试用）。
+    static func purge() {
+        let fm = FileManager.default
+        guard let list = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        for d in list {
+            let created = (try? d.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+            if Date().timeIntervalSince(created) > 7 * 86400 || !hasFiles(d) { try? fm.removeItem(at: d) }
+        }
+    }
+
+    private static func hasFiles(_ d: URL) -> Bool {
+        guard let en = FileManager.default.enumerator(at: d, includingPropertiesForKeys: [.isDirectoryKey]) else { return false }
+        while let u = en.nextObject() as? URL {
+            if (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true { return true }
+        }
+        return false
+    }
+
+    /// 收下拖入的文件承诺（发出方把文件写进暂存区），返回收到的文件。
+    static func receive(_ receivers: [NSFilePromiseReceiver]) async -> [URL] {
+        guard !receivers.isEmpty, let dir = try? newDir() else { return [] }
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        var urls: [URL] = []
+        for r in receivers {
+            let got: [URL] = await withCheckedContinuation { cont in
+                var list: [URL] = []
+                let lock = NSLock()
+                let n = max(r.fileNames.count, 1)
+                var left = n
+                r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: queue) { url, err in
+                    lock.lock()
+                    if err == nil { list.append(url) }
+                    left -= 1
+                    let last = left == 0
+                    lock.unlock()
+                    if last { cont.resume(returning: list) }
+                }
+            }
+            urls += got
+        }
+        if urls.isEmpty { try? FileManager.default.removeItem(at: dir) }
+        return urls
+    }
+}
+
+/// 从别的程序（访达、微信等）拖进来的文件：表格与卡片视图自己接整个拖放过程，不走 NSTableView / NSCollectionView 的代理流程
+/// （2026-12-08 实测：代理流程判定接受后，松手时没有回调 acceptDrop，拖了没反应）。程序内部条目的拖放仍走代理流程。
+final class ExternalDrop {
+    /// 鼠标所在位置（视图坐标）对应的条目；nil 表示空白处（放到当前目录）。
+    var targetAt: ((NSPoint) -> JSON?)?
+    var validate: ((NSDraggingInfo, JSON?) -> NSDragOperation)?
+    var accept: ((NSDraggingInfo, JSON?) -> Bool)?
+
+    static let log = Logger(subsystem: "cn.lemonit.lemunidrive", category: "drop")
+
+    /// 拖拽里没有 LemuniDrive 自己的条目，就是外部拖入。
+    static func isExternal(_ info: NSDraggingInfo) -> Bool {
+        !(info.draggingPasteboard.types ?? []).contains(FileClipboard.entryType)
+    }
+
+    func operation(_ info: NSDraggingInfo, in view: NSView, stage: String) -> NSDragOperation {
+        let pt = view.convert(info.draggingLocation, from: nil)
+        let target = targetAt?(pt)
+        var op = validate?(info, target) ?? []
+        if op == [], target != nil { op = validate?(info, nil) ?? [] }
+        Self.log.notice("external drag \(stage, privacy: .public): mask=\(info.draggingSourceOperationMask.rawValue) op=\(op.rawValue)")
+        return op
+    }
+
+    func perform(_ info: NSDraggingInfo, in view: NSView) -> Bool {
+        let pt = view.convert(info.draggingLocation, from: nil)
+        let target = targetAt?(pt)
+        var ok = false
+        if let t = target, validate?(info, t) != [] { ok = accept?(info, t) ?? false }
+        if !ok { ok = accept?(info, nil) ?? false }
+        Self.log.notice("external drag perform: ok=\(ok)")
+        return ok
     }
 }

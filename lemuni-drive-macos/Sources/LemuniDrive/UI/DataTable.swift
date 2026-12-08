@@ -254,6 +254,37 @@ final class ZebraRowView: NSTableRowView {
 /// 让表格响应删除键、回车、空格（Quick Look）。
 final class KeyTableView: NSTableView {
     weak var owner: DataTable?
+    var externalDrop: ExternalDrop?
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let d = externalDrop, ExternalDrop.isExternal(sender) { return d.operation(sender, in: self, stage: "entered") }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let d = externalDrop, ExternalDrop.isExternal(sender) { return d.operation(sender, in: self, stage: "updated") }
+        return super.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        if externalDrop != nil, let s = sender, ExternalDrop.isExternal(s) { ExternalDrop.log.notice("external drag exited"); return }
+        super.draggingExited(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if externalDrop != nil, ExternalDrop.isExternal(sender) { return true }
+        return super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let d = externalDrop, ExternalDrop.isExternal(sender) { return d.perform(sender, in: self) }
+        return super.performDragOperation(sender)
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        if externalDrop != nil, let s = sender, ExternalDrop.isExternal(s) { return }
+        super.concludeDragOperation(sender)
+    }
     override func keyDown(with event: NSEvent) {
         guard let o = owner else { return super.keyDown(with: event) }
         let sel = o.selected

@@ -121,7 +121,16 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         table.dropValidate = { [weak self] info, target in self?.validateDrop(info, target) ?? [] }
         table.dropAccept = { [weak self] info, target in self?.acceptDrop(info, target) ?? false }
         table.onSort = { [weak self] k, asc in self?.sortChanged(k, asc) }
-        table.table.registerForDraggedTypes([.fileURL, FileClipboard.entryType])
+        table.table.registerForDraggedTypes(FileClipboard.dropTypes)
+        let tdrop = ExternalDrop()
+        tdrop.targetAt = { [weak self] pt in
+            guard let self else { return nil }
+            let r = self.table.table.row(at: pt)
+            return r >= 0 && r < self.table.rows.count ? self.table.rows[r] : nil
+        }
+        tdrop.validate = { [weak self] info, t in self?.validateDrop(info, t) ?? [] }
+        tdrop.accept = { [weak self] info, t in self?.acceptDrop(info, t) ?? false }
+        table.table.externalDrop = tdrop
         table.table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.table.setDraggingSourceOperationMask(.copy, forLocal: false)
         let hm = NSMenu()
@@ -141,7 +150,15 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         grid.delegate = self
         grid.backgroundColors = [.clear]
         grid.register(CardItem.self, forItemWithIdentifier: CardItem.id)
-        grid.registerForDraggedTypes([.fileURL, FileClipboard.entryType])
+        grid.registerForDraggedTypes(FileClipboard.dropTypes)
+        let gdrop = ExternalDrop()
+        gdrop.targetAt = { [weak self] pt in
+            guard let self, let ip = self.grid.indexPathForItem(at: pt), ip.item < self.table.rows.count else { return nil }
+            return self.table.rows[ip.item]
+        }
+        gdrop.validate = { [weak self] info, t in self?.validateDrop(info, t) ?? [] }
+        gdrop.accept = { [weak self] info, t in self?.acceptDrop(info, t) ?? false }
+        grid.externalDrop = gdrop
         grid.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         grid.onKey = { [weak self] ev in self?.gridKey(ev) ?? false }
@@ -1182,8 +1199,15 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
             if list.contains(where: { dir == $0["path"].str || dir.hasPrefix($0["path"].str + "/") }) { return [] }
             return NSEvent.modifierFlags.contains(.option) ? .move : .copy
         }
-        guard pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
-        return .copy
+        // 本机文件，或别的程序（如微信聊天框）拖出的文件承诺
+        guard !FileClipboard.localFiles(pb).isEmpty
+            || pb.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil) else {
+            FileClipboard.logRejected(pb)
+            return []
+        }
+        // 从别的程序拖入一律当复制上传，但回答的操作必须在对方允许的范围内，否则系统会作废这次拖放（微信只允许部分操作）
+        let allowed = info.draggingSourceOperationMask
+        return [NSDragOperation.copy, .generic, .move, .link].first { allowed.contains($0) } ?? .copy
     }
 
     private func acceptDrop(_ info: NSDraggingInfo, _ target: JSON?) -> Bool {
@@ -1195,8 +1219,18 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
             return true
         }
         let urls = FileClipboard.localFiles(pb)
-        guard !urls.isEmpty else { return false }
-        Task { await upload(urls, into: dir) }
+        FileClipboard.logDrop(urls.count, pb)
+        if !urls.isEmpty {
+            Task { await upload(urls, into: dir) }
+            return true
+        }
+        let promises = (pb.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver]) ?? []
+        guard !promises.isEmpty else { return false }
+        Task {
+            let got = await UploadStaging.receive(promises)
+            if got.isEmpty { flash(tr("files.drop_receive_failed")); return }
+            await upload(got, into: dir)
+        }
         return true
     }
 
