@@ -6,5 +6,9 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <!-- 在线播放窗口：黑底 -->
+    <style name="Theme.LemuniDrive.Player" parent="Theme.LemuniDrive">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
     <color name="window_background">#FFFAFAFB</color>
 </resources>

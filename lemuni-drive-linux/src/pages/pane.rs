@@ -1404,9 +1404,24 @@ impl Pane {
                 return;
             }
             self.navigate_to(&e.s("path"), true);
+        } else if lemuni_kit::play::is_media(&e.s("name")) {
+            self.play(e);
         } else {
             crate::preview::open(e.clone());
         }
+    }
+
+    /// 在线播放（spec §15.6）：音视频不先下载，打开播放窗口；不能在线播放时窗口里的「下载」走本窗格的下载流程。
+    pub fn play(self: &Rc<Self>, e: &Value) {
+        let w = self.weak();
+        crate::player::open(
+            e.clone(),
+            Some(Rc::new(move |e| {
+                if let Some(p) = w.upgrade() {
+                    p.download(vec![e]);
+                }
+            })),
+        );
     }
 
     fn can_write_here(&self) -> bool {
@@ -1783,6 +1798,14 @@ impl Pane {
                     p.open(&e2);
                 }
             }));
+            if !dir && e.at("kind").is_null() && lemuni_kit::play::is_media(&e.s("name")) {
+                let (a, e2) = (me.clone(), e.clone());
+                m.push(ui::mi(&tr("player.play_online"), "media-playback-start-symbolic", move || {
+                    if let Some(p) = a() {
+                        p.play(&e2);
+                    }
+                }));
+            }
             if dir && e.at("kind").is_null() {
                 let e2 = e.clone();
                 m.push(ui::mi(&tr("browse.open_tab"), "tab-new-symbolic", move || {
@@ -1809,10 +1832,11 @@ impl Pane {
                 return m;
             }
         } else if files.iter().all(|e| !e.b("is_dir")) {
-            let list = sel.clone();
+            let (a, list) = (me.clone(), sel.clone());
             m.push(ui::mi(&tr("files.quicklook"), "view-reveal-symbolic", move || {
+                let Some(p) = a() else { return };
                 for e in list.iter().take(5) {
-                    crate::preview::open(e.clone());
+                    p.open(e);
                 }
             }));
         }

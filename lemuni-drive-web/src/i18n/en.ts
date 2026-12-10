@@ -64,6 +64,11 @@ export default {
     prev: 'Previous', next: 'Next', rendered: 'Preview', source: 'Source', openTab: 'Open in new tab',
     truncated: 'This file is large; only the first 1 MB is shown. Download it to view everything.', unsupported: 'This file type cannot be previewed', mediaError: 'This file cannot be played or displayed. The format may not be supported by your browser.',
   },
+  player: {
+    menu: 'Play online', play: 'Play', pause: 'Pause', mute: 'Mute', unmute: 'Unmute', volume: 'Volume', seek: 'Playback position', speed: 'Speed', quality: 'Quality',
+    original: 'Original', fullscreen: 'Full screen', exitFullscreen: 'Exit full screen', pip: 'Picture in picture', exitPip: 'Exit picture in picture',
+    unplayable: 'This format cannot be played online', transcoding: 'The cloud drive is still transcoding this file. Try again later.', failed: 'Playback failed', useOriginal: 'Use original',
+  },
   upload: {
     uploading: 'Uploading {n} files', someFailed: '{n} uploads failed', allDone: 'Uploads complete',
     active: '{n} transfers in progress', failed: '{n} failed', done: 'Transfers complete', taskFiles: '{done} / {total} files',

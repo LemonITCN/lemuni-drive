@@ -64,6 +64,11 @@ export default {
     prev: '上一个', next: '下一个', rendered: '预览', source: '源文件', openTab: '在新标签页中打开',
     truncated: '文件较大，只显示了前 1 MB。下载后可查看完整内容。', unsupported: '此类型的文件不支持预览', mediaError: '无法播放或显示此文件，可能格式不受浏览器支持',
   },
+  player: {
+    menu: '在线播放', play: '播放', pause: '暂停', mute: '静音', unmute: '取消静音', volume: '音量', seek: '播放进度', speed: '倍速', quality: '清晰度',
+    original: '原画', fullscreen: '全屏', exitFullscreen: '退出全屏', pip: '画中画', exitPip: '退出画中画',
+    unplayable: '这个格式不能在线播放', transcoding: '网盘正在转码，请稍后再试', failed: '播放失败', useOriginal: '改用原画',
+  },
   upload: {
     uploading: '正在上传 {n} 个文件', someFailed: '{n} 个文件上传失败', allDone: '上传完成',
     active: '{n} 项正在传输', failed: '{n} 项失败', done: '传输完成', taskFiles: '{done} / {total} 个文件',

@@ -147,6 +147,18 @@ impl AboutPage {
         } else {
             tr("about.not_checked")
         };
+        // 程序已经换成新版本、后台服务还是旧的：先重启后台服务完成更新（更新只有「关于」这一个入口）
+        if state::with(|s| s.needs_restart) {
+            let r = ui::hbox(8);
+            let l = ui::label(&tr("banner.restart"));
+            l.add_css_class("heading");
+            r.append(&l);
+            r.append(&ui::spacer());
+            let btn = ui::button(&tr("banner.restart_now"), crate::app::restart_daemon_ui);
+            btn.add_css_class("suggested-action");
+            r.append(&btn);
+            b.append(&r);
+        }
         let row = ui::hbox(8);
         let l = ui::label(&line);
         if available {

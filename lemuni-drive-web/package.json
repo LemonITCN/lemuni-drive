@@ -15,6 +15,7 @@
     "selftest": "node scripts/selftest.mjs"
   },
   "dependencies": {
+    "hls.js": "^1.7.4",
     "markdown-it": "^15.0.3",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",

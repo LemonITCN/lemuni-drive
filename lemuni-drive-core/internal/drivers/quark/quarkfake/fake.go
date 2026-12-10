@@ -54,6 +54,10 @@ type Fake struct {
 	PartPuts int
 	// Calls 统计各接口调用次数。
 	Calls map[string]int
+	// Thumbs 是文件 fid → 列表里返回的 thumbnail / big_thumbnail（测试设置）。
+	Thumbs map[string][2]string
+	// Play 模拟 /file/v2/play：返回业务码、说明与 data（测试设置；nil 时报「不支持」）。
+	Play func(fid string) (code int, msg string, data any)
 
 	shareState // 别人的分享（share.go）
 }
@@ -320,6 +324,20 @@ func (f *Fake) handle(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{"fid": id, "download_url": f.Srv.URL + "/dl/" + id, "size": n.Size()})
 		}
 		ok(w, out)
+	case "/file/v2/play":
+		f.mu.Lock()
+		play := f.Play
+		f.mu.Unlock()
+		if play == nil {
+			reply(w, 1, "not support", nil, nil)
+			return
+		}
+		code, msg, data := play(str("fid"))
+		if code != 0 {
+			reply(w, code, msg, nil, nil)
+			return
+		}
+		ok(w, data)
 	case "/file/upload/pre":
 		f.pre(w, body)
 	case "/file/update/hash":
@@ -411,7 +429,13 @@ func (f *Fake) page(w http.ResponseWriter, items []fakedisk.Node, q map[string][
 	pg, _ := fakedisk.Paginate(items, (page-1)*size, size)
 	list := []map[string]any{}
 	for _, n := range pg {
-		list = append(list, fileJSON(n))
+		m := fileJSON(n)
+		f.mu.Lock()
+		if th, ok := f.Thumbs[n.ID]; ok {
+			m["thumbnail"], m["big_thumbnail"] = th[0], th[1]
+		}
+		f.mu.Unlock()
+		list = append(list, m)
 	}
 	okMeta(w, map[string]any{"list": list}, map[string]any{"_total": len(items), "_page": page, "_size": size, "_count": len(list)})
 }

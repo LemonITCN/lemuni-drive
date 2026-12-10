@@ -62,6 +62,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
@@ -133,6 +134,8 @@ import cn.lemonit.lemunidrive.core.mkdir
 import cn.lemonit.lemunidrive.logic.AppClip
 import cn.lemonit.lemunidrive.logic.CardSizes
 import cn.lemonit.lemunidrive.logic.ConflictPolicy
+import cn.lemonit.lemunidrive.logic.FileKind
+import cn.lemonit.lemunidrive.logic.FileKinds
 import cn.lemonit.lemunidrive.logic.Format
 import cn.lemonit.lemunidrive.logic.Paste
 import cn.lemonit.lemunidrive.logic.Paths
@@ -141,6 +144,7 @@ import cn.lemonit.lemunidrive.logic.SortOrder
 import cn.lemonit.lemunidrive.logic.ViewMode
 import cn.lemonit.lemunidrive.transfer.FileCache
 import cn.lemonit.lemunidrive.transfer.TransferManager
+import cn.lemonit.lemunidrive.ui.player.PlayerActivity
 import cn.lemonit.lemunidrive.ui.common.EmptyState
 import cn.lemonit.lemunidrive.ui.common.ErrorState
 import cn.lemonit.lemunidrive.ui.common.Loading
@@ -215,6 +219,8 @@ fun FilesScreen(
                     p.selecting -> p.toggle(e)
                     e.isStorage && e.needsLogin -> onOpenStorages()
                     e.isDir -> p.open(e.path)
+                    // 音视频直接在线播放（边下边播，docs/spec.md §15.6）；其他类型走预览
+                    isMedia(e) -> PlayerActivity.start(ctx, e)
                     else -> preview = e
                 }
             }
@@ -441,6 +447,7 @@ fun FilesScreen(
         is FileDialog.Menu -> ItemMenuSheet(
             d.entry, onDismiss = { dialog = null },
             onOpen = { dialog = null; actions.open(d.pane, d.entry) },
+            onPlay = { dialog = null; PlayerActivity.start(ctx, d.entry) },
             onDownload = { dialog = null; actions.download(listOf(d.entry)) },
             onShare = { dialog = null; actions.share(listOf(d.entry), false) },
             onCopy = { dialog = null; actions.toClipboard(d.pane, listOf(d.entry.path), false) },
@@ -970,6 +977,7 @@ private fun ItemMenuSheet(
     e: Entry,
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
+    onPlay: () -> Unit,
     onDownload: () -> Unit,
     onShare: () -> Unit,
     onCopy: () -> Unit,
@@ -1002,6 +1010,7 @@ private fun ItemMenuSheet(
                 )
             }
             row(R.string.files_open, Icons.Outlined.FolderOpen, f = onOpen)
+            if (isMedia(e)) row(R.string.files_play_online, Icons.Outlined.PlayCircleOutline, f = onPlay)
             if (!e.isDir) {
                 row(R.string.files_download, Icons.Outlined.Download, f = onDownload)
                 row(R.string.files_share, Icons.Outlined.Share, f = onShare)
@@ -1082,3 +1091,6 @@ fun FolderPickerDialog(title: String, start: String, onDismiss: () -> Unit, onPi
         }
     }
 }
+
+/** 音频、视频文件（打开时进在线播放窗口）。 */
+private fun isMedia(e: Entry): Boolean = !e.isDir && !e.isStorage && FileKinds.of(e.name, e.mime).let { it == FileKind.VIDEO || it == FileKind.AUDIO }

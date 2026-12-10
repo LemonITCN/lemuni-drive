@@ -114,3 +114,11 @@ fun Api.server(): ServerStatus = ServerStatus.from(get("/server"))
 fun Api.updateServer(body: JsonObject): ServerStatus = ServerStatus.from(patch("/server", body))
 fun Api.settings(): JsonObject = get("/settings").obj
 fun Api.updateSettings(body: JsonObject): JsonObject = patch("/settings", body).obj
+
+// ---- 在线播放与缩略图（docs/spec.md §15.6）----
+/** 签发播放地址（原文件 + 网盘转码流）。 */
+fun Api.play(path: String): PlayInfo = PlayInfo.from(post("/fs/play", jsonOf("path" to path)))
+
+/** 缩略图（small 长边 320、large 1280）。没有缩略图时抛 404 not_supported。 */
+fun Api.thumb(path: String, size: String, limit: Int = 8 * 1024 * 1024): ByteArray =
+    openRead("/fs/thumb", mapOf("path" to path, "size" to size)).use { Api.readAll(it, limit) }

@@ -182,7 +182,7 @@ Priority: optional
 Architecture: $DEBARCH
 Installed-Size: $KB
 Depends: libgtk-4-1 (>= 4.6)
-Recommends: fuse3, libwebkitgtk-6.0-4 | libwebkit2gtk-4.1-0
+Recommends: fuse3, libwebkitgtk-6.0-4 | libwebkit2gtk-4.1-0, libgtk-4-media-gstreamer, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav
 Maintainer: LemonIT.CN <https://github.com/LemonITCN/lemuni-drive>
 Homepage: https://github.com/LemonITCN/lemuni-drive
 Description: One client for all your storage

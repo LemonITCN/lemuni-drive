@@ -642,8 +642,9 @@ internal static class CardArt
 }
 
 /// <summary>
-/// 图片缩略图：可见的图片卡片才取（≤ 12 MB 的 png / jpg / gif / bmp / tif / ico，经 /fs/content 读取后解码成 320 像素宽），
-/// 最多 3 个同时读，最近 300 张留在内存里；解码失败的记住不再试。
+/// 图片与视频缩略图：可见的卡片才取。先取 GET /fs/thumb?size=small（网盘生成的缩略图 / 视频封面，或内核缩小的原图，docs/spec.md §15.6）；
+/// 没有时图片再走原来的办法（≤ 12 MB 的 png / jpg / gif / bmp / tif / ico / webp / heic，经 /fs/content 读取后解码成 320 像素宽），视频显示类型标签。
+/// 最多 3 个同时读，最近 300 张留在内存里；取不到的记住不再试。
 /// </summary>
 internal static class ThumbCache
 {
@@ -655,7 +656,25 @@ internal static class ThumbCache
     /// <summary>正在读取的张数（自测等它归零再取图）</summary>
     public static int Pending;
 
-    public static bool Supported(JObj e) => !e.Bool("is_dir") && e.Str("kind").Length == 0 && Exts.Contains(Browse.Ext(e.Str("name"))) && e.Long("size", -1) is > 0 and <= 12L * 1024 * 1024;
+    public static bool Supported(JObj e) => !e.Bool("is_dir") && e.Str("kind").Length == 0 && e.Long("size", -1) > 0
+        && (Browse.FileKind(e.Str("name"), false) is "image" or "video" || Exts.Contains(Browse.Ext(e.Str("name"))));
+
+    /// <summary>/fs/thumb 没有时能不能读原图自己缩小（原来的办法）</summary>
+    private static bool ReadOriginal(JObj e) => Exts.Contains(Browse.Ext(e.Str("name"))) && e.Long("size", -1) is > 0 and <= 12L * 1024 * 1024;
+
+    /// <summary>解码成最宽 width 像素的位图（已冻结，可跨线程用）</summary>
+    public static BitmapSource Decode(byte[] bytes, int width = 0)
+    {
+        var img = new BitmapImage();
+        img.BeginInit();
+        img.CacheOption = BitmapCacheOption.OnLoad;
+        if (width > 0) img.DecodePixelWidth = width;
+        img.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        img.StreamSource = new MemoryStream(bytes);
+        img.EndInit();
+        img.Freeze();
+        return img;
+    }
 
     private static string KeyOf(Api api, JObj e) => api.Prefix + "|" + e.Str("path") + "|" + e.Long("size") + "|" + e.Str("mod_time");
 
@@ -677,24 +696,24 @@ internal static class ThumbCache
         Pending++;
         var path = e.Str("path");
         var size = (int)e.Long("size");
+        var original = ReadOriginal(e);
         Task.Run(async () =>
         {
             BitmapSource? bmp = null;
             await Gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                var bytes = await api.ReadPrefix(path, size + 1).ConfigureAwait(false);
-                var img = new BitmapImage();
-                img.BeginInit();
-                img.CacheOption = BitmapCacheOption.OnLoad;
-                img.DecodePixelWidth = 320;
-                img.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                img.StreamSource = new MemoryStream(bytes);
-                img.EndInit();
-                img.Freeze();
-                bmp = img;
+                try { bmp = Decode(await api.Thumb(path, "small").ConfigureAwait(false)); }
+                catch (Exception ex)
+                {
+                    if (Errors.Code(ex) is not ("not_supported" or "not_found")) Log.Info($"缩略图 {path} 取 /fs/thumb 失败：{ex.Message}");
+                }
+                if (bmp == null && original)
+                {
+                    try { bmp = Decode(await api.ReadPrefix(path, size + 1).ConfigureAwait(false), 320); }
+                    catch (Exception ex) { Log.Info($"缩略图 {path} 不可用：{ex.Message}"); }
+                }
             }
-            catch (Exception ex) { Log.Info($"缩略图 {path} 不可用：{ex.Message}"); }
             finally { Gate.Release(); }
             Ui.Post(() =>
             {

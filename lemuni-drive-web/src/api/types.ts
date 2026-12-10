@@ -24,6 +24,28 @@ export interface Entry {
   cached?: boolean
 }
 
+/** POST /fs/play 的返回（§15.6）。网页端只用 path（相对地址）。 */
+export interface PlayURLs {
+  url?: string
+  path: string
+}
+export interface PlayStream extends PlayURLs {
+  id: string
+  label: string
+  width?: number
+  height?: number
+}
+export interface PlayInfo {
+  name: string
+  size: number
+  mime?: string
+  expires?: string
+  original?: PlayURLs
+  streams: PlayStream[]
+  default?: string
+  transcoding?: boolean
+}
+
 export interface Page<T> {
   items: T[]
   next_cursor?: string

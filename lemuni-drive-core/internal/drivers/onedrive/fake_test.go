@@ -32,6 +32,9 @@ type fakeGraph struct {
 	monitors  map[string]int    // 复制进度：剩余 inProgress 次数
 	badAuth   int
 	srv       *httptest.Server
+	// noCustomThumb 让自定义缩略图规格报 400（模拟不支持的驱动器）
+	noCustomThumb bool
+	thumbQueries  []string
 }
 
 type gnode struct {
@@ -517,6 +520,26 @@ func (f *fakeGraph) item(w http.ResponseWriter, r *http.Request, n *gnode, actio
 		}
 		delete(f.perms, pid)
 		w.WriteHeader(204)
+	case action == "thumbnails" && r.Method == http.MethodGet:
+		sel := q.Get("select")
+		f.thumbQueries = append(f.thumbQueries, sel)
+		if n.dir || !strings.HasSuffix(n.name, ".jpg") {
+			jsonOut(w, 200, map[string]any{"value": []any{}})
+			return
+		}
+		if sel != "" && f.noCustomThumb {
+			gerr(w, 400, "invalidRequest")
+			return
+		}
+		set := map[string]any{"id": "0"}
+		if sel != "" {
+			set[sel] = map[string]any{"url": "https://thumb.onedrive.test/" + n.id + "/" + sel, "width": 320, "height": 200}
+		} else {
+			for _, k := range []string{"small", "medium", "large"} {
+				set[k] = map[string]any{"url": "https://thumb.onedrive.test/" + n.id + "/" + k}
+			}
+		}
+		jsonOut(w, 200, map[string]any{"value": []any{set}})
 	case strings.HasPrefix(action, "search(q='"):
 		term := strings.ToLower(strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(action, "search(q='"), "')"), "''", "'"))
 		var vals []any

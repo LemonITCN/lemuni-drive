@@ -28,8 +28,10 @@ ArkTS + ArkUI 原生应用（状态管理 V2），Bundle 名 `cn.lemonit.lemunid
     别的应用分享给 LemuniDrive 的文件进入要保存的文件夹后「上传到这里」；也可用系统文件选择器 / 图库上传、「另存为」保存到本机。
   - 其余：面包屑（最后一段加粗带底色）、当前目录搜索（`/fs/find`）、下拉刷新、分页加载、长按多选；新建文件夹、改名、复制到 / 移动到、
     删除（spec §8.3「删除确认」：先调 `/fs/delete-info`，确认框里选「移到回收站」或「彻底删除」，回收站关闭时只有后者，没有 purge 权限时没有后者；
-    LemuniDrive 模拟的回收站在说明旁有「i」，网盘自带回收站没有；判断逻辑在 `core/DeleteChoice.ets`，单元测试覆盖）、属性（服务端哈希、直链 / 预签名地址）、网盘原生分享链接；预览：图片、视频、音频在应用内，文本 / Markdown / 代码读前 1 MiB
+    LemuniDrive 模拟的回收站在说明旁有「i」，网盘自带回收站没有；判断逻辑在 `core/DeleteChoice.ets`，单元测试覆盖）、属性（服务端哈希、直链 / 预签名地址）、网盘原生分享链接；预览：图片在应用内（先显示内核的大缩略图，原图下载好后替换），文本 / Markdown / 代码读前 1 MiB
     等宽显示（HTML、SVG 一律按文本），PDF 与 Office 文档交给系统预览。
+  - **在线播放**（spec §15.6，`views/files/PlayerView.ets`，选流逻辑 `core/Play.ets` 有单元测试）：点开音视频或右键「在线播放」，`/fs/play` 取地址后 AVPlayer + XComponent 边下边播，不先下载；原文件格式能直接播（mp4 / m4v / mov / mkv / ts / 3gp、mp3 / m4a / aac / wav / flac / ogg / amr / ape）时默认「原画」，否则用网盘转码 HLS 的默认档，都没有时提示不能在线播放并给「下载」；播放 / 暂停、进度、音量、倍速 0.5～2、清晰度（切换时保持位置）、全屏（手机竖屏看横向视频时转横屏）、画中画（系统支持时）；出错时显示内核返回的错误说明，可改用原画。管理远程服务器时用 `path` 拼服务器地址。
+  - **缩略图**：卡片与列表里的图片、视频先请求 `/fs/thumb?size=small`（`model/Thumbs.ets`：内存 + cacheDir/thumb 磁盘缓存、最多 4 个并发），没有时用驱动给的 https 缩略图地址，再没有画类型图标。
   - 外接键盘：Ctrl+1 / 2 卡片 / 列表，Ctrl+T / W 新建 / 关闭标签，Ctrl+Shift+[ / ] 切换标签，Ctrl+\ 分屏，Ctrl+C / X / V 复制 / 剪切 / 粘贴，
     Ctrl+Alt+C 复制路径，Ctrl+A 全选（输入框有焦点时不拦截）。
 - **打开分享链接**（spec §8.4「界面」，内核接口 `/shares/parse`、`/shares/inspect`、`/shares/save`）：入口是窗格顶栏的链接按钮、「更多」菜单、

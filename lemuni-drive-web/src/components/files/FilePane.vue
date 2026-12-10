@@ -24,6 +24,7 @@ import Progress from '@/components/ui/Progress.vue'
 import DirPicker from '@/components/DirPicker.vue'
 import Breadcrumb from '@/views/files/Breadcrumb.vue'
 import PreviewDialog from '@/views/files/PreviewDialog.vue'
+import PlayerDialog from '@/views/files/PlayerDialog.vue'
 import LinkDialog from '@/views/files/LinkDialog.vue'
 import ShareDialog from '@/views/files/ShareDialog.vue'
 import PropertiesDialog from '@/views/files/PropertiesDialog.vue'
@@ -34,7 +35,7 @@ import { downloadURL } from '@/api/client'
 import type { Conflict, DeleteInfo, Entry, OpResult, Quota } from '@/api/types'
 import type { Pane } from '@/lib/tabs'
 import { baseName, isWithin, joinPath, parentPath, topName, validName } from '@/lib/path'
-import { fileIcon } from '@/lib/filetype'
+import { fileIcon, isMedia } from '@/lib/filetype'
 import { formatSize, percent } from '@/lib/format'
 import { permAllows } from '@/lib/perms'
 import { filesFromDrop, filesFromInput } from '@/lib/uploader'
@@ -98,6 +99,8 @@ const query = ref('')
 const searching = ref(false)
 const searchResults = ref<Entry[] | null>(null)
 const preview = ref<Entry | null>(null)
+/** 在线播放中的音视频文件（§15.6）。 */
+const player = ref<Entry | null>(null)
 const linkOpen = ref(false)
 const linkEntry = ref<Entry | null>(null)
 const shareOpen = ref(false)
@@ -270,6 +273,7 @@ watch(cwd, (now, before) => {
   query.value = ''
   searchResults.value = null
   preview.value = null
+  player.value = null
   dv.value = getDirView(now)
   void load().then(restoreScroll)
   void restoreScroll()
@@ -329,7 +333,10 @@ function go(p: string) {
 }
 function open(e: Entry) {
   if (e.is_dir) go(e.path)
-  else preview.value = e
+  else if (isMedia(e)) {
+    preview.value = null
+    player.value = e
+  } else preview.value = e
 }
 
 // ---- 操作 ----
@@ -605,7 +612,9 @@ function entryMenu(list: Entry[]): MenuItem[] {
   const canDel = list.every((e) => can(e.path, 'delete'))
   const canRename = one ? can(one.path, 'write') : false
   return [
-    ...(one ? [{ label: one.is_dir ? t('files.open') : t('files.preview'), icon: one.is_dir ? 'folder' : 'eye', run: () => open(one) }] : []),
+    ...(one && !one.is_dir && isMedia(one)
+      ? [{ label: t('player.menu'), icon: 'play', run: () => open(one) }]
+      : one ? [{ label: one.is_dir ? t('files.open') : t('files.preview'), icon: one.is_dir ? 'folder' : 'eye', run: () => open(one) }] : []),
     ...(one?.is_dir ? [{ label: t('browser.openInNewTab'), icon: 'tabs', run: () => tabs.openTab(one.path) }] : []),
     ...(searchResults.value && one ? [{ label: t('files.showInFolder'), icon: 'folder', run: () => go(parentPath(one.path)) }] : []),
     { label: t('files.download'), icon: 'download', disabled: anyDir && list.length === 1, run: () => download(list) },
@@ -668,7 +677,7 @@ const uploadItems = computed<MenuItem[]>(() => [
 // ---- 键盘与粘贴（只有有焦点的窗格响应） ----
 let pendingPaste: ReturnType<typeof setTimeout> | null = null
 function busyElsewhere(tgt: EventTarget | null) {
-  return !!preview.value || !!(tgt as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]')
+  return !!preview.value || !!player.value || !!(tgt as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]')
 }
 function onKey(ev: KeyboardEvent) {
   if (!props.focused || busyElsewhere(ev.target)) return
@@ -997,7 +1006,8 @@ defineExpose({ load, setView, cwd })
     <input ref="fileInput" type="file" multiple hidden @change="onInput" />
     <input ref="folderInput" type="file" multiple hidden @change="onInput" />
 
-    <PreviewDialog v-if="preview" :entry="preview" :list="shown" @close="preview = null" @navigate="(e) => (preview = e)" />
+    <PreviewDialog v-if="preview" :entry="preview" :list="shown" @close="preview = null" @navigate="(e) => open(e)" />
+    <PlayerDialog v-if="player" :key="player.path" :entry="player" @close="player = null" />
     <LinkDialog v-model:open="linkOpen" :entry="linkEntry" />
     <ShareDialog v-model:open="shareOpen" :entries="shareEntries" />
     <PropertiesDialog v-model:open="propsOpen" :entry="propsEntry" />

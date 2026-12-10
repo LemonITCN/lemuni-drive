@@ -3,6 +3,7 @@ import { Entry } from '../../core/Types';
 import { theme } from '../../theme/Theme';
 import { Icons } from '../../theme/Icons';
 import { Icon } from '../../components/Icon';
+import { thumbs } from '../../model/Thumbs';
 
 /** 文件夹图形（强调色，§3）：后片 + 标签 + 前片。 */
 @ComponentV2
@@ -149,12 +150,44 @@ export struct CapacityBar {
   }
 }
 
-/** 条目的缩略图区内容：图片缩略图（驱动给了 https 地址时）、文件夹、存储桶或文件标签。 */
+/**
+ * 条目的缩略图区内容：先用内核的缩略图（/fs/thumb，small），没有时用驱动给的 https 缩略图地址，
+ * 再没有画文件夹、存储桶或文件标签。
+ */
 @ComponentV2
 export struct EntryArt {
   @Param @Require entry: Entry;
   @Param bucket: boolean = false;
   @Param areaWidth: number = 140;
+  @Local coreThumb: string = '';
+
+  aboutToAppear(): void {
+    this.loadThumb();
+  }
+
+  @Monitor('entry')
+  onEntryChange(): void {
+    this.loadThumb();
+  }
+
+  private loadThumb(): void {
+    const e = this.entry;
+    this.coreThumb = '';
+    if (this.bucket || !thumbs.wants(e)) {
+      return;
+    }
+    const known = thumbs.peek(e, 'small');
+    if (known !== undefined) {
+      this.coreThumb = known;
+      return;
+    }
+    const path = e.path;
+    thumbs.get(e, 'small').then((u: string) => {
+      if (this.entry.path === path) {
+        this.coreThumb = u;
+      }
+    });
+  }
 
   private thumb(): string {
     const a = extraText(this.entry, 'thumb');
@@ -168,6 +201,15 @@ export struct EntryArt {
         BucketArt({ artWidth: this.areaWidth * 0.36 })
       } else if (this.entry.is_dir) {
         FolderArt({ artWidth: this.areaWidth * 0.48 })
+      } else if (this.coreThumb.length > 0) {
+        Image(this.coreThumb)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+          .draggable(false)
+          .onError(() => {
+            this.coreThumb = '';
+          })
       } else if (this.thumb().length > 0) {
         Image(this.thumb())
           .width('100%')

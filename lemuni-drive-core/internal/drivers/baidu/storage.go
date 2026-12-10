@@ -39,6 +39,9 @@ type storage struct {
 
 	mu  sync.Mutex
 	ids map[string]meta // 网盘完整路径 → 元信息
+
+	thumbMu   sync.Mutex
+	thumbDirs map[string]dirThumbs // 目录完整路径 → 目录里各文件的缩略图地址（media.go）
 }
 
 // webStorage 是网页扫码模式：额外支持原生回收站与分享。

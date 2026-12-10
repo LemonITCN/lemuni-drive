@@ -423,4 +423,20 @@
     <string name="shares_started">已开始转存</string>
     <string name="shares_no_link_in_text">这段文字里没有分享链接</string>
     <string name="task_share_save">转存分享</string>
+    <!-- 在线播放（docs/spec.md §15.6） -->
+    <string name="files_play_online">在线播放</string>
+    <string name="player_quality">清晰度</string>
+    <string name="player_quality_original">原画</string>
+    <string name="player_speed">倍速</string>
+    <string name="player_volume">音量</string>
+    <string name="player_mute">静音</string>
+    <string name="player_unmute">取消静音</string>
+    <string name="player_play">播放</string>
+    <string name="player_pause">暂停</string>
+    <string name="player_fullscreen">全屏</string>
+    <string name="player_exit_fullscreen">退出全屏</string>
+    <string name="player_pip">画中画</string>
+    <string name="player_unsupported">这个格式不能在线播放</string>
+    <string name="player_transcoding">网盘正在转码这个文件，请稍后再试</string>
+    <string name="player_use_original">改用原画</string>
 </resources>

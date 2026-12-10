@@ -6,8 +6,10 @@ import { EmptyState } from '../components/Controls';
 import { ToastHost, DialogHost, MenuHost } from '../components/Overlays';
 import { Shell } from '../views/Shell';
 import { SelfTestPage } from '../views/SelfTest';
+import { filesUi } from '../views/files/FileOps';
+import { PlayerView } from '../views/files/PlayerView';
 
-/** 应用根：内核启动中 / 启动失败 / 主界面，以及全局的提示条、对话框、操作菜单。 */
+/** 应用根：内核启动中 / 启动失败 / 主界面、在线播放窗口（盖住侧栏，全屏时铺满窗口），以及全局的提示条、对话框、操作菜单。 */
 @Entry
 @ComponentV2
 struct Index {
@@ -42,6 +44,11 @@ struct Index {
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+      }
+      if (app.phase === 'ready' && filesUi.play !== null) {
+        PlayerView({ entry: filesUi.play, onClose: () => {
+          filesUi.play = null;
+        } })
       }
       MenuHost()
       DialogHost()

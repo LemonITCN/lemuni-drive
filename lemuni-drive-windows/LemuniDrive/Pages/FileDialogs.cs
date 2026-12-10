@@ -226,6 +226,20 @@ internal static class PreviewDialog
         d.AddButton(L.T("common.close"), d.Accept, BtnKind.Primary);
         d.Loaded += (_, _) => Ui.Run(async () =>
         {
+            // 图片先显示 /fs/thumb?size=large（长边 1280，docs/spec.md §15.6），再读原图替换；原图读不了（太大、格式不支持）时留着缩略图
+            var thumbShown = false;
+            if (image)
+            {
+                try
+                {
+                    var tb = ThumbCache.Decode(await api.Thumb(entry.Str("path"), "large"));
+                    host.Child = new Image { Source = tb, Stretch = System.Windows.Media.Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+                    thumbShown = true;
+                }
+                catch (Exception e) { Log.Info("预览缩略图不可用：" + e.Message); }
+            }
+            // 超过 30 MB 的原图读不全：有缩略图时就只显示缩略图
+            if (thumbShown && entry.Long("size") > 30L * 1024 * 1024) return;
             try
             {
                 var max = image ? 30 * 1024 * 1024 : 512 * 1024;
@@ -252,7 +266,11 @@ internal static class PreviewDialog
                     host.Child = box;
                 }
             }
-            catch (Exception e) { host.Child = EmptyState.Make("error", L.T("common.load_failed"), Errors.Text(e)); }
+            catch (Exception e)
+            {
+                if (thumbShown) Log.Info("预览原图不可用，保留缩略图：" + e.Message);
+                else host.Child = EmptyState.Make("error", L.T("common.load_failed"), Errors.Text(e));
+            }
         });
         d.ShowModal();
     }

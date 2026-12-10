@@ -54,6 +54,7 @@ struct BrowserPane: View {
     @ObservedObject private var thumbs = Thumbnails.shared
     @ObservedObject private var appearance = AppearanceStore.shared
     @Environment(\.openShare) private var openShare
+    @Environment(\.openPlayer) private var openPlayer
 
     @State private var newFolder = false
     @State private var renaming: JSON?
@@ -326,6 +327,9 @@ struct BrowserPane: View {
                     Button { openInOther(e["path"].str) } label: { Label(L("在另一侧打开", "Open in Other Pane"), systemImage: "rectangle.split.2x1") }
                 }
             } else {
+                if OnlinePlayback.supports(e), openPlayer != nil {
+                    Button { play(e) } label: { Label(L("在线播放", "Play Online"), systemImage: "play.circle") }
+                }
                 Button { downloadThen(e) { preview = $0 } } label: { Label(L("预览", "Quick Look"), systemImage: "eye") }
                 Button { downloadThen(e) { share = $0 } } label: { Label(L("分享…", "Share…"), systemImage: "square.and.arrow.up") }
                 Button { downloadThen(e) { export = $0 } } label: { Label(L("存储到「文件」", "Save to Files"), systemImage: "folder.badge.plus") }
@@ -391,9 +395,16 @@ struct BrowserPane: View {
     private func open(_ e: JSON) {
         if e["is_dir"].bool || e["kind"].str == "storage" || e["kind"].str == "remote" {
             pane.go(e["path"].str)
+        } else if OnlinePlayback.supports(e), openPlayer != nil {
+            play(e)
         } else {
             downloadThen(e) { preview = $0 }
         }
+    }
+
+    /// 在线播放音视频（不先下载）；不能在线播放时播放页里的「下载」走原来的下载后预览。
+    private func play(_ e: JSON) {
+        openPlayer?(e) { downloadThen(e) { preview = $0 } }
     }
 
     private func copySelection(cut: Bool) {

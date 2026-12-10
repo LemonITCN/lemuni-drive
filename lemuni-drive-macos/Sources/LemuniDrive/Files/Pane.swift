@@ -843,6 +843,8 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
                 return
             }
             navigate(e["path"].str)
+        } else if PlayerWindowController.playable(e), !Dialog.suppressed {
+            playOnline(e)
         } else {
             quickLook([e])
         }
@@ -1023,6 +1025,12 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         for case let it as CardItem in grid.visibleItems() { it.card.dimmed = FileClipboard.cutPaths.contains(it.card.entry["path"].str) }
     }
 
+    // MARK: 在线播放
+
+    func playOnline(_ e: JSON) {
+        PlayerWindowController.show(e, in: window) { [weak self] e in self?.download([e]) }
+    }
+
     // MARK: Quick Look
 
     func quickLook(_ items: [JSON]? = nil) {
@@ -1134,6 +1142,9 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
                 return m
             }
         } else if files.allSatisfy({ !$0["is_dir"].bool }) {
+            if files.count == 1, let e = files.first, PlayerWindowController.playable(e) {
+                m.addItem(NSMenuItem(tr("player.play_online"), symbol: "play.circle") { [weak self] in self?.playOnline(e) })
+            }
             m.addItem(NSMenuItem(tr("files.quicklook"), symbol: "eye") { [weak self] in self?.quickLook(sel) })
         }
         guard !files.isEmpty else { return m }

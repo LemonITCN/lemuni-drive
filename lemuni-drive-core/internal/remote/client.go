@@ -72,6 +72,17 @@ func (c *Client) Base() *url.URL {
 // HTTPClient 返回底层 HTTP 客户端（代理转发使用其 Transport）。
 func (c *Client) HTTPClient() *http.Client { return c.hc }
 
+// AuthHeader 返回直接请求本服务器接口地址（如 URL("/fs/thumb", …)）时要带的请求头：User-Agent 与设备令牌。
+// 只能用于发往本服务器（Base 同源）的请求，不能交给别的地址。
+func (c *Client) AuthHeader() http.Header {
+	h := http.Header{}
+	h.Set("User-Agent", c.ua)
+	if c.token != "" {
+		h.Set("Authorization", "Bearer "+c.token)
+	}
+	return h
+}
+
 // URL 返回接口地址：<base>/api/v1<apiPath>?<q>。
 func (c *Client) URL(apiPath string, q url.Values) *url.URL {
 	u := *c.base

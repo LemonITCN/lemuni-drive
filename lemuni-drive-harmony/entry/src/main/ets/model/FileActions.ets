@@ -92,7 +92,7 @@ export async function saveToDevice(e: Entry): Promise<void> {
   }
 }
 
-function digest(s: string): string {
+export function digest(s: string): string {
   try {
     const md = cryptoFramework.createMd('SHA256');
     md.updateSync({ data: new util.TextEncoder().encodeInto(s) });

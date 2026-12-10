@@ -43,6 +43,14 @@ final class AppModel: ObservableObject {
         var isError: Bool
     }
 
+    /// 在线播放进行中（正在播放或缓冲，含画中画与后台音频）：此时进入后台不让出内核，否则本机播放端口随内核停掉。
+    /// 播放停下时若已在后台，再走正常的让出流程。
+    var mediaPlaying = false {
+        didSet {
+            if oldValue && !mediaPlaying && UIApplication.shared.applicationState == .background { enterBackground() }
+        }
+    }
+
     private var events: EventStream?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var suspended = false
@@ -209,7 +217,7 @@ final class AppModel: ObservableObject {
     }
 
     private func enterBackground() {
-        guard !suspended, booted else { return }
+        guard !suspended, booted, !mediaPlaying, backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "LemuniDrive.release-core") { [weak self] in
             // 时间到：不再等，立即让出
             Task { @MainActor in self?.releaseCore() }
@@ -217,11 +225,11 @@ final class AppModel: ObservableObject {
         Task {
             // 进行中的上传下载与请求做完再让出（最多约 25 秒，系统一般给 30 秒）
             let deadline = Date().addingTimeInterval(25)
-            while Date() < deadline && (transfers.activeCount > 0 || coordinator.busy) {
+            while Date() < deadline && (transfers.activeCount > 0 || coordinator.busy) && !mediaPlaying {
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 if UIApplication.shared.applicationState == .active { return }
             }
-            if UIApplication.shared.applicationState != .active { releaseCore() }
+            if UIApplication.shared.applicationState != .active && !mediaPlaying { releaseCore() } else { endBackgroundTask() }
         }
     }
 

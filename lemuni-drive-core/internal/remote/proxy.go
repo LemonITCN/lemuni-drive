@@ -57,6 +57,12 @@ func (m *Manager) Proxy(w http.ResponseWriter, r *http.Request, id int64, rest s
 		return
 	}
 	target := c.URL(rest, nil)
+	// /play/<令牌>/…（在线播放地址，spec §15.6）不在 /api/v1 下，令牌即授权，不带设备令牌；
+	// 网页端管理远程服务器时只能经本机转发播放（页面 CSP 只放行本站）。
+	play := strings.HasPrefix(rest, "/play/")
+	if play {
+		target.Path = c.base.Path + rest
+	}
 	target.RawQuery = r.URL.RawQuery
 	tok := c.token
 	rp := &httputil.ReverseProxy{
@@ -69,7 +75,9 @@ func (m *Manager) Proxy(w http.ResponseWriter, r *http.Request, id int64, rest s
 					h[k] = append([]string(nil), v...)
 				}
 			}
-			h.Set("Authorization", "Bearer "+tok)
+			if !play {
+				h.Set("Authorization", "Bearer "+tok)
+			}
 			h.Set("User-Agent", c.ua)
 			pr.Out.Header = h
 		},

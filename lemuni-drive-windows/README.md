@@ -10,8 +10,15 @@ C# WPF，.NET Framework 4.8，界面全部用代码构建（不含需要编译�
 - 删除（docs/spec.md §8.3「删除确认」）：右键菜单、Delete 键、多选的文字都是「删除」；先调 /fs/delete-info，再弹确认框：「移到回收站」（默认）、「彻底删除」（危险色）、「取消」，回收站关闭时只有「彻底删除」，没有 purge 权限时没有「彻底删除」；有 LemuniDrive 模拟回收站（.lemuni-trash）的条目时「移到回收站」说明旁有矢量绘制的 i，悬停显示、点击展开说明（多个存储方式不同时点名最多 3 个存储）；取说明失败时两个按钮都给、不显示 i。Shift+Delete 打开同一个确认框，默认焦点在「彻底删除」。显示方案在 Core/DeleteLogic.cs（有单元测试）。
 - 打开分享链接（docs/spec.md §8.4）：窗格顶栏的链接按钮、「更多」菜单与 Ctrl+Shift+O；在文件窗格按 Ctrl+V 粘贴的文字是分享链接时（先调 /shares/parse，只解析文本不联网）也会弹出。对话框里输入链接与提取码（文字里的提取码就地识别显示，没有改动时由内核自己识别，不随请求重复发送），显示网盘与分享信息；带三态勾选框的目录树逐级展开按需加载（/shares/inspect，depth 1），分页「加载更多」，全选与已选数量 / 大小；目标位置默认是同网盘第一个可写存储（can_save_to）上次转存的目录，可选任意存储任意目录，目标不是同一网盘时显示中转提示与中转存储；同名策略；「转存」调 /shares/save 建 share_save 任务后关闭并展开传输浮层。需要提取码 / 提取码错误 / 已失效 / 需要人工验证（「在浏览器打开」）/ 不支持的网盘 / 没有已登录的同网盘存储（「添加存储」）/ 限流 / 存储登录失效都在对话框内显示。勾选逻辑在 Core/ShareLogic.cs（有单元测试）。
 - 存储表单（docs/desktop.md §6.1.1）：登录方式下拉右边同一行是登录按钮（扫码登录 / 打开官方登录页 / 粘贴 Cookie / 粘贴令牌 / 设备码授权 / 授权，按内核的 AuthInfo.mode_actions 决定，旧内核没有时按方式名推断）与状态（未登录 / 已登录：账号 / 需要重新登录）；编辑时换了登录方式可以直接登录（login/start 带上未保存的配置，旧内核仍需先保存）；`from_auth` 字段不画输入框；「i」悬停提示、点击弹出说明，没有说明的字段不画「i」。
+- 在线播放（docs/spec.md §15.6）：双击、Enter、空格预览音视频文件或右键「在线播放」打开播放窗口（Pages/PlayerWindow.cs），不先下载整份文件。POST /fs/play 取原画与网盘转码流（HLS）；本机用 url，管理远程服务器时用 path 拼服务器地址。播放器是 WebView2 里的 video 元素（WPF MediaElement 不能播 HLS）：运行库原生能播 HLS 时直接播，否则按需加载嵌入程序集的 hls.js 精简版（经 MediaSource）；页面与 hls.js 都挂在播放地址的同源下（WebResourceRequested 返回）。媒体错误先自动恢复一次。默认选流：mp4 / mov / webm / mp3 / m4a / flac 等直接播原画，mkv 有转码流时用默认档，其余用转码流默认档，都没有时提示不能在线播放并给「下载」；播放失败时显示内核返回的错误说明并可改选原画 / 默认档。控制条：播放暂停、进度、音量、倍速 0.5–2、清晰度、全屏（无边框最大化）、画中画（置顶小窗）。选流规则在 Core/PlayLogic.cs（有单元测试）。
+- 缩略图：卡片视图的图片与视频先取 /fs/thumb?size=small，没有时图片再读原图缩小；图片预览先显示 /fs/thumb?size=large 再换原图。
 - 内嵌官方登录页用 WebView2（每次登录用临时 UserDataFolder，结束后删除；`CookieManager.GetCookiesAsync("")` 读含 HttpOnly 的 Cookie；`ExecuteScriptAsync` 的结果再 JSON 解码一次）。
 - 系统级占位：守护进程实现 Cloud Files 同步根（内核 `internal/placeholder`），界面用 `StorageProviderSyncRootManager` 注册资源管理器导航窗格入口（docs/desktop.md §9.3）。
+
+## 第三方组件
+
+- [hls.js](https://github.com/video-dev/hls.js) 1.7.4 精简版（`LemuniDrive/ThirdParty/hlsjs/hls.light.min.js`，嵌入程序集），Apache License 2.0，Copyright (c) 2017 Dailymotion；许可随程序发布在 `Resources\licenses\hls.js-LICENSE.txt`。
+- Microsoft.Web.WebView2、Microsoft.Windows.SDK.Contracts（NuGet，微软）。
 
 ## 目录
 
@@ -23,6 +30,7 @@ LemuniDrive/
   Controls/   基础控件（按钮、表单、表格、对话框）
   Pages/      各页面与对话框
   Platform/   同步根外壳注册、内嵌登录页、开机启动与命令行工具
+  ThirdParty/ 嵌入程序集的第三方脚本（hls.js）
   SelfTest/   --selftest 离屏渲染
 Tests/        纯逻辑单元测试（任意系统 dotnet run）
 installer/    Inno Setup 脚本（内置 WebView2 运行库引导程序与 WinFsp）

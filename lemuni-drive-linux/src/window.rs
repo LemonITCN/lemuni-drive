@@ -680,7 +680,7 @@ impl MainWindow {
             self.banners.append(&banner("error", "dialog-warning-symbolic", &tr("banner.stopped"), Some((tr("banner.start"), Rc::new(crate::app::start_daemon_from_banner)))));
         }
         if restart {
-            self.banners.append(&banner("warn", "view-refresh-symbolic", &tr("banner.restart"), Some((tr("banner.restart_now"), Rc::new(crate::app::restart_daemon_ui)))));
+            self.banners.append(&banner("warn", "view-refresh-symbolic", &tr("banner.restart"), Some((tr("banner.update_view"), Rc::new(|| { crate::settings_window::open(Some("about")); })))));
         }
         if let Some(m) = managing {
             self.banners.append(&banner(
@@ -691,7 +691,7 @@ impl MainWindow {
             ));
         }
         if let Some(v) = update {
-            if !state::selftest() {
+            if !restart && !state::selftest() {
                 self.banners.append(&banner(
                     "info",
                     "software-update-available-symbolic",

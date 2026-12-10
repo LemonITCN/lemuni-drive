@@ -8,6 +8,7 @@ import { theme, Type } from '../theme/Theme';
 import { Icons } from '../theme/Icons';
 import { Icon } from '../components/Icon';
 import { Btn, BtnKind, EmptyState, Field2, Note, PageHeader, SegOption, Segmented, SwitchRow } from '../components/Controls';
+import { thumbs, THUMB_DIR } from '../model/Thumbs';
 
 class SettingsPatch {
   timezone?: string;
@@ -109,7 +110,8 @@ export struct SettingsView {
     if (c === null) {
       return;
     }
-    this.cacheSize = this.dirSize(c.cacheDir + '/preview') + this.dirSize(c.cacheDir + '/share');
+    this.cacheSize = this.dirSize(c.cacheDir + '/preview') + this.dirSize(c.cacheDir + '/share') +
+      this.dirSize(c.cacheDir + '/' + THUMB_DIR);
   }
 
   private clearCache(): void {
@@ -117,7 +119,8 @@ export struct SettingsView {
     if (c === null) {
       return;
     }
-    ['preview', 'share'].forEach((d: string) => {
+    thumbs.clear();
+    ['preview', 'share', THUMB_DIR].forEach((d: string) => {
       try {
         if (fileIo.accessSync(c.cacheDir + '/' + d)) {
           fileIo.rmdirSync(c.cacheDir + '/' + d);

@@ -205,6 +205,22 @@ internal sealed class Api
         }
     }
 
+    /// <summary>
+    /// 缩略图（GET /fs/thumb，docs/spec.md §15.6）：size 为 small（长边 320）或 large（长边 1280），返回 JPEG / PNG。
+    /// 没有缩略图时抛 ApiError（404 not_supported；旧内核没有这个接口时为 404 not_found）。
+    /// </summary>
+    public async Task<byte[]> Thumb(string path, string size, CancellationToken ct = default)
+    {
+        using var resp = await PipeHttp.SendAsync("GET", Target("/fs/thumb", Q("path", path, "size", size)), new[] { new KeyValuePair<string, string>("Accept", "*/*") }, null, 60000, ct).ConfigureAwait(false);
+        var data = await resp.ReadAllAsync(ct).ConfigureAwait(false);
+        if (!resp.Head.Ok)
+        {
+            Decode(resp.Head, data);
+            return Array.Empty<byte>();
+        }
+        return data;
+    }
+
     /// <summary>读文件开头（文本预览）</summary>
     public async Task<byte[]> ReadPrefix(string path, int maxBytes, CancellationToken ct = default)
     {

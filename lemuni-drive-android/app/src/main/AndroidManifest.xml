@@ -24,6 +24,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.LemuniDrive">
 
         <activity
@@ -45,7 +46,19 @@
             </intent-filter>
         </activity>
 
-        <!-- 传输与对外服务的前台服务 -->
+        <!-- 在线播放窗口（docs/spec.md §15.6）：独立任务，进画中画时不把文件页一起缩进小窗 -->
+        <activity
+            android:name=".ui.player.PlayerActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.player"
+            android:autoRemoveFromRecents="true"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.LemuniDrive.Player"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode" />
+
+        <!-- 传输与 Web 端的前台服务 -->
         <service
             android:name=".transfer.TransferService"
             android:exported="false"

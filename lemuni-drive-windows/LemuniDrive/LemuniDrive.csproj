@@ -59,6 +59,8 @@
 
   <ItemGroup>
     <None Include="Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- hls.js 1.7.4 精简版（Apache-2.0，许可见 Resources\licenses\hls.js-LICENSE.txt）：播放窗口在 WebView2 不能原生播 HLS 时按需加载 -->
+    <EmbeddedResource Include="ThirdParty\hlsjs\hls.light.min.js" LogicalName="LemuniDrive.hls.light.min.js" />
     <Compile Remove="..\Tests\**" />
   </ItemGroup>
 </Project>

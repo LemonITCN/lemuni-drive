@@ -324,7 +324,18 @@ func (f *fakeDrive) file(w http.ResponseWriter, r *http.Request, d *dfile, actio
 		w.WriteHeader(206)
 		w.Write(d.data[s : e+1])
 	case action == "" && r.Method == http.MethodGet:
-		jout(w, 200, f.js(d))
+		m := f.js(d)
+		if strings.Contains(q.Get("fields"), "thumbnailLink") {
+			// 缩略图：.jpg 在 Google 图片域名上，.png 在别的域名上（测试令牌只发给 Google 域名）
+			m["hasThumbnail"] = strings.HasSuffix(d.name, ".jpg") || strings.HasSuffix(d.name, ".png")
+			switch {
+			case strings.HasSuffix(d.name, ".jpg"):
+				m["thumbnailLink"] = "https://lh3.googleusercontent.com/drive-storage/" + d.id + "=s220"
+			case strings.HasSuffix(d.name, ".png"):
+				m["thumbnailLink"] = "https://cdn.example.com/" + d.id + "=s220"
+			}
+		}
+		jout(w, 200, m)
 	case action == "" && r.Method == http.MethodPatch:
 		var meta map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&meta)

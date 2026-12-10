@@ -64,10 +64,12 @@ internal sealed class UpdateSection
             var url = u.Str("url").Length > 0 ? u.Str("url") : "https://github.com/LemonITCN/lemuni-drive/releases/latest";
             action = K.Button(L.T("about.download"), () => MainWindow.OpenUrl(url), "download", BtnKind.Primary);
         }
-        var rows = new List<UIElement?>
-        {
-            K.Row(10, K.Grow(K.Text(line, 12.5, TK.Text, available ? FontWeights.SemiBold : null)), check, action),
-        };
+        var rows = new List<UIElement?>();
+        // 程序已经换成新版本、后台服务还是旧的：先重启后台服务完成更新（更新只有「关于」这一个入口）
+        if (AppState.NeedsRestart)
+            rows.Add(K.Row(10, K.Grow(K.Text(L.T("banner.restart"), 12.5, TK.Text, FontWeights.SemiBold)),
+                K.Primary(L.T("banner.restart_now"), () => Ui.Run(async () => { await AppHost.RestartDaemon(); await Refresh(); }), "refresh")));
+        rows.Add(K.Row(10, K.Grow(K.Text(line, 12.5, TK.Text, available ? FontWeights.SemiBold : null)), check, action));
         if (state == "downloading")
         {
             var total = dl.Long("total");

@@ -12,6 +12,7 @@ package lemuni
 import (
 	"context"
 	"io"
+	"sync"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/remote"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
@@ -45,6 +46,9 @@ func (driver) OpenRemote(c *remote.Client, storage string, readOnly bool) (vfs.S
 type Storage struct {
 	c    *remote.Client
 	name string // 服务器上的存储名
+
+	playMu    sync.Mutex
+	playCache map[string]playCached // 路径 → 服务器签发的播放地址（media.go）
 }
 
 // New 在已登录的客户端上打开服务器的存储 name。

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文 HTTP 只放行本机回环：内核在 App 进程里起的播放端口（http://127.0.0.1:随机端口/play/…，docs/spec.md §15.6），
+  ExoPlayer 走系统网络栈要经过这里。其他地址一律不许明文（远程服务器由内核自己连，不受此处影响）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

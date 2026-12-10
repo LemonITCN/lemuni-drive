@@ -71,6 +71,10 @@ type fakeDrive struct {
 	qrStatus   string
 	qrBizExt   string
 	openStatus string
+
+	// 在线播放与缩略图（media_test.go 设置）
+	playHook  func(fileID string) (int, any)
+	thumbReqs []map[string]any
 }
 
 const (
@@ -156,6 +160,12 @@ func (f *fakeDrive) fileJSON(x *ffile) map[string]any {
 		m["content_hash"] = sha1Upper(x.data)
 		m["content_hash_name"] = "sha1"
 		m["category"] = "others"
+		switch {
+		case strings.HasSuffix(x.name, ".mp4"):
+			m["category"] = "video"
+		case strings.HasSuffix(x.name, ".jpg"):
+			m["category"] = "image"
+		}
 	}
 	return m
 }
@@ -378,7 +388,24 @@ func (f *fakeDrive) dispatch(path string, req map[string]any, tok string) (int, 
 		if !ok {
 			return 404, notFound
 		}
-		return 200, f.fileJSON(x)
+		m := f.fileJSON(x)
+		_, a := req["image_thumbnail_process"]
+		_, b := req["image_thumbnail_width"]
+		if a || b {
+			f.thumbReqs = append(f.thumbReqs, req)
+			if m["category"] == "image" || m["category"] == "video" {
+				m["thumbnail"] = "https://cn-beijing-data.aliyundrive.net/thumb/" + x.id + "?x-oss-signature=s"
+			}
+		}
+		return 200, m
+	case "video_play":
+		if f.playHook == nil {
+			return 404, map[string]any{"code": "NotFound.VideoPreviewInfo", "message": "not found"}
+		}
+		if req["category"] != "live_transcoding" || num(req, "url_expire_sec") <= 0 {
+			return 400, map[string]any{"code": "InvalidParameter", "message": "bad category"}
+		}
+		return f.playHook(str(req, "file_id"))
 	case "get_by_path":
 		cur := f.files["root"]
 		for _, seg := range strings.Split(strings.Trim(str(req, "file_path"), "/"), "/") {
@@ -511,7 +538,7 @@ func opName(op apiOp) string {
 	return map[apiOp]string{opList: "list", opGet: "get", opGetByPath: "get_by_path", opDownloadURL: "download", opCreate: "create",
 		opUploadURL: "upload_url", opComplete: "complete", opUpdate: "update", opTrash: "trash", opRestore: "restore",
 		opDelete: "delete", opMove: "move", opCopy: "copy", opSearch: "search", opUser: "user", opQuota: "quota",
-		opShareCreate: "share_create", opShareList: "share_list", opShareCancel: "share_cancel"}[op]
+		opShareCreate: "share_create", opShareList: "share_list", opShareCancel: "share_cancel", opVideoPlay: "video_play"}[op]
 }
 
 func (f *fakeDrive) shareJSON(sh *fshare) map[string]any {

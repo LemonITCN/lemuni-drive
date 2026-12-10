@@ -30,6 +30,7 @@ const (
 	opShareCreate
 	opShareList
 	opShareCancel
+	opVideoPlay
 )
 
 var webPaths = map[apiOp]string{
@@ -51,6 +52,7 @@ var webPaths = map[apiOp]string{
 	opShareCreate: "/adrive/v2/share_link/create",
 	opShareList:   "/adrive/v3/share_link/list",
 	opShareCancel: "/adrive/v2/share_link/cancel",
+	opVideoPlay:   "/v2/file/get_video_preview_play_info",
 }
 
 var openPaths = map[apiOp]string{
@@ -69,6 +71,7 @@ var openPaths = map[apiOp]string{
 	opSearch:      "/adrive/v1.0/openFile/search",
 	opUser:        "/adrive/v1.0/user/getDriveInfo",
 	opQuota:       "/adrive/v1.0/user/getSpaceInfo",
+	opVideoPlay:   "/adrive/v1.0/openFile/getVideoPreviewPlayInfo",
 }
 
 // path 返回接口路径；不支持时返回空。

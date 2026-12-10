@@ -316,8 +316,9 @@ final class ContentController: NSViewController {
             })
         }
         if st.needsRestart {
-            views.append(Banner(symbol: "arrow.clockwise.circle", text: tr("banner.restart"), tint: .systemOrange, button: tr("banner.restart_now")) {
-                Task { await App.delegate?.restartDaemon() }
+            views.append(Banner(symbol: "arrow.clockwise.circle", text: tr("banner.restart"), tint: .systemOrange, button: tr("banner.update_view")) {
+                // 更新只有一个入口：「关于」里的更新一节（重启后台服务也在那里）
+                App.delegate?.showSettings("about")
             })
         }
         if let m = st.managing {
@@ -325,7 +326,7 @@ final class ContentController: NSViewController {
                 App.delegate?.stopManaging()
             })
         }
-        if let v = st.updateVersion, !App.selftest {
+        if let v = st.updateVersion, !st.needsRestart, !App.selftest {
             views.append(Banner(symbol: "arrow.down.circle", text: tr("banner.update", ["v": v]), tint: .controlAccentColor, button: tr("banner.update_view")) {
                 AppState.shared.dismissUpdate()
                 App.delegate?.showSettings("about")

@@ -1,27 +1,113 @@
 <script setup lang="ts">
-// 卡片的缩略图区（4:3，docs/design.md §3）：图片显示缩略图；文件夹显示强调色文件夹图形；
-// 存储桶显示桶图形；其他文件显示按类型着色的文件标签（扩展名）。
-import { computed, ref, watch } from 'vue'
+// 卡片的缩略图区（4:3，docs/design.md §3）：图片 / 视频先显示服务端缩略图（/fs/thumb small，§15.6），
+// 没有时小图片直接取原文件；文件夹显示强调色文件夹图形；存储桶显示桶图形；其他文件显示按类型着色的文件标签（扩展名）。
+// 进入可视区域后才请求，并经 lib/thumbs 的名额限制并发。
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { Entry } from '@/api/types'
 import { Api } from '@/api/endpoints'
+import { getTarget } from '@/api/client'
 import { fileCategory, fileTagLabel, hasThumb } from '@/lib/filetype'
+import { acquireThumbSlot, knownNoThumb, markNoThumb, thumbKey, wantsServerThumb } from '@/lib/thumbs'
 
 const props = defineProps<{ entry: Entry; bucket?: boolean; noThumb?: boolean }>()
-const failed = ref(false)
-watch(() => props.entry.path, () => (failed.value = false))
+
+type Stage = 'server' | 'original' | 'none'
+const stage = ref<Stage>('none')
+const src = ref('')
+const root = ref<HTMLElement | null>(null)
+const visible = ref(false)
+const loaded = ref(false)
+let release: (() => void) | null = null
+let ctl: AbortController | null = null
+let io: IntersectionObserver | null = null
+
+const key = computed(() => `${getTarget() ?? ''}\n${thumbKey(props.entry)}`)
+
+function firstStage(): Stage {
+  if (props.noThumb) return 'none'
+  if (wantsServerThumb(props.entry) && !knownNoThumb(key.value)) return 'server'
+  return hasThumb(props.entry) ? 'original' : 'none'
+}
+
+function stop() {
+  ctl?.abort()
+  ctl = null
+  release?.()
+  release = null
+}
+
+async function start() {
+  stop()
+  src.value = ''
+  loaded.value = false
+  if (stage.value === 'none' || !visible.value) return
+  const c = new AbortController()
+  ctl = c
+  try {
+    const rel = await acquireThumbSlot(c.signal)
+    if (c.signal.aborted) return rel()
+    release = rel
+  } catch {
+    return
+  }
+  const e = props.entry
+  src.value = stage.value === 'server' ? Api.thumbURL(e.path, 'small', e.mod_time) : Api.contentURL(e.path)
+}
+
+function onLoad() {
+  loaded.value = true
+  release?.()
+  release = null
+}
+function onError() {
+  release?.()
+  release = null
+  if (stage.value === 'server') {
+    markNoThumb(key.value)
+    stage.value = hasThumb(props.entry) ? 'original' : 'none'
+  } else stage.value = 'none'
+  void start()
+}
+
+watch(
+  () => [props.entry.path, props.entry.mod_time, props.entry.size, props.noThumb],
+  () => {
+    stage.value = firstStage()
+    void start()
+  },
+  { immediate: true },
+)
+watch(visible, (v) => v && !src.value && void start())
+
+onMounted(() => {
+  if (typeof IntersectionObserver === 'undefined' || !root.value) {
+    visible.value = true
+    return
+  }
+  io = new IntersectionObserver((list) => {
+    if (list.some((x) => x.isIntersecting)) {
+      visible.value = true
+      io?.disconnect()
+      io = null
+    }
+  }, { rootMargin: '200px' })
+  io.observe(root.value)
+})
+onBeforeUnmount(() => {
+  io?.disconnect()
+  stop()
+})
 
 const cat = computed(() => fileCategory(props.entry, props.bucket))
-const showImg = computed(() => !props.noThumb && !failed.value && hasThumb(props.entry))
-const src = computed(() => (showImg.value ? Api.contentURL(props.entry.path) : ''))
 const label = computed(() => fileTagLabel(props.entry.name))
 const glyph = computed(() => ({ video: 'play', audio: 'audio', image: 'image', code: 'code', archive: 'archive' } as Record<string, string>)[cat.value] || '')
 </script>
 
 <template>
-  <div class="thumb" :class="'c-' + cat" aria-hidden="true">
-    <img v-if="showImg" :src="src" alt="" loading="lazy" decoding="async" draggable="false" @error="failed = true" />
-    <svg v-else-if="cat === 'folder'" class="folder" viewBox="0 0 120 90">
+  <div ref="root" class="thumb" :class="'c-' + cat" aria-hidden="true">
+    <img v-if="src" :class="{ on: loaded }" :src="src" alt="" decoding="async" draggable="false" @load="onLoad" @error="onError" />
+    <svg v-if="cat === 'folder'" class="folder" viewBox="0 0 120 90">
       <path class="back" d="M10 18a8 8 0 0 1 8-8h28l10 10h46a8 8 0 0 1 8 8v46a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" />
       <path class="front" d="M10 32a8 8 0 0 1 8-8h84a8 8 0 0 1 8 8v42a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" />
     </svg>
@@ -36,13 +122,14 @@ const glyph = computed(() => ({ video: 'play', audio: 'audio', image: 'image', c
       <rect v-if="label" class="band" x="4" y="54" width="64" height="20" rx="0" />
       <text v-if="label" class="ext" x="36" y="68.5" text-anchor="middle">{{ label }}</text>
     </svg>
-    <span v-if="glyph && !showImg && cat !== 'folder' && cat !== 'bucket'" class="glyph"><Icon :name="glyph" :size="14" /></span>
+    <span v-if="glyph && !loaded && cat !== 'folder' && cat !== 'bucket'" class="glyph"><Icon :name="glyph" :size="14" /></span>
   </div>
 </template>
 
 <style scoped>
 .thumb { position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: calc(var(--radius-card) - 4px); background: var(--surface-2); display: flex; align-items: center; justify-content: center; overflow: hidden; --ft: var(--ft-other); }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .15s; }
+.thumb img.on { opacity: 1; }
 .folder { width: 62%; height: auto; }
 .folder .back { fill: var(--accent); opacity: .55; }
 .folder .front { fill: var(--accent); }

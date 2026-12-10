@@ -44,6 +44,17 @@ final class UpdatePane: NSObject {
         let available = u["available"].bool
         let canInstall = u["can_install"].bool
 
+        // 程序已经换成新版本、后台服务还是旧的：先重启后台服务完成更新
+        if AppState.shared.needsRestart {
+            let restart = UI.button(tr("banner.restart_now"), primary: true) { [weak self] in
+                Task {
+                    await App.delegate?.restartDaemon()
+                    self?.refresh()
+                }
+            }
+            view.addArrangedSubview(UI.hstack([UI.label(tr("banner.restart"), size: 12, weight: .semibold), UI.spacer(), restart]))
+        }
+
         // 状态行
         var line: String
         if let e = u["error"].string, !e.isEmpty, !available { line = tr("update.failed_check", ["e": e]) }

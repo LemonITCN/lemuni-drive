@@ -70,6 +70,7 @@ internal static class Program
         LoginKindTests();
         ShareTests();
         DeleteTests();
+        PlayTests();
         Console.WriteLine($"通过 {passed}，失败 {failed}");
         return failed == 0 ? 0 : 1;
     }
@@ -536,5 +537,41 @@ internal static class Program
         Eq(UPath.Base("/a/b"), "b", "名字");
         Eq(Fmt.Time("0001-01-01T00:00:00Z"), (DateTime?)null, "零值时间");
         Check(Fmt.Time("2026-12-04T10:00:00Z") != null, "RFC 3339");
+    }
+    private static void PlayTests()
+    {
+        Check(PlayLogic.IsMedia("a.MKV", false) && PlayLogic.IsMedia("b.flac", false), "音视频文件");
+        Check(!PlayLogic.IsMedia("a.jpg", false) && !PlayLogic.IsMedia("v.mp4", true), "图片与目录不是音视频");
+        Eq(PlayLogic.TierOf("a.mp4"), PlayTier.Yes, "mp4 能直接播");
+        Eq(PlayLogic.TierOf("a.mkv"), PlayTier.Maybe, "mkv 不一定能播");
+        Eq(PlayLogic.TierOf("a.rmvb"), PlayTier.No, "rmvb 不能直接播");
+
+        var r = Json.O("name", "a.mkv", "default", "480", "transcoding", false,
+            "original", Json.O("url", "http://127.0.0.1:5/play/t0/a.mkv", "path", "/play/t0/a.mkv"),
+            "streams", Json.A(
+                Json.O("id", "1080", "label", "1080P", "url", "http://127.0.0.1:5/play/t1/index.m3u8", "path", "/play/t1/index.m3u8"),
+                Json.O("id", "480", "label", "480P", "url", "http://127.0.0.1:5/play/t2/index.m3u8", "path", "/play/t2/index.m3u8")));
+        var local = PlayLogic.Parse(r, "a.mkv", null);
+        Eq(local.Sources.Count, 3, "原画加两档");
+        Eq(local.Original?.Url, "http://127.0.0.1:5/play/t0/a.mkv", "本机用 url");
+        Eq(PlayLogic.Choose(local, true), "480", "mkv 有转码流时用默认档");
+        Eq(PlayLogic.Choose(local, false), PlayLogic.OriginalId, "不能播 HLS 时 mkv 退回原画");
+        var remote = PlayLogic.Parse(r, "a.mkv", "https://nas.example.com/");
+        Eq(remote.Original?.Url, "https://nas.example.com/play/t0/a.mkv", "远程服务器用 path 拼服务器地址");
+        Eq(remote.Streams.First().Url, "https://nas.example.com/play/t1/index.m3u8", "转码流同样拼");
+
+        var mp4 = PlayLogic.Parse(Json.O("original", Json.O("url", "http://h/play/t/a.mp4", "path", "/play/t/a.mp4"),
+            "streams", Json.A(Json.O("id", "720", "label", "720P", "url", "http://h/play/x/index.m3u8"))), "a.mp4", null);
+        Eq(PlayLogic.Choose(mp4, true), PlayLogic.OriginalId, "mp4 默认原画");
+        Eq(mp4.DefaultStream, "720", "没有 default 时取第一档");
+
+        var rm = PlayLogic.Parse(Json.O("original", Json.O("path", "/play/t/a.rmvb"), "streams", Json.A(), "transcoding", true), "a.rmvb", null);
+        Eq(rm.Sources.Count, 0, "没有播放端口时本机没有地址");
+        Eq(PlayLogic.Choose(rm, true), (string?)null, "都没有时不能播");
+        Check(rm.Transcoding, "正在转码");
+        var rm2 = PlayLogic.Parse(Json.O("original", Json.O("url", "http://h/play/t/a.rmvb"), "streams", Json.A(Json.O("id", "x", "url", "http://h/s"))), "a.rmvb", null);
+        Eq(PlayLogic.Choose(rm2, true), "x", "原文件不能播时用转码流");
+        Eq(PlayLogic.Choose(rm2, false), (string?)null, "转码流也播不了");
+        Check(PlayLogic.Parse(Json.O(), "a.mp3", null).IsAudio, "音频");
     }
 }

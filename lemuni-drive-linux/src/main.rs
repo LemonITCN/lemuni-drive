@@ -20,6 +20,7 @@ mod boot;
 mod clip;
 mod login;
 mod pages;
+mod player;
 mod preview;
 mod selftest;
 mod settings_window;

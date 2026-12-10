@@ -5,8 +5,8 @@ import { extOf } from './path'
 export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'code' | 'text' | 'none'
 
 const IMAGE = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'svg']
-const VIDEO = ['mp4', 'webm', 'm4v', 'mov', 'ogv']
-const AUDIO = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus']
+const VIDEO = ['mp4', 'webm', 'm4v', 'mov', 'ogv', 'mkv', 'avi', 'wmv', 'flv', 'f4v', 'rmvb', 'rm', '3gp', 'mpg', 'mpeg', 'm2ts', 'mts', 'vob', 'asf']
+const AUDIO = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus', 'wma', 'ape', 'amr', 'aiff', 'aif', 'mka']
 const MARKDOWN = ['md', 'markdown', 'mdown', 'mkd']
 const CODE = [
   'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'vue', 'go', 'rs', 'py', 'rb', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs',
@@ -30,6 +30,12 @@ export function previewKind(e: Pick<Entry, 'name' | 'mime' | 'is_dir'>): Preview
   if (CODE.includes(ext) || lower === 'dockerfile' || lower === 'makefile') return 'code'
   if (TEXT.includes(ext) || mime.startsWith('text/') || !ext) return 'text'
   return 'none'
+}
+
+/** 音视频文件：打开时进在线播放（§15.6）。 */
+export function isMedia(e: Pick<Entry, 'name' | 'mime' | 'is_dir'>): boolean {
+  const k = previewKind(e)
+  return k === 'video' || k === 'audio'
 }
 
 /** 文件图标名（components/icons）。 */

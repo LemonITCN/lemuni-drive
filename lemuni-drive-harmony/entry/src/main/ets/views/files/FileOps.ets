@@ -2,16 +2,20 @@ import { app, MenuItem, PageId } from '../../model/AppModel';
 import { browser, Pane } from '../../model/Browser';
 import { pickFilesAndUpload, pickPhotosAndUpload, saveToDevice, shareFiles } from '../../model/FileActions';
 import { DeleteAction, DeleteInfo, deletePlan, deleteTitle } from '../../core/DeleteChoice';
-import { validFileName } from '../../core/Format';
+import { previewKind, validFileName } from '../../core/Format';
 import { t } from '../../core/I18n';
 import { Entry, StorageInfo } from '../../core/Types';
 import { Icons } from '../../theme/Icons';
 import { storageMenuItems } from '../storages/StorageRequests';
 
-/** 文件页上层面板的状态（预览、复制到 / 移动到、属性、分享链接），由 FilesView 统一弹出。 */
+/** 文件页上层面板的状态（预览、在线播放、复制到 / 移动到、属性、分享链接）；播放窗口在应用根（Index）弹出，其余由 FilesView 弹出。 */
 @ObservedV2
 export class FilesUi {
   @Trace preview: Entry | null = null;
+  /** 在线播放中的音视频文件 */
+  @Trace play: Entry | null = null;
+  /** 播放窗口自己的返回处理（全屏时先退出全屏） */
+  playerBack: (() => boolean) | null = null;
   /** copy / move */
   @Trace pickMode: string = '';
   @Trace pickItems: Entry[] = [];
@@ -21,6 +25,13 @@ export class FilesUi {
 
   /** 返回键：先关面板。 */
   back(): boolean {
+    if (this.play !== null) {
+      if (this.playerBack !== null && this.playerBack()) {
+        return true;
+      }
+      this.play = null;
+      return true;
+    }
     if (this.preview !== null) {
       this.preview = null;
       return true;
@@ -43,6 +54,21 @@ export class FilesUi {
 
 export const filesUi: FilesUi = new FilesUi();
 
+/** 音频、视频文件（点开时在线播放，不先下载）。 */
+export function isMedia(e: Entry): boolean {
+  const k = previewKind(e);
+  return k === 'video' || k === 'audio';
+}
+
+/** 打开文件：音视频在线播放，其他类型预览。 */
+export function openFile(e: Entry): void {
+  if (isMedia(e)) {
+    filesUi.play = e;
+  } else {
+    filesUi.preview = e;
+  }
+}
+
 /** 点开条目：目录进入，文件预览；多选时切换选中。 */
 export function openEntry(p: Pane, e: Entry): void {
   if (p.selecting) {
@@ -56,7 +82,7 @@ export function openEntry(p: Pane, e: Entry): void {
   if (e.is_dir) {
     p.open(e.path);
   } else {
-    filesUi.preview = e;
+    openFile(e);
   }
 }
 
@@ -172,9 +198,15 @@ export function entryMenu(p: Pane, e: Entry): void {
         items.push(new MenuItem(t('tabs.openInNew'), Icons.tabs, () => browser.newTab(e.path)));
       }
     } else {
-      items.push(new MenuItem(t('files.preview'), Icons.eye, () => {
-        filesUi.preview = e;
-      }));
+      if (isMedia(e)) {
+        items.push(new MenuItem(t('files.playOnline'), Icons.play, () => {
+          filesUi.play = e;
+        }));
+      } else {
+        items.push(new MenuItem(t('files.preview'), Icons.eye, () => {
+          filesUi.preview = e;
+        }));
+      }
       items.push(new MenuItem(t('files.saveToDevice'), Icons.download, () => saveToDevice(e)));
     }
   }

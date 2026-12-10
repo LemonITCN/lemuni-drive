@@ -1,9 +1,15 @@
 package selfupdate
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+// gitDescribeSuffix 是 scripts/build*.sh 用 git describe 生成的本地构建后缀：-<提交数>-g<哈希>、-dirty。
+// 这种版本是「某个正式标签之后的本地构建」，按同号正式版对待（不是预发布），否则本机自己打的包会被提示「有新版本」，
+// 一升级反而装回不含本地改动的正式版。
+var gitDescribeSuffix = regexp.MustCompile(`^(\d+-g[0-9a-f]{4,40})?(-?dirty)?$`)
 
 // Compare 比较两个版本号，a < b 返回 -1，相等返回 0，a > b 返回 1。
 // 格式：主.次.修订[-预发布][+构建信息]，前面可带 v；数字段可多可少（缺的按 0）。
@@ -59,7 +65,9 @@ func parseVersion(s string) (nums []int, pre []string, ok bool) {
 		if s[i+1:] == "" {
 			return nil, nil, false
 		}
-		pre = strings.Split(s[i+1:], ".")
+		if !gitDescribeSuffix.MatchString(s[i+1:]) {
+			pre = strings.Split(s[i+1:], ".")
+		}
 	}
 	if core == "" {
 		return nil, nil, false

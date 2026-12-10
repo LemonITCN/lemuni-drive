@@ -64,6 +64,17 @@
 			</array>
 		</dict>
 	</array>
+	<!-- 在线播放：后台继续播放与画中画需要 audio 后台模式（PlayerView.swift） -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<!-- 在线播放：AVPlayer 连内核在 127.0.0.1 上的明文 HTTP 播放端口（/play/*） -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

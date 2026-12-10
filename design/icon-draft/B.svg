@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#252A26"/><stop offset="1" stop-color="#141714"/></linearGradient>
+<linearGradient id="c" gradientUnits="userSpaceOnUse" x1="260" y1="320" x2="800" y2="720"><stop offset="0" stop-color="#FFE94A"/><stop offset="0.5" stop-color="#C9E64B"/><stop offset="1" stop-color="#4FD65A"/></linearGradient>
+</defs>
+<rect width="1024" height="1024" rx="230" fill="url(#bg)"/><g transform="translate(0 -30)"><mask id="m"><rect width="1024" height="1024" fill="#fff"/><g stroke="#000" stroke-width="22"><line x1="520" y1="565" x2="520" y2="-135"/><line x1="520" y1="565" x2="1126" y2="215"/><line x1="520" y1="565" x2="1126" y2="915"/><line x1="520" y1="565" x2="520" y2="1265"/><line x1="520" y1="565" x2="-86" y2="915"/><line x1="520" y1="565" x2="-86" y2="215"/></g><circle cx="520" cy="565" r="26" fill="#000"/></mask>
+<path d="M692 704 L345 704 A112 112 0 0 1 348.0 480.0 A172 172 0 0 1 691.1 460.0 A122 122 0 0 1 692 704 Z" fill="url(#c)" mask="url(#m)"/></g></svg>

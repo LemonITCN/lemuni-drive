@@ -2,7 +2,7 @@
 import { api, apiURL, itemsOf, request } from './client'
 import type {
   AuditEntry, AuthStep, Conflict, DeleteInfo, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount, OAuthInfo, OAuthRequest,
-  OpResult, Page, PathGrant, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, ShareInspect, ShareInspectQuery, ShareLinkRef, ShareSaveInput,
+  OpResult, Page, PathGrant, PlayInfo, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, ShareInspect, ShareInspectQuery, ShareLinkRef, ShareSaveInput,
   StorageInfo, StorageInput, Task,
   TaskSpec, TokenCreated, TokenScope, TotpSetup, TrashItem, UpdateInfo, User,
 } from './types'
@@ -113,6 +113,10 @@ export const Api = {
   quota: (path: string) => api.get<Quota>('/quota', { path }),
   /** 文件内容地址：download=true 加附件头；否则为隔离的预览（服务端带 CSP sandbox）。 */
   contentURL: (path: string, download = false) => apiURL('/fs/content', { path, download: download ? 1 : undefined }),
+  /** 在线播放地址（§15.6）：原文件与网盘转码流。 */
+  play: (path: string) => api.post<PlayInfo>('/fs/play', { path }),
+  /** 缩略图地址（§15.6）：small 用于列表 / 网格，large 用于预览；v 只用来让浏览器缓存随文件变化而失效。 */
+  thumbURL: (path: string, size: 'small' | 'large', v?: string) => apiURL('/fs/thumb', { path, size, v }),
   readText: async (path: string, maxBytes: number) => {
     const res = await request<Response>('GET', '/fs/content', undefined, { query: { path }, raw: true, headers: { Range: `bytes=0-${maxBytes - 1}` } })
     const buf = await res.arrayBuffer()

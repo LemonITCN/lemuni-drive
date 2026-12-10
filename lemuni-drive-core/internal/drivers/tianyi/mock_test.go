@@ -44,6 +44,7 @@ type fake struct {
 	qrPolls  int
 	slices   int
 	sigFails int
+	icons    map[string]map[string]string // 文件 ID → 列表里的 icon（测试设置）
 }
 
 type ftask struct {
@@ -129,6 +130,11 @@ func (f *fake) fileJSON(n fakedisk.Node) map[string]any {
 		m["size"] = n.Size()
 		m["md5"] = md5Upper(n.Data)
 		m["mediaType"] = 0
+		f.mu.Lock()
+		if ic := f.icons[n.ID]; ic != nil {
+			m["icon"] = ic
+		}
+		f.mu.Unlock()
 	}
 	return m
 }

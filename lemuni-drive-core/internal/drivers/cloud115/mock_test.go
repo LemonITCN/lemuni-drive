@@ -50,6 +50,9 @@ type fake struct {
 	multipart map[string]map[int][]byte
 	parts     int
 	refreshes int
+	// thumbs 是文件 ID → 列表里的 thumb；play 模拟 /open/video/play（nil 时报不支持）
+	thumbs map[string]string
+	play   func(pc string) (ok bool, code int, msg string, data any)
 }
 
 type fupload struct {
@@ -240,6 +243,16 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		okData(w, []any{})
+	case "/open/video/play":
+		f.mu.Lock()
+		play := f.play
+		f.mu.Unlock()
+		if play == nil || r.Method != http.MethodGet {
+			fail(w, 1, "不支持")
+			return
+		}
+		ok, code, msg, data := play(v("pick_code"))
+		reply(w, ok, code, msg, data, nil)
 	case "/open/ufile/downurl":
 		if r.Method != http.MethodPost || r.Header.Get("User-Agent") != testUserAgent {
 			fail(w, 1, "参数错误")
@@ -281,8 +294,17 @@ func (f *fake) itemJSON(n fakedisk.Node) map[string]any {
 	if n.Dir {
 		fc = "0"
 	}
-	return map[string]any{"fid": n.ID, "pid": n.Parent, "fc": fc, "fn": n.Name, "fs": n.Size(), "pc": pickCode(n.ID),
+	m := map[string]any{"fid": n.ID, "pid": n.Parent, "fc": fc, "fn": n.Name, "fs": n.Size(), "pc": pickCode(n.ID),
 		"sha1": sha1Upper(n.Data), "upt": n.MTime.Unix(), "uet": n.MTime.Unix(), "ico": "txt"}
+	f.mu.Lock()
+	if th := f.thumbs[n.ID]; th != "" {
+		m["thumb"] = th
+	}
+	f.mu.Unlock()
+	if strings.HasSuffix(n.Name, ".mkv") {
+		m["isv"] = 1
+	}
+	return m
 }
 
 func (f *fake) diskErr(w http.ResponseWriter, err error) {

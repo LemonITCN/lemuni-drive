@@ -9,6 +9,7 @@ import { listRowHeight, theme, Type } from '../../theme/Theme';
 import { Icons } from '../../theme/Icons';
 import { Icon } from '../../components/Icon';
 import { Badge2, SelectMark } from '../../components/Controls';
+import { thumbs } from '../../model/Thumbs';
 import { SkeletonBlock } from './Art';
 import { entryMenu, openEntry } from './FileOps';
 
@@ -163,18 +164,57 @@ export function cellText(e: Entry, key: string): string {
   return v.length > 0 ? v : '—';
 }
 
-/** 名称列前的小图标：文件夹用强调色，文件按种类着色。 */
+/** 名称列前的小图标：文件夹用强调色，文件按种类着色；图片、视频有内核缩略图时显示缩略图。 */
 @ComponentV2
 export struct MiniIcon {
   @Param @Require entry: Entry;
   @Param bucket: boolean = false;
   @Param iconSize: number = 18;
+  @Local coreThumb: string = '';
+
+  aboutToAppear(): void {
+    this.loadThumb();
+  }
+
+  @Monitor('entry')
+  onEntryChange(): void {
+    this.loadThumb();
+  }
+
+  private loadThumb(): void {
+    const e = this.entry;
+    this.coreThumb = '';
+    if (this.bucket || !thumbs.wants(e)) {
+      return;
+    }
+    const known = thumbs.peek(e, 'small');
+    if (known !== undefined) {
+      this.coreThumb = known;
+      return;
+    }
+    const path = e.path;
+    thumbs.get(e, 'small').then((u: string) => {
+      if (this.entry.path === path) {
+        this.coreThumb = u;
+      }
+    });
+  }
 
   build() {
     if (this.bucket) {
       Icon({ d: Icons.database, iconSize: this.iconSize, color: theme.c.accent, weight: 1.7 })
     } else if (this.entry.is_dir) {
       Icon({ d: '', fillD: Icons.folder, iconSize: this.iconSize, color: theme.c.folder })
+    } else if (this.coreThumb.length > 0) {
+      Image(this.coreThumb)
+        .width(this.iconSize)
+        .height(this.iconSize)
+        .borderRadius(4)
+        .objectFit(ImageFit.Cover)
+        .draggable(false)
+        .onError(() => {
+          this.coreThumb = '';
+        })
     } else {
       Icon({ d: fileIcon(this.entry), iconSize: this.iconSize, color: kindColor(fileKind(this.entry), theme.dark), weight: 1.7 })
     }

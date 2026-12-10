@@ -3,6 +3,8 @@ package dropbox
 import (
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,6 +187,9 @@ func (f *fakeDropbox) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.Unmarshal([]byte(h), &arg)
+	} else if a := r.URL.Query().Get("arg"); a != "" {
+		// 内容下载类接口的 GET 用法：参数在 arg 地址参数里
+		_ = json.Unmarshal([]byte(a), &arg)
 	} else if len(body) > 0 {
 		if err := json.Unmarshal(body, &arg); err != nil {
 			w.WriteHeader(400)
@@ -403,6 +408,22 @@ func (f *fakeDropbox) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", s, e, len(n.data)))
 		w.WriteHeader(206)
 		w.Write(n.data[s : e+1])
+	case "files/get_thumbnail_v2":
+		res, _ := arg["resource"].(map[string]any)
+		pth, _ := res["path"].(string)
+		n := f.nodes[lower(pth)]
+		if n == nil || n.dir {
+			derr(w, 409, "path/not_found", nil)
+			return
+		}
+		if r.Method != http.MethodGet || str("size") == "" || str("mode") != "bestfit" {
+			w.WriteHeader(400)
+			w.Write([]byte("bad thumbnail request"))
+			return
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 4, 3))
+		w.Header().Set("Content-Type", "image/png")
+		_ = png.Encode(w, img)
 	case "files/get_temporary_link":
 		n := f.nodes[lower(str("path"))]
 		if n == nil || n.dir {

@@ -65,7 +65,7 @@ function compile(rel) {
   fs.writeFileSync(dst, out.outputText);
 }
 ['core/DriverForm.ets', 'core/WebLogin.ets', 'core/Format.ets', 'core/I18n.ets', 'core/Strings.ets', 'core/Types.ets',
-  'core/Browse.ets', 'core/ShareTree.ets', 'core/DeleteChoice.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
+  'core/Browse.ets', 'core/ShareTree.ets', 'core/DeleteChoice.ets', 'core/Play.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
 const req = (rel) => require(path.join(OUT, rel));
 const DF = req('core/DriverForm.js');
 const WL = req('core/WebLogin.js');
@@ -75,6 +75,7 @@ const TH = req('theme/Theme.js');
 const ST = req('core/ShareTree.js');
 const DC = req('core/DeleteChoice.js');
 const I18N = req('core/I18n.js');
+const PL = req('core/Play.js');
 
 // ---- 用例 ----
 let passed = 0;
@@ -652,6 +653,60 @@ test('删除确认：标题', () => {
   assert.equal(DC.deleteTitle(['a.pdf']), 'Delete "a.pdf"?');
   assert.equal(DC.deleteTitle(['a', 'b']), 'Delete 2 items?');
   I18N.i18nState.lang = 'zh';
+});
+
+// ---- 在线播放（spec §15.6）----
+const playInfo = (name, extra) => Object.assign({
+  name, mime: '', original: { url: 'http://127.0.0.1:53211/play/tok/' + name, path: '/play/tok/' + name },
+  streams: [
+    { id: '1080', label: '1080P', url: 'http://127.0.0.1:53211/play/t1/index.m3u8', path: '/play/t1/index.m3u8' },
+    { id: '480', label: '480P', url: 'http://127.0.0.1:53211/play/t2/index.m3u8', path: '/play/t2/index.m3u8' },
+  ],
+  default: '480', transcoding: false,
+}, extra || {});
+
+test('在线播放：本端能直接播的格式默认用原画', () => {
+  const info = playInfo('a.mp4');
+  const list = PL.qualities(info, '', '原画');
+  assert.deepEqual(list.map((q) => q.id), [PL.ORIGINAL_ID, '1080', '480']);
+  assert.equal(list[0].label, '原画');
+  assert.equal(PL.defaultQuality(info, list), PL.ORIGINAL_ID);
+  assert.ok(PL.playableNatively('song.FLAC'));
+  assert.ok(PL.playableNatively('noext', 'video/mp4'));
+  assert.ok(!PL.playableNatively('noext', 'video/x-msvideo'));
+});
+
+test('在线播放：不能直接播的格式用网盘默认档，没有 default 用第一档', () => {
+  const info = playInfo('a.rmvb');
+  const list = PL.qualities(info, '', '原画');
+  assert.equal(PL.defaultQuality(info, list), '480');
+  const noDefault = playInfo('a.avi', { default: undefined });
+  assert.equal(PL.defaultQuality(noDefault, PL.qualities(noDefault, '', '原画')), '1080');
+});
+
+test('在线播放：两者都没有时返回空', () => {
+  const info = playInfo('a.wmv', { streams: [] });
+  const list = PL.qualities(info, '', '原画');
+  assert.equal(list.length, 1);
+  assert.equal(PL.defaultQuality(info, list), '');
+});
+
+test('在线播放：管理远程服务器时用 path 拼服务器地址；没有播放端口时 url 为空', () => {
+  const info = playInfo('a.mkv');
+  const list = PL.qualities(info, 'https://drive.example.com/', 'Original');
+  assert.equal(list[0].url, 'https://drive.example.com/play/tok/a.mkv');
+  assert.equal(list[1].url, 'https://drive.example.com/play/t1/index.m3u8');
+  const noPort = playInfo('a.mp4', { original: { path: '/play/tok/a.mp4' }, streams: [] });
+  assert.equal(PL.qualities(noPort, '', '原画').length, 0);
+});
+
+test('在线播放：时间与倍速文字', () => {
+  assert.equal(PL.formatClock(0), '0:00');
+  assert.equal(PL.formatClock(65500), '1:05');
+  assert.equal(PL.formatClock(3725000), '1:02:05');
+  assert.equal(PL.speedLabel(1), '1.0x');
+  assert.equal(PL.speedLabel(0.75), '0.75x');
+  assert.deepEqual(PL.SPEEDS, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
 });
 
 if (failed.length > 0) {

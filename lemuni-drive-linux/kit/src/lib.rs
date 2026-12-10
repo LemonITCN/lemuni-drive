@@ -8,6 +8,7 @@
 //! - `webview`：内嵌官方登录页的成功判定与 Cookie 收集（docs/drivers.md §3.2），主程序与登录页辅助程序共用；
 //! - `design`：全端统一的设计令牌与由它生成的 GTK 样式表（docs/design.md）；
 //! - `browse`：文件浏览的纯逻辑（文件类型、显示名、每个目录的视图、标签页会话、剪贴板格式）；
+//! - `play`：在线播放的清晰度列表、默认选流与播放地址（spec §15.6）；
 //! - `sharelink`：「打开分享链接」的提取码识别、默认转存位置、分享目录树与勾选；
 //! - `strings` / `fmt` / `paths` / `prefs` / `qr` / `json`：文案、格式化、统一路径、界面偏好、二维码、JSON 取值。
 
@@ -19,6 +20,7 @@ pub mod form;
 pub mod http;
 pub mod json;
 pub mod paths;
+pub mod play;
 pub mod prefs;
 pub mod qr;
 pub mod sharelink;

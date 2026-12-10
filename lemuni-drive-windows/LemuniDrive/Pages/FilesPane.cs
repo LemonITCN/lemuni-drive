@@ -930,6 +930,7 @@ internal sealed class FilesPane : Border
             single != null ? new MenuSpec(L.T("files.open"), () => Open(single), "open", "Enter") : null,
             single != null && single.Bool("is_dir") && OpenInNewTab != null ? new MenuSpec(L.T("win.side.open_new_tab"), () => OpenInNewTab(single.Str("path")), "add") : null,
             single != null && !single.Bool("is_dir") ? new MenuSpec(L.T("files.quicklook"), () => Preview(single), "preview", "Space") : null,
+            single != null && PlayLogic.IsMedia(single.Str("name"), single.Bool("is_dir")) ? new MenuSpec(L.T("win.files.play_online"), () => Play(single), "play") : null,
             new(L.T("files.download"), () => Download(files), "download"),
             MenuSpec.Sep,
             new(L.T("win.files.cut"), () => CopyToClipboard(true), "cut", "Ctrl+X"),
@@ -1307,10 +1308,15 @@ internal sealed class FilesPane : Border
 
     private static readonly HashSet<string> ImageExt = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".ico" };
 
-    /// <summary>预览：图片与文本用内置查看器，其他类型下载到临时目录后用系统默认程序打开</summary>
+    /// <summary>预览：音视频在播放窗口里在线播放；图片与文本用内置查看器；其他类型下载到临时目录后用系统默认程序打开</summary>
     public void Preview(JObj e)
     {
         if (e.Bool("is_dir") || e.Str("kind").Length > 0) return;
+        if (PlayLogic.IsMedia(e.Str("name"), false))
+        {
+            Play(e);
+            return;
+        }
         var ext = IOPath.GetExtension(e.Str("name"));
         var api = Api;
         if (TextExt.Contains(ext) || ImageExt.Contains(ext))
@@ -1332,6 +1338,14 @@ internal sealed class FilesPane : Border
             }
             catch (Exception ex) { Toast.Error(ex); }
         });
+    }
+
+    /// <summary>在线播放（docs/spec.md §15.6）：管理远程服务器时播放地址拼在服务器对外地址后面；播放窗口里的「下载」走同一个下载流程</summary>
+    private void Play(JObj e)
+    {
+        if (e.Bool("is_dir") || e.Str("kind").Length > 0) return;
+        var entry = e;
+        PlayerWindow.Play(entry, Api, AppState.Managing?.Str("url"), () => Download(new List<JObj> { entry }));
     }
 
     // ---------- 自测 ----------

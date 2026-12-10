@@ -260,8 +260,12 @@ func (s *Server) hRead(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.serveContent(w, r, principal(r), path, qBool(r, "download"))
+}
+
+// serveContent 以 p 的身份输出 path 的内容（支持单个 Range）；download 为真时以附件返回，否则以隔离预览返回。
+func (s *Server) serveContent(w http.ResponseWriter, r *http.Request, p *engine.Principal, path string, download bool) {
 	ctx := r.Context()
-	p := principal(r)
 	st, err := s.eng.Stat(ctx, p, path)
 	if err != nil {
 		s.fail(w, r, err)
@@ -282,7 +286,7 @@ func (s *Server) hRead(w http.ResponseWriter, r *http.Request) {
 		ct = web.MIMEOf(st.Name)
 	}
 	h := w.Header()
-	if qBool(r, "download") {
+	if download {
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("Content-Disposition", contentDisposition("attachment", st.Name))
 	} else {

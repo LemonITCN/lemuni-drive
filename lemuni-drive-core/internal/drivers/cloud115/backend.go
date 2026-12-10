@@ -46,6 +46,9 @@ type ofile struct {
 	Sha1 string  `json:"sha1"`
 	Upt  flexInt `json:"upt"`
 	Uet  flexInt `json:"uet"`
+	// Isv 为 1 表示视频文件；Thumb 是图片缩略图地址（只有图片有）
+	Isv   flexInt `json:"isv"`
+	Thumb string  `json:"thumb"`
 }
 
 func (f ofile) item() netdisk.Item {
@@ -62,6 +65,17 @@ func (f ofile) item() netdisk.Item {
 	}
 	if f.Pc != "" {
 		it.Aux = map[string]string{"pick_code": f.Pc}
+	}
+	if !it.IsDir && (f.Thumb != "" || f.Isv == 1) {
+		if it.Aux == nil {
+			it.Aux = map[string]string{}
+		}
+		if f.Thumb != "" {
+			it.Aux["thumb"] = f.Thumb
+		}
+		if f.Isv == 1 {
+			it.Aux["video"] = "1"
+		}
 	}
 	return it
 }

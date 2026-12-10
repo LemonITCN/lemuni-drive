@@ -310,7 +310,23 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 		}
 	}
 
-	// ---- 对外服务（默认关闭） ----
+	// ---- 本机播放端口：只听 127.0.0.1、随机端口，只提供 /play/*（令牌即授权）。
+	// 原生播放器只认 http 地址，连不上本机控制通道（unix socket / 命名管道 / 进程内调用）。
+	var playSrv *http.Server
+	if pl, err := net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		log.Warn("本机播放端口不可用，在线播放只能走 Web 端", "err", err.Error())
+	} else {
+		playSrv = &http.Server{Handler: srv.PlayHandler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		srv.SetPlayBase("http://" + pl.Addr().String())
+		goBG(func() {
+			if err := playSrv.Serve(pl); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				log.Warn("本机播放端口异常退出", "err", err.Error())
+			}
+		})
+		log.Info("本机播放端口已就绪", "address", pl.Addr().String())
+	}
+
+	// ---- Web 端（默认关闭） ----
 	ctl.start(ctx)
 
 	if opt.Ready != nil {
@@ -324,6 +340,9 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	sctx, scancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer scancel()
 	ctl.stop(sctx)
+	if playSrv != nil {
+		_ = playSrv.Close()
+	}
 	if local != nil {
 		lctx, lcancel := context.WithTimeout(sctx, 3*time.Second)
 		if err := local.Shutdown(lctx); err != nil {

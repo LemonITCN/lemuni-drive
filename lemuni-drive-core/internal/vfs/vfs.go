@@ -131,11 +131,43 @@ type Link struct {
 	URL     string      `json:"url"`
 	Header  http.Header `json:"header,omitempty"` // 下载时必须带的请求头（如百度 User-Agent）
 	Expires time.Time   `json:"expires,omitempty"`
+	// Client 非空时内核用它取这个地址（如远程服务器驱动：带设备令牌的请求要走拨号时核对地址的客户端）；只在内核内部使用。
+	Client *http.Client `json:"-"`
 }
 
 // Linker 能给出直链 / 预签名地址。
 type Linker interface {
 	Link(ctx context.Context, p string, opt LinkOptions) (Link, error)
+}
+
+// PlayStream 是网盘转码后的一路在线播放流（某一清晰度）。
+type PlayStream struct {
+	ID     string `json:"id"`    // 清晰度标识，同一文件内唯一，如 "1080"、"720"
+	Label  string `json:"label"` // 显示名，如 "1080P"
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+	// URL 是 HLS 播放列表（m3u8）地址；Playlist 非空时直接用它（如百度直接返回播放列表内容），
+	// 列表里的相对地址按 URL 解析（URL 为空时必须都是绝对地址）。
+	URL      string `json:"-"`
+	Playlist []byte `json:"-"`
+	// HeaderFor 给出取某个地址（列表、子列表、分片、密钥）时要带的请求头；可为 nil。
+	// 只对网盘自己的域名带凭据（Cookie 等），别的域名返回 nil 或只含 User-Agent。
+	HeaderFor func(u string) http.Header `json:"-"`
+	// Default 标记默认清晰度（例如非会员能播的最高清晰度）；都没有标记时取第一项。
+	Default bool `json:"-"`
+}
+
+// Player 能给出网盘转码后的在线播放流（HLS），按清晰度从高到低排列。
+// id 为空时只需列出可用清晰度（URL / Playlist 可以为空，开销要小）；id 非空时只需返回该清晰度一项，且必须带 URL 或 Playlist。
+// 文件不是视频或网盘不提供转码时返回 ErrNotSupported；正在转码时返回 ErrUnavailable 让调用方稍后再试。
+type Player interface {
+	Play(ctx context.Context, p string, id string) ([]PlayStream, error)
+}
+
+// Thumbnailer 能给出网盘生成的缩略图 / 视频封面地址。size 是希望的长边像素（驱动取最接近且不小于它的规格）。
+// 没有缩略图时返回 ErrNotSupported。
+type Thumbnailer interface {
+	Thumbnail(ctx context.Context, p string, size int) (Link, error)
 }
 
 // Quota 是容量信息；未知字段为 -1。

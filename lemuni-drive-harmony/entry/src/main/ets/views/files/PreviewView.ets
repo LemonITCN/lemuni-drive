@@ -1,6 +1,7 @@
 import { app, MenuItem } from '../../model/AppModel';
 import { cacheFile, saveToDevice, shareFile, systemPreview, uriOf } from '../../model/FileActions';
 import { transfers } from '../../model/Transfers';
+import { thumbs } from '../../model/Thumbs';
 import { errText } from '../../core/Api';
 import { fileIcon, formatSize, formatTime, previewKind } from '../../core/Format';
 import { t } from '../../core/I18n';
@@ -14,7 +15,7 @@ import { Btn, BtnKind, EmptyState, IconBtn, Note } from '../../components/Contro
 const TEXT_LIMIT: number = 1024 * 1024;
 
 /**
- * 预览：图片、视频、音频在应用内显示（先下载到缓存目录），文本 / Markdown / 代码读前 1 MiB 以等宽字体显示，
+ * 预览：图片在应用内显示（先显示内核的大缩略图，原图下载到缓存目录后换成原图；视频、音频走在线播放 PlayerView），文本 / Markdown / 代码读前 1 MiB 以等宽字体显示，
  * PDF 与 Office 文档交给系统预览，其他类型给出保存到本机与分享。
  * 用户文件只在本机显示，不会以网页方式渲染（HTML / SVG 一律按文本显示，spec §12.2）。
  */
@@ -28,10 +29,17 @@ export struct PreviewView {
   @Local localPath: string = '';
   @Local text: string = '';
   @Local truncated: boolean = false;
+  /** 图片原图下载好之前先显示的大缩略图（/fs/thumb?size=large） */
+  @Local thumbUri: string = '';
   private video: VideoController = new VideoController();
 
   aboutToAppear(): void {
     this.kind = previewKind(this.entry);
+    if (this.kind === 'image' && thumbs.wants(this.entry)) {
+      thumbs.get(this.entry, 'large').then((u: string) => {
+        this.thumbUri = u;
+      });
+    }
     this.load();
   }
 
@@ -69,7 +77,21 @@ export struct PreviewView {
 
   @Builder
   body() {
-    if (this.busy) {
+    if (this.busy && this.kind === 'image' && this.thumbUri.length > 0) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        Image(this.thumbUri)
+          .objectFit(ImageFit.Contain)
+          .width('100%')
+          .height('100%')
+          .draggable(false)
+          .onError(() => {
+            this.thumbUri = '';
+          })
+        LoadingProgress().width(24).height(24).color(theme.c.text3).margin(14)
+      }
+      .width('100%')
+      .height('100%')
+    } else if (this.busy) {
       Column({ space: 12 }) {
         LoadingProgress().width(32).height(32).color(theme.c.text3)
         Text(t('preview.loading')).fontSize(Type.footnote).fontColor(theme.c.text3)

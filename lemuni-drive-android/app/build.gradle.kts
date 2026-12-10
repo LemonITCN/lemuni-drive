@@ -154,6 +154,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 
+    // 在线播放（docs/spec.md §15.6）：ExoPlayer 播原文件（Range）与网盘转码 HLS，PlayerView 只用来出画面
+    val media3 = "1.8.0"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
+
     // 二维码生成（扫码登录对话框、两步验证绑定）：ZXing core，纯 Java
     implementation("com.google.zxing:core:3.5.3")
 

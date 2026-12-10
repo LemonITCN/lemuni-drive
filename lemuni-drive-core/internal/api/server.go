@@ -268,6 +268,10 @@ type Server struct {
 	mcp atomic.Pointer[http.Handler]
 
 	local, public http.Handler
+
+	plays    playRegistry           // 在线播放令牌（h_play.go）
+	playBase atomic.Pointer[string] // 本机播放端口地址
+	thumbs   thumbCache             // 缩略图缓存（h_thumb.go）
 }
 
 // 限速（每 IP 每分钟）。
@@ -361,6 +365,10 @@ func (s *Server) routes(local bool) http.Handler {
 		})
 	})
 
+	// 在线播放地址：令牌即授权，不需要登录（h_play.go）
+	r.Get("/play/*", s.hPlayServe)
+	r.Head("/play/*", s.hPlayServe)
+
 	mcpH := s.mcpHandler(local)
 	r.Handle("/mcp", mcpH)
 	r.Handle("/mcp/*", mcpH)
@@ -444,6 +452,8 @@ func (s *Server) apiRoutes(r chi.Router) {
 		r.Post("/fs/append", s.hAppend)
 		r.Get("/fs/hash", s.hHash)
 		r.Post("/fs/link", s.hLink)
+		r.Post("/fs/play", s.hPlay)
+		r.Get("/fs/thumb", s.hThumb)
 		r.Get("/shares", s.hShares)
 		r.Post("/shares", s.hShareCreate)
 		r.Delete("/shares/{id}", s.hShareCancel)

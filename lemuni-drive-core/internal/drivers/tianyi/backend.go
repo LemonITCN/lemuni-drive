@@ -65,6 +65,13 @@ type tfile struct {
 	CreateDate string `json:"createDate"`
 	ParentID   idStr  `json:"parentId"`
 	IsFolder   *bool  `json:"isFolder"`
+	// Icon 是图片 / 视频的缩略图地址（列表带 iconOption=5 时返回）
+	Icon *struct {
+		SmallURL  string `json:"smallUrl"`
+		MediumURL string `json:"mediumUrl"`
+		LargeURL  string `json:"largeUrl"`
+		Max600    string `json:"max600"`
+	} `json:"icon"`
 }
 
 func (f tfile) item(dir bool, parent string) netdisk.Item {
@@ -79,6 +86,17 @@ func (f tfile) item(dir bool, parent string) netdisk.Item {
 		it.Size = f.Size
 		if len(f.Md5) == 32 {
 			it.Hashes = map[string]string{vfs.HashMD5: strings.ToLower(f.Md5)}
+		}
+		if ic := f.Icon; ic != nil {
+			aux := map[string]string{}
+			for k, v := range map[string]string{"icon_small": ic.SmallURL, "icon_medium": ic.MediumURL, "icon_large": ic.LargeURL, "icon_600": ic.Max600} {
+				if v != "" {
+					aux[k] = v
+				}
+			}
+			if len(aux) > 0 {
+				it.Aux = aux
+			}
 		}
 	}
 	return it

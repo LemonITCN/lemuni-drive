@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import cn.lemonit.lemunidrive.core.Entry
 import cn.lemonit.lemunidrive.core.Kernel
 import cn.lemonit.lemunidrive.core.KernelState
+import cn.lemonit.lemunidrive.core.thumb
 import cn.lemonit.lemunidrive.logic.FileKind
 import cn.lemonit.lemunidrive.logic.FileKinds
 import cn.lemonit.lemunidrive.logic.FileLabel
@@ -146,7 +148,7 @@ fun BucketGlyph(modifier: Modifier = Modifier) {
 }
 
 /**
- * 卡片缩略图区里的图形：文件夹、存储桶、图片缩略图（小于 8 MB 的图片按需取回解码）、其余文件为类型标签。
+ * 卡片缩略图区里的图形：文件夹、存储桶、图片 / 视频缩略图（见 [rememberThumb]）、其余文件为类型标签。
  * [size] 是缩略图区宽度，图形按比例缩放。
  */
 @Composable
@@ -157,7 +159,7 @@ fun EntryArtwork(e: Entry, bucket: Boolean, size: Dp) {
         e.isDir -> FolderGlyph(Modifier.size(width = glyph * 1.12f, height = glyph * 0.9f))
         else -> {
             val label = FileLabel.of(e.name, e.mime, false)
-            val thumb = if (label == FileLabel.IMAGE) rememberThumb(e, size) else null
+            val thumb = if (label == FileLabel.IMAGE || label == FileLabel.VIDEO) rememberThumb(e, size) else null
             if (thumb != null) {
                 Image(thumb, e.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
@@ -167,29 +169,45 @@ fun EntryArtwork(e: Entry, bucket: Boolean, size: Dp) {
     }
 }
 
-private object Thumbs {
+/** 缩略图的内存缓存与并发控制（列表 / 网格与预览共用）。 */
+object Thumbs {
     val mem = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     val gate = Semaphore(3)
+    /** 内核没有缩略图时，本端自己取回原图解码的大小上限。 */
     const val MAX_BYTES = 8L * 1024 * 1024
+    const val SMALL = "small"
+    const val LARGE = "large"
+
+    fun key(e: Entry, spec: String) = "${e.path}|${e.size}|${e.modTime?.toEpochMilli()}|$spec"
+
+    /** 内核缩略图（GET /fs/thumb，docs/spec.md §15.6）：网盘生成的缩略图 / 视频封面，或内核缩小的原图。没有时为 null。阻塞。 */
+    fun fromKernel(e: Entry, spec: String, target: Int): Bitmap? = runCatching {
+        decodeBytes(Kernel.api.thumb(e.path, spec), target)
+    }.getOrNull()
 }
 
-/** 图片缩略图：内核在运行且文件不大时取回到预览缓存并按卡片尺寸降采样；失败或不适用时为 null。 */
+/**
+ * 卡片缩略图：先取内核缩略图（small），没有时图片按原来的办法——不大于 8 MB 的取回到预览缓存再按卡片尺寸降采样
+ * （如内核解不了的 HEIC）。内核没在运行或都失败时为 null。
+ */
 @Composable
 private fun rememberThumb(e: Entry, size: Dp): ImageBitmap? {
     val ctx = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(64)
-    val key = "${e.path}|${e.size}|${e.modTime?.toEpochMilli()}"
-    val running = Kernel.state.value is KernelState.Running
-    val ok = running && e.size in 1..Thumbs.MAX_BYTES && FileKinds.of(e.name, e.mime) == FileKind.IMAGE
+    val key = Thumbs.key(e, Thumbs.SMALL)
+    val running = Kernel.state.collectAsState().value is KernelState.Running
+    val kind = FileKinds.of(e.name, e.mime)
+    val ok = running && !e.isDir && (kind == FileKind.IMAGE || kind == FileKind.VIDEO)
     val v by produceState(Thumbs.mem.get(key), key, ok) {
         if (value != null || !ok) return@produceState
         value = runCatching {
             Thumbs.gate.withPermit {
                 withContext(Dispatchers.IO) {
-                    val f = FileCache.fetch(ctx, e)
-                    decode(f, px)?.asImageBitmap()?.also { Thumbs.mem.put(key, it) }
+                    val bmp = Thumbs.fromKernel(e, Thumbs.SMALL, px)
+                        ?: if (kind == FileKind.IMAGE && e.size in 1..Thumbs.MAX_BYTES) decode(FileCache.fetch(ctx, e), px) else null
+                    bmp?.asImageBitmap()?.also { Thumbs.mem.put(key, it) }
                 }
             }
         }.getOrNull()
@@ -197,11 +215,38 @@ private fun rememberThumb(e: Entry, size: Dp): ImageBitmap? {
     return v
 }
 
+/** 预览用的大缩略图（large，长边 1280）：只取内核缩略图，没有时为 null。 */
+@Composable
+fun rememberLargeThumb(e: Entry): ImageBitmap? {
+    val key = Thumbs.key(e, Thumbs.LARGE)
+    val ok = Kernel.state.collectAsState().value is KernelState.Running && !e.isDir
+    val v by produceState(Thumbs.mem.get(key), key, ok) {
+        if (value != null || !ok) return@produceState
+        value = runCatching {
+            Thumbs.gate.withPermit {
+                withContext(Dispatchers.IO) { Thumbs.fromKernel(e, Thumbs.LARGE, 1280)?.asImageBitmap()?.also { Thumbs.mem.put(key, it) } }
+            }
+        }.getOrNull()
+    }
+    return v
+}
+
+private fun sampleSize(w: Int, h: Int, target: Int): Int {
+    var s = 1
+    while (minOf(w, h) / (s * 2) >= target) s *= 2
+    return s
+}
+
 private fun decode(f: File, target: Int): Bitmap? {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, o)
     if (o.outWidth <= 0) return null
-    var s = 1
-    while (minOf(o.outWidth, o.outHeight) / (s * 2) >= target) s *= 2
-    return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })
+    return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sampleSize(o.outWidth, o.outHeight, target) })
+}
+
+private fun decodeBytes(b: ByteArray, target: Int): Bitmap? {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(b, 0, b.size, o)
+    if (o.outWidth <= 0) return null
+    return BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sampleSize(o.outWidth, o.outHeight, target) })
 }

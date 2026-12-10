@@ -105,6 +105,15 @@ func (s *Storage) resolveFresh(ctx context.Context, p string) (Item, error) {
 			if cur.ParentID == "" {
 				cur.ParentID = it.ParentID
 			}
+			// 按 ID 查询的接口字段往往比列表少（如缩略图地址）：保留列表里有、查询结果里没有的私有寻址信息
+			for k, v := range it.Aux {
+				if _, ok := cur.Aux[k]; !ok {
+					if cur.Aux == nil {
+						cur.Aux = map[string]string{}
+					}
+					cur.Aux[k] = v
+				}
+			}
 			s.cache.put(p, cur)
 			return cur, nil
 		}

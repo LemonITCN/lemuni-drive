@@ -54,6 +54,9 @@ type qfile struct {
 	CreatedAt int64  `json:"created_at"`
 	Category  int    `json:"category"`
 	Format    string `json:"format_type"`
+	// 图片 / 视频的缩略图地址（网页端列表返回；其他类型为空）
+	Thumbnail    string `json:"thumbnail"`
+	BigThumbnail string `json:"big_thumbnail"`
 }
 
 func (f qfile) item() netdisk.Item {
@@ -67,6 +70,9 @@ func (f qfile) item() netdisk.Item {
 	}
 	if it.ModTime.IsZero() {
 		it.ModTime = netdisk.UnixAuto(f.CreatedAt)
+	}
+	if !dir && (f.Thumbnail != "" || f.BigThumbnail != "") {
+		it.Aux = map[string]string{"thumb": f.Thumbnail, "big_thumb": f.BigThumbnail}
 	}
 	return it
 }

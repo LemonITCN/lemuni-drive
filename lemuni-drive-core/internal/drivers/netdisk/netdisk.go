@@ -157,3 +157,13 @@ type Options struct {
 	// （根目录是某个子目录时，这类分享无法确认是否在根目录之下，不列出，避免看到范围以外的分享）。
 	AccountRoot bool
 }
+
+// PlayBackend 能给出网盘转码后的在线播放流（语义同 vfs.Player，it 是已解析好的文件条目）。
+type PlayBackend interface {
+	Play(ctx context.Context, it Item, id string) ([]vfs.PlayStream, error)
+}
+
+// ThumbBackend 能给出网盘生成的缩略图（语义同 vfs.Thumbnailer，it 是已解析好的文件条目）。
+type ThumbBackend interface {
+	Thumbnail(ctx context.Context, it Item, size int) (vfs.Link, error)
+}

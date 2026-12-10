@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 文件预览：图片 / 视频 / 音频直接引用内容地址；PDF 用隔离的预览地址（服务端带 CSP sandbox）；
+// 文件预览：图片 / 视频 / 音频直接引用内容地址（音视频平时走 PlayerDialog 在线播放），图片显示不了时改用服务端大缩略图；PDF 用隔离的预览地址（服务端带 CSP sandbox）；
 // 文本 / Markdown / 代码按字节区间读取前 1 MiB，以纯文本或虚拟节点渲染，绝不把文件内容当 HTML 插入页面。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -22,6 +22,8 @@ const loading = ref(false)
 const err = ref('')
 const mdMode = ref('rendered')
 const mediaErr = ref(false)
+/** 图片先显示原图，浏览器显示不了（如 HEIC）时改用服务端的大缩略图（§15.6），再不行才提示。 */
+const imgThumb = ref(false)
 
 const kind = computed(() => previewKind(props.entry))
 const src = computed(() => Api.contentURL(props.entry.path))
@@ -34,6 +36,7 @@ async function load() {
   err.value = ''
   truncated.value = false
   mediaErr.value = false
+  imgThumb.value = false
   if (!['text', 'code', 'markdown'].includes(kind.value)) return
   loading.value = true
   try {
@@ -80,7 +83,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         <IconBtn icon="download" :label="$t('files.download')" @click="downloadURL(Api.contentURL(entry.path, true))" />
       </header>
       <div class="body" :class="kind">
-        <img v-if="kind === 'image' && !mediaErr" :src="src" :alt="entry.name" @error="mediaErr = true" />
+        <img v-if="kind === 'image' && !mediaErr" :src="imgThumb ? Api.thumbURL(entry.path, 'large', entry.mod_time) : src" :alt="entry.name" @error="imgThumb ? (mediaErr = true) : (imgThumb = true)" />
         <video v-else-if="kind === 'video' && !mediaErr" :src="src" controls playsinline preload="metadata" @error="mediaErr = true" />
         <div v-else-if="kind === 'audio' && !mediaErr" class="audio">
           <Icon name="audio" :size="56" :stroke="1.2" />

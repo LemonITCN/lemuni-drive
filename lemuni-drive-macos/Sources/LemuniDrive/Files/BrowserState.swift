@@ -173,7 +173,8 @@ final class DirCache {
     }
 }
 
-/// 图片缩略图：小于 12 MB 的图片下载到预览缓存后缩成 480 像素以内；最多同时取 3 张。
+/// 缩略图：先向内核要 /fs/thumb（网盘生成的缩略图 / 视频封面，没有时内核缩原图，spec §15.6）；
+/// 拿不到且是小于 12 MB 的图片时，下载到预览缓存后在本机缩成 480 像素以内（内核不认识的格式如 HEIC）。最多同时取 3 张。
 final class ThumbCache {
     static let shared = ThumbCache()
     static let maxBytes: Int64 = 12 * 1024 * 1024
@@ -186,7 +187,14 @@ final class ThumbCache {
     static func key(_ e: JSON) -> String { e["path"].str + "|" + e["mod_time"].str + "|" + e["size"].str }
 
     static func eligible(_ e: JSON) -> Bool {
-        !e["is_dir"].bool && e["kind"].isNull && FileKind.of(e) == .image && e["size"].int64 > 0 && e["size"].int64 <= maxBytes
+        guard !e["is_dir"].bool, e["kind"].isNull, e["size"].int64 > 0 else { return false }
+        let k = FileKind.of(e)
+        return k == .video || (k == .image && (e["name"].str as NSString).pathExtension.lowercased() != "svg")
+    }
+
+    /// 内核没给缩略图时，本机能不能下载原图自己缩。
+    static func localEligible(_ e: JSON) -> Bool {
+        FileKind.of(e) == .image && e["size"].int64 <= maxBytes
             && !["svg", "psd", "raw"].contains((e["name"].str as NSString).pathExtension.lowercased())
     }
 
@@ -211,8 +219,8 @@ final class ThumbCache {
             let (k, e, api) = queue.removeFirst()
             running += 1
             Task {
-                var img: NSImage?
-                if let url = try? await PreviewCache.fetch(e, api: api) {
+                var img = await Self.serverThumb(e, api: api)
+                if img == nil, Self.localEligible(e), let url = try? await PreviewCache.fetch(e, api: api) {
                     img = await Task.detached(priority: .utility) { () -> NSImage? in
                         Self.downscale(url, max: 480)
                     }.value
@@ -224,6 +232,13 @@ final class ThumbCache {
                 pump()
             }
         }
+    }
+
+    /// 向内核要缩略图（GET /fs/thumb?size=small，长边 320 像素）；没有或失败返回 nil。
+    nonisolated static func serverThumb(_ e: JSON, api: LemuniClient) async -> NSImage? {
+        guard let (head, data) = try? await api.raw("GET", api.target("/fs/thumb", ["path": e["path"].str, "size": "small"]), timeout: 60),
+              head.status == 200, !data.isEmpty else { return nil }
+        return NSImage(data: data)
     }
 
     nonisolated static func downscale(_ url: URL, max side: CGFloat) -> NSImage? {

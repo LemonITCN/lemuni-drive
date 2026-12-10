@@ -243,12 +243,14 @@ pub fn factory(ctx: Rc<CardCtx>) -> gtk::SignalListItemFactory {
         }
         thumb.set_visible_child_name("tag");
         pic.set_widget_name("");
-        if browse::thumbable(&n, e.i("size")) {
+        // 缩略图：图片与视频先向内核要网盘 / 内核生成的缩略图（/fs/thumb），没有时常见图片读原图兜底
+        let fallback = browse::thumbable(&n, e.i("size"));
+        if fallback || matches!(browse::category(&n, false), "image" | "video") {
             let key = format!("{}|{}|{}", e.s("path"), e.s("mod_time"), e.i("size"));
             pic.set_widget_name(&key);
             let (pw, tw) = (pic.downgrade(), thumb.downgrade());
             let k2 = key.clone();
-            thumbs::request(&e.s("path"), e.i("size"), &key, move |tex| {
+            thumbs::request(&e.s("path"), e.i("size"), fallback, &key, move |tex| {
                 let (Some(pic), Some(thumb)) = (pw.upgrade(), tw.upgrade()) else {
                     return;
                 };
@@ -410,9 +412,13 @@ pub fn skeleton_rows(n: usize) -> gtk::Box {
     v
 }
 
-/// 图片缩略图：内存缓存 + 限并发读取。
+/// 缩略图：内存缓存 + 限并发读取。先请求 GET /fs/thumb?size=small（spec §15.6，管理远程服务器时经同一个转发客户端），
+/// 没有（404 not_supported、旧内核没有这个接口等）且 fallback 为真时读原图自己缩小。
 pub mod thumbs {
     use super::*;
+    use std::time::Duration;
+
+    use lemuni_kit::http::Body;
 
     type Cb = Box<dyn FnOnce(Option<gdk::Texture>)>;
 
@@ -420,14 +426,14 @@ pub mod thumbs {
         static CACHE: RefCell<HashMap<String, Option<gdk::Texture>>> = RefCell::new(HashMap::new());
         static ORDER: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
         static PENDING: RefCell<HashMap<String, Vec<Cb>>> = RefCell::new(HashMap::new());
-        static QUEUE: RefCell<VecDeque<(String, String, i64)>> = const { RefCell::new(VecDeque::new()) };
+        static QUEUE: RefCell<VecDeque<(String, String, i64, bool)>> = const { RefCell::new(VecDeque::new()) };
         static ACTIVE: Cell<usize> = const { Cell::new(0) };
     }
 
     const MAX_CACHE: usize = 400;
     const MAX_ACTIVE: usize = 3;
 
-    pub fn request(path: &str, size: i64, key: &str, cb: impl FnOnce(Option<gdk::Texture>) + 'static) {
+    pub fn request(path: &str, size: i64, fallback: bool, key: &str, cb: impl FnOnce(Option<gdk::Texture>) + 'static) {
         if let Some(t) = CACHE.with(|c| c.borrow().get(key).cloned()) {
             cb(t);
             return;
@@ -439,20 +445,32 @@ pub mod thumbs {
             e.len() == 1
         });
         if first {
-            QUEUE.with(|q| q.borrow_mut().push_front((key.to_string(), path.to_string(), size)));
+            QUEUE.with(|q| q.borrow_mut().push_front((key.to_string(), path.to_string(), size, fallback)));
             pump();
         }
     }
 
     fn pump() {
         while ACTIVE.with(|a| a.get()) < MAX_ACTIVE {
-            let Some((key, path, size)) = QUEUE.with(|q| q.borrow_mut().pop_front()) else {
+            let Some((key, path, size, fallback)) = QUEUE.with(|q| q.borrow_mut().pop_front()) else {
                 return;
             };
             ACTIVE.with(|a| a.set(a.get() + 1));
             glib::spawn_future_local(async move {
-                let bytes = state::api::run(state::api(), move |c| c.read_prefix(&path, size as usize + 1)).await.ok();
-                let tex = bytes.and_then(|b| decode(&b));
+                let p2 = path.clone();
+                let thumb = state::api::run(state::api(), move |c| {
+                    let t = c.target("/fs/thumb", &[("path", Some(p2)), ("size", Some("small".into()))]);
+                    let (head, data) = c.raw("GET", &t, &[("Accept", "image/*".into())], Body::None, Duration::from_secs(60), None)?;
+                    Ok(if head.ok() { Some(data) } else { None })
+                })
+                .await
+                .ok()
+                .flatten();
+                let mut tex = thumb.and_then(|b| decode(&b));
+                if tex.is_none() && fallback {
+                    let bytes = state::api::run(state::api(), move |c| c.read_prefix(&path, size as usize + 1)).await.ok();
+                    tex = bytes.and_then(|b| decode(&b));
+                }
                 ACTIVE.with(|a| a.set(a.get() - 1));
                 CACHE.with(|c| c.borrow_mut().insert(key.clone(), tex.clone()));
                 ORDER.with(|o| {

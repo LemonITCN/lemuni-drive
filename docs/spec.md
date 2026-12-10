@@ -558,6 +558,9 @@ lemuni-drive version
 | POST | /api/v1/fs/mkdir、/fs/rename、/fs/move、/fs/copy、/fs/delete、/fs/delete-info、/fs/edit、/fs/append | delete-info 见 §8.3 |
 | GET | /api/v1/fs/hash?path=&algo= | |
 | POST | /api/v1/fs/link | 直链 / 预签名 |
+| POST | /api/v1/fs/play | 在线播放地址（§15.6） |
+| GET | /api/v1/fs/thumb?path=&size=small\|large | 缩略图（§15.6） |
+| GET | /play/{令牌}/… | 播放地址本身（令牌即授权，不需要登录；§15.6） |
 | GET/POST/DELETE | /api/v1/shares[/{id}] | 原生分享 |
 | GET | /api/v1/quota?path= | |
 | POST | /api/v1/uploads、PUT /uploads/{id}、POST /uploads/{id}/complete、DELETE /uploads/{id} | 断点续传上传 |
@@ -717,3 +720,40 @@ lemuni-drive-core/
     trash/                回收站（驱动原生回收站或 /.lemuni-trash）
   mobile/                 手机绑定层（§14.3，独立 Go 模块）
 ```
+
+### 15.6 在线播放与缩略图
+
+**在线播放（边下边播，不先下载整份文件）**
+
+`POST /api/v1/fs/play {"path": "/存储/a.mkv"}` 返回：
+
+```json
+{
+  "name": "a.mkv", "size": 123, "mime": "video/x-matroska", "expires": "2026-12-08T12:00:00Z",
+  "original": {"url": "http://127.0.0.1:53211/play/<令牌>/a.mkv", "path": "/play/<令牌>/a.mkv"},
+  "streams": [
+    {"id": "1080", "label": "1080P", "url": "http://127.0.0.1:53211/play/<令牌>/index.m3u8", "path": "/play/<令牌>/index.m3u8"},
+    {"id": "480", "label": "480P", "url": "…", "path": "…"}
+  ],
+  "default": "480",
+  "transcoding": false
+}
+```
+
+- `original`：原文件，支持 HTTP Range，播放器拖动进度时只取需要的区段（所有驱动的区段读取都真正向服务端发区间请求）。
+- `streams`：网盘服务器转码后的 HLS（驱动实现 `vfs.Player` 时才有，按清晰度从高到低）；`default` 是默认清晰度（如非会员能播的最高一档）。
+  列表与分片由内核代取（带网盘要求的 Cookie / User-Agent / Referer），播放器只和内核通信。`transcoding` 为真表示网盘还在转码，稍后再取。
+- `url` 是守护进程只听 127.0.0.1 的随机播放端口上的绝对地址（原生播放器用：本机控制通道是 unix socket / 命名管道 / 进程内调用，播放器连不上）；
+  `path` 是相对路径，网页端拼在 Web 端的地址后面用；管理远程服务器（经 `/api/v1/remotes/{id}/proxy` 转发）时拼成 `/api/v1/remotes/{id}/proxy` + `path`，
+  本机把它转发到服务器上的 `/play/…`（不带设备令牌）。没有播放端口时 `url` 为空。
+- 令牌 128 位随机，12 小时有效，只能以签发者身份读签发时指定的那一个文件；`/play/*` 不需要登录（播放器带不了会话）。
+- 客户端选流：原文件格式本平台播放器能直接播（如 Apple 平台的 mp4 / mov / m4v / mp3 / m4a / aac / wav，其他平台按各自解码能力）时默认用 `original`；
+  否则用 `streams` 里的 `default`；两者都没有时提示「这个格式不能在线播放」并提供下载 / 用其他程序打开。界面上提供清晰度切换（`original` 显示为「原画」）。
+
+**缩略图**
+
+`GET /api/v1/fs/thumb?path=…&size=small|large`（small 长边 320 像素，large 1280 像素）返回 `image/jpeg`（有透明时 `image/png`）：
+网盘自己生成的缩略图 / 视频封面（驱动实现 `vfs.Thumbnailer`）优先；否则 jpeg / png / gif / webp / bmp 且不超过 40 MB 时由内核读原图缩小；
+都没有返回 404 `not_supported`（客户端显示类型图标，可以按自己的旧办法兜底，如 HEIC）。结果缓存在数据目录 `thumb-cache/`（上限 512 MB），
+键含路径、修改时间、大小与规格；「没有缩略图」缓存一天。
+
