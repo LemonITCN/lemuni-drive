@@ -69,7 +69,7 @@ import cn.lemonit.lemunidrive.ui.theme.StatusColors
 import java.net.Inet4Address
 
 /**
- * 对外服务（docs/spec.md §10）：开关（第一次打开走初始化：建管理员 + 绑定两步验证）、监听地址、对外地址、
+ * Web 端（docs/spec.md §10）：开关（第一次打开走初始化：建管理员 + 绑定两步验证）、监听地址、对外地址、
  * 反向代理、明文 HTTP（红色警告）。打开后 App 以前台服务保持运行，通知里常驻提示。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -221,7 +221,7 @@ private fun addresses(ctx: Context, s: ServerStatus): List<String> {
 }
 
 /**
- * 对外服务初始化（spec §10.3）：本机所有者经进程内通道 POST /setup 直接拿到两步验证密钥（不需要初始化令牌），
+ * Web 端初始化（spec §10.3）：本机所有者经进程内通道 POST /setup 直接拿到两步验证密钥（不需要初始化令牌），
  * 用验证器 App 绑定后 POST /setup/confirm 得到恢复码（只显示一次）。
  */
 @Composable

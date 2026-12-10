@@ -6,10 +6,10 @@
 #   docker logs lemuni-drive                 首次启动打印一次性初始化令牌
 #   docker exec -it lemuni-drive lemuni-drive        进入交互式菜单
 #
-# 对外服务在镜像里默认打开、监听 0.0.0.0:7800；按 docs/spec.md §10.2，非回环监听必须二选一：
+# Web 端在镜像里默认打开、监听 0.0.0.0:7800；按 docs/spec.md §10.2，非回环监听必须二选一：
 #   LEMUNI_TRUSTED_PROXIES=<反向代理所在网段>（推荐，HTTPS 由反向代理负责）
 #   LEMUNI_ALLOW_PLAIN_HTTP=true（只建议局域网；默认只接受私有网段来源）
-# 两者都没设置时守护进程照常运行，但拒绝打开对外服务并在日志里说明原因。
+# 两者都没设置时守护进程照常运行，但拒绝打开 Web 端并在日志里说明原因。
 #
 # 数据目录 /data 就是全部数据（元数据库、主密钥、加密的存储凭据），务必挂卷并备份；
 # 用宿主机目录时先 chown 10001:10001。
@@ -81,7 +81,7 @@ USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 7800
-# 经本机控制通道确认守护进程在运行（不依赖对外服务是否打开）
+# 经本机控制通道确认守护进程在运行（不依赖 Web 端是否打开）
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 CMD ["/usr/local/bin/lemuni-drive", "status", "--json"]
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/lemuni-drive"]

@@ -132,7 +132,7 @@ func (m *Menu) main() error {
 		{"打开分享链接", "Open a share link", m.openShare},
 		{"挂载", "Mounts", m.mounts},
 		{"传输任务与定时任务", "Transfers and scheduled jobs", m.tasksMenu},
-		{"对外服务", "Remote access", m.server},
+		{"Web 端", "Web access", m.server},
 		{"MCP（AI 接入）", "MCP (AI access)", m.mcp},
 		{"远程服务器", "Remote servers", m.remotes},
 		{"后台运行", "Background service", m.background},

@@ -2,7 +2,7 @@ import LemuniDriveKit
 import SwiftUI
 
 /// MCP 令牌（spec §13.3）：列表、新建（授权范围、有效期）、令牌只显示一次 + AI 客户端接入片段、改范围、吊销。
-/// 手机上 AI 只能经「对外服务」的 /mcp 远程接入（没有 stdio），所以接入片段用对外服务的地址。
+/// 手机上 AI 只能经「Web 端」的 /mcp 远程接入（没有 stdio），所以接入片段用 Web 端的地址。
 struct TokensView: View {
     @EnvironmentObject var model: AppModel
     @State private var tokens: [JSON] = []
@@ -25,7 +25,7 @@ struct TokensView: View {
         List {
             if !model.server["running"].bool {
                 SwiftUI.Section {
-                    Label(L("AI 客户端要经「对外服务」的 /mcp 接入，目前对外服务没有运行。", "AI clients connect through /mcp on Web Access, which is not running."),
+                    Label(L("AI 客户端要经「Web 端」的 /mcp 接入，目前 Web 端没有运行。", "AI clients connect through /mcp on Web Access, which is not running."),
                           systemImage: "exclamationmark.circle")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -234,7 +234,7 @@ extension JSON {
     init(_ o: [String: JSON]) { self = .object(o) }
 }
 
-/// 令牌只显示一次 + 接入片段（远程 HTTP，经对外服务的 /mcp）。
+/// 令牌只显示一次 + 接入片段（远程 HTTP，经 Web 端的 /mcp）。
 struct TokenCreatedView: View {
     let token: String
     @EnvironmentObject var model: AppModel
@@ -268,7 +268,7 @@ struct TokenCreatedView: View {
             } header: {
                 Text(L("接入配置", "Client Setup"))
             } footer: {
-                Text(L("地址取自「对外服务」的公开地址；手机上的对外服务只在 LemuniDrive 位于前台时可访问。",
+                Text(L("地址取自「Web 端」的公开地址；手机上的 Web 端只在 LemuniDrive 位于前台时可访问。",
                        "The URL comes from Web Access. On a phone, Web Access is reachable only while LemuniDrive is in the foreground."))
             }
         }

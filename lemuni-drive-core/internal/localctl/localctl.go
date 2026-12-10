@@ -1,4 +1,4 @@
-// Package localctl 是本机控制通道（spec §3、§12.1、§14.1）：与对外服务完全相同的 HTTP 接口，
+// Package localctl 是本机控制通道（spec §3、§12.1、§14.1）：与 Web 端完全相同的 HTTP 接口，
 // 跑在 Unix socket（类 Unix）或命名管道（Windows）上。
 //
 // 安全模型：

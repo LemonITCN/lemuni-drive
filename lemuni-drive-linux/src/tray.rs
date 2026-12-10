@@ -2,7 +2,7 @@
 //! 会话总线上没有 StatusNotifierWatcher（例如没装托盘扩展的 GNOME）时托盘不可用：关窗选项「最小化到系统托盘」不可选。
 //!
 //! 菜单：状态行（已是最新 / 正在传输 n 项 / n 个存储需要重新登录 / 后台服务已停止）、最近传输（最多 5 项）、
-//! 挂载点（点击在文件管理器中打开）、对外服务开关与复制访问地址、打开 LemuniDrive、设置…、退出、退出并停止后台服务。
+//! 挂载点（点击在文件管理器中打开）、Web 端开关与复制访问地址、打开 LemuniDrive、设置…、退出、退出并停止后台服务。
 //! 数据来自事件流（state 的汇总数据变化时刷新）。zbus 跑在自己的线程里，菜单点击经通道交回 GTK 主线程。
 
 use std::collections::HashMap;
@@ -492,7 +492,7 @@ fn serve(state_: Arc<Mutex<TrayState>>, tx: async_channel::Sender<Cmd>, updates:
     Ok(())
 }
 
-/// 状态变了（任务、对外服务、挂载）：更新菜单与提示。
+/// 状态变了（任务、Web 端、挂载）：更新菜单与提示。
 pub fn refresh() {
     let shared = SHARED.with(|s| s.borrow().clone());
     let Some((st, tx)) = shared else { return };

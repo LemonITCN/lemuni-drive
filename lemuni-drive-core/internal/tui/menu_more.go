@@ -334,14 +334,14 @@ func (m *Menu) newJob() error {
 	return m.pause()
 }
 
-// ---------- 6 对外服务 ----------
+// ---------- 6 Web 端 ----------
 
 func (m *Menu) server() error {
 	var st api.ServerStatus
 	return m.loop(func() string {
-		s := m.t("对外服务：关闭", "Remote access: off")
+		s := m.t("Web 端：关闭", "Web access: off")
 		if st.Running {
-			s = m.t("对外服务：开启  ", "Remote access: on  ") + st.Listen
+			s = m.t("Web 端：开启  ", "Web access: on  ") + st.Listen
 		}
 		if st.Error != "" {
 			s += "  " + st.Error
@@ -353,9 +353,9 @@ func (m *Menu) server() error {
 			return nil, err
 		}
 		st = *p
-		toggle := m.t("打开对外服务", "Turn on")
+		toggle := m.t("打开 Web 端", "Turn on")
 		if st.Enabled {
-			toggle = m.t("关闭对外服务", "Turn off")
+			toggle = m.t("关闭 Web 端", "Turn off")
 		}
 		plain := m.t("关", "off")
 		if st.AllowPlainHTTP {
@@ -441,7 +441,7 @@ func (m *Menu) patchServer(p api.ServerPatch) error {
 
 func (m *Menu) toggleServer(st *api.ServerStatus) error {
 	if st.Enabled {
-		ok, err := m.u.Confirm(m.t("关闭对外服务？（立即断开所有网络连接）", "Turn off remote access? (drops all network connections)"), true)
+		ok, err := m.u.Confirm(m.t("关闭 Web 端？（立即断开所有网络连接）", "Turn off Web access? (drops all network connections)"), true)
 		if err != nil || !ok {
 			return err
 		}
@@ -708,7 +708,7 @@ func (m *Menu) audit() error {
 	return m.pause()
 }
 
-// ServerOn 打开对外服务（spec §10.3）：还没有管理员时先初始化（建管理员 + 绑定两步验证）。
+// ServerOn 打开 Web 端（spec §10.3）：还没有管理员时先初始化（建管理员 + 绑定两步验证）。
 func ServerOn(ctx context.Context, u *UI, c *cliclient.Client) error {
 	st, err := c.Server(ctx)
 	if err != nil {
@@ -727,7 +727,7 @@ func ServerOn(ctx context.Context, u *UI, c *cliclient.Client) error {
 	if st.Error != "" {
 		return errors.New(st.Error)
 	}
-	u.OK(fmt.Sprintf(u.T("对外服务已打开：http://%s", "Remote access is on: http://%s"), st.Listen))
+	u.OK(fmt.Sprintf(u.T("Web 端已打开：http://%s", "Web access is on: http://%s"), st.Listen))
 	if st.PublicURL != "" {
 		u.Println(u.T("对外地址：", "Public URL: ") + st.PublicURL)
 	}

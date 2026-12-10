@@ -5,7 +5,7 @@
 - **统一管理**：所有存储在同一棵目录树里浏览、搜索、跨存储复制移动、断点续传、定时同步与备份。
 - **挂载到本机**：把任意存储挂成本机磁盘（Linux FUSE、macOS 本机 NFS、Windows WinFsp，任意系统都可用内置 WebDAV 兜底）。
 - **开放给 AI**：完整的 MCP（55 个工具），按令牌精确授权（哪些存储、哪些目录、读 / 写 / 删 / 管理），所有操作留审计。
-- **自己的服务器**：任何一端都能打开「对外服务」，提供 Web 界面、远程管理与远程 MCP；账号强制两步验证（Google Authenticator 等 6 位验证码）。
+- **自己的服务器**：任何一端都能打开「Web 端」，提供 Web 界面、远程管理与远程 MCP；账号强制两步验证（Google Authenticator 等 6 位验证码）。
 - **客户端模式**：添加一台 LemuniDrive 服务器，它上面的全部存储自动出现在本机，经服务器中转；可以和本机直连的存储混用。
 - **全平台**：Linux / macOS / Windows / FreeBSD 无头版（命令行 + 交互式菜单 + 后台服务 + 自升级）已可用；macOS 原生客户端（第二期）已可构建；Windows、Linux 图形客户端与 Android、iOS、HarmonyOS 按 [docs/spec.md §20](docs/spec.md) 分期推进。
 
@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-第一期（无头版）：Go 内核、9 个驱动（local、s3、oss、cos、baidu、aliyundrive、webdav、sftp、lemuni）、守护进程、命令行与交互式菜单、开机自启、自升级、挂载与缓存、对外服务 + Web 界面、账号 / 授权 / 两步验证 / 审计、MCP、定时任务、远程服务器、CI 与 Release。
+第一期（无头版）：Go 内核、9 个驱动（local、s3、oss、cos、baidu、aliyundrive、webdav、sftp、lemuni）、守护进程、命令行与交互式菜单、开机自启、自升级、挂载与缓存、Web 端 + Web 界面、账号 / 授权 / 两步验证 / 审计、MCP、定时任务、远程服务器、CI 与 Release。
 
 第二期（macOS 客户端）：Swift + AppKit 原生界面，功能与 Web 界面逐页对应；内核作为常驻后台服务随安装包提供，界面退出后挂载、传输与定时任务照常运行；File Provider 扩展（Finder 里按需下载的系统级占位）已编入安装包，但守护进程的扩展专用通道尚未实现、系统能否加载自签名扩展尚未在真机确认（docs/desktop.md §9.2）。
 
@@ -106,7 +106,7 @@ lemuni-drive status
 
 所有查询类命令都支持 `--json`；退出码 0 成功、1 一般错误、2 参数错误、3 守护进程未运行、4 权限不足、5 未找到。
 
-## 对外服务
+## Web 端
 
 默认关闭，只有本机能打开：
 
@@ -116,7 +116,7 @@ lemuni-drive server status
 lemuni-drive server off               # 立即停止监听并断开全部连接
 ```
 
-程序本身只说 HTTP，默认只监听 `127.0.0.1:7800`，HTTPS 交给反向代理。监听非回环地址时必须配置 `trusted_proxies`（前面有反向代理）或显式打开 `allow_plain_http`，否则拒绝对外服务。
+程序本身只说 HTTP，默认只监听 `127.0.0.1:7800`，HTTPS 交给反向代理。监听非回环地址时必须配置 `trusted_proxies`（前面有反向代理）或显式打开 `allow_plain_http`，否则拒绝打开 Web 端。
 
 **Caddy**（自动申请证书，完整示例见 [docker/Caddyfile](docker/Caddyfile)）：
 
@@ -166,7 +166,7 @@ args = ["mcp"]
 
 ### 远程（HTTP）
 
-对外服务打开后，`/mcp` 提供 Streamable HTTP，用 MCP 令牌鉴权。令牌在 Web 界面「我的 → MCP 令牌」、菜单或 `lemuni-drive token create` 创建，可精确限定存储路径与权限（read / write / delete / manage）、本机路径、是否允许管理与永久删除、有效期；只显示一次。
+Web 端打开后，`/mcp` 提供 Streamable HTTP，用 MCP 令牌鉴权。令牌在 Web 界面「我的 → MCP 令牌」、菜单或 `lemuni-drive token create` 创建，可精确限定存储路径与权限（read / write / delete / manage）、本机路径、是否允许管理与永久删除、有效期；只显示一次。
 
 ```sh
 claude mcp add --transport http lemuni-drive https://drive.example.com/mcp \

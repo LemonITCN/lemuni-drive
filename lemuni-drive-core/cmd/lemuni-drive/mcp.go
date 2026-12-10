@@ -28,7 +28,7 @@ func init() {
 	register(command{Name: "mcp", Usage: "mcp [--token 令牌|--scope 文件]              MCP stdio 桥（给 Claude Code、Cursor、Codex 等 AI 客户端）", Run: runMCP})
 }
 
-// mcpDaemonHook 在守护进程里创建 /mcp 处理器（本机控制通道与对外服务共用；身份由 internal/api 核对）。
+// mcpDaemonHook 在守护进程里创建 /mcp 处理器（本机控制通道与 Web 端共用；身份由 internal/api 核对）。
 func mcpDaemonHook(c *daemon.Core) http.Handler {
 	cfg := mcpserver.Config{Engine: c.Engine, Store: c.Store, Log: c.Log.With("mod", "mcp")}
 	if c.Transfer != nil {

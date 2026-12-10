@@ -2,7 +2,7 @@
 // 手机界面经 Call / OpenStream / OpenUpload / SubscribeEvents 调用与桌面端完全相同的 /api/v1 接口（spec §15）。
 //
 //   - 身份：每个请求都是本机所有者（与本机控制通道相同），不监听任何端口、不建 Unix socket；
-//     对外服务（spec §10）仍可经 PATCH /api/v1/server 在 App 里打开，打开后才监听网络。
+//     Web 端（spec §10）仍可经 PATCH /api/v1/server 在 App 里打开，打开后才监听网络。
 //   - 手机端关闭：挂载、开机自启、自升级、本机文件桥（/host/*、MCP host_* 工具、本机路径的传输与定时任务）。
 //   - Android 与 iOS 由 gomobile bind 生成 AAR / XCFramework；HarmonyOS 由 harmony 子包编译成 c-shared，
 //     再由 harmony-napi 的 NAPI 适配层暴露给 ArkTS。
@@ -40,8 +40,8 @@ import (
 //	  "timezone": "Asia/Shanghai",    // 定时任务时区，默认系统时区
 //	  "master_key": "<base64 32 字节>", // 主密钥；给了就不读写数据目录里的 master.key（iOS 可放钥匙串）
 //	  "temp_dir": "<可写目录>",         // 临时目录；默认 <数据目录>/tmp
-//	  "server_enabled": false,        // 启动时打开对外服务（不填以数据库里的开关为准）
-//	  "listen": "0.0.0.0:7800",       // 对外服务监听地址
+//	  "server_enabled": false,        // 启动时打开 Web 端（不填以数据库里的开关为准）
+//	  "listen": "0.0.0.0:7800",       // Web 端监听地址
 //	  "public_url": "https://…",
 //	  "trusted_proxies": "10.0.0.0/8",
 //	  "allow_plain_http": false,
@@ -200,7 +200,7 @@ func Start(dataDir, optionsJSON string) error {
 	}
 }
 
-// Stop 停止内核：先结束进行中的请求与流，再停止传输与定时任务、关闭对外服务与元数据库。
+// Stop 停止内核：先结束进行中的请求与流，再停止传输与定时任务、关闭 Web 端与元数据库。
 // 没有运行时直接返回 nil。返回的错误是内核运行期间的异常退出原因（正常停止为 nil）。
 func Stop() error {
 	mu.Lock()

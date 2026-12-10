@@ -40,7 +40,7 @@ enum Strings {
         // 导航与侧栏
         "nav.files": "文件", "nav.transfers": "传输", "nav.trash": "回收站", "nav.jobs": "定时任务", "nav.storages": "存储",
         "nav.mounts": "挂载", "nav.remotes": "远程服务器", "nav.users": "账号与授权", "nav.tokens": "MCP 令牌", "nav.audit": "审计",
-        "nav.settings": "设置", "nav.about": "关于", "nav.general": "通用", "nav.server": "对外服务", "nav.advanced": "高级",
+        "nav.settings": "设置", "nav.about": "关于", "nav.general": "通用", "nav.server": "Web 端", "nav.advanced": "高级",
         "side.storages": "存储", "side.activity": "活动", "side.relogin_badge": "需重新登录", "side.buckets": "{n} 个存储桶",
         "side.local_owner": "本机所有者", "side.add_storage": "添加存储…", "side.manage_in_settings": "在设置中管理",
 
@@ -69,14 +69,14 @@ enum Strings {
         // 菜单栏图标
         "tray.idle": "已是最新", "tray.stopped": "后台服务已停止", "tray.needs_login": "{n} 个存储需要重新登录",
         "tray.transferring": "正在传输 {n} 项，{speed}", "tray.recent": "最近传输", "tray.locations": "挂载与占位",
-        "tray.server": "对外服务", "tray.copy_url": "复制访问地址", "tray.open": "打开 LemuniDrive",
+        "tray.server": "Web 端", "tray.copy_url": "复制访问地址", "tray.open": "打开 LemuniDrive",
 
         // 关窗与退出
         "close.quit_notice_title": "后台服务仍在运行",
-        "close.quit_notice": "关闭界面后，挂载、定时任务、对外服务与占位同步仍在后台运行。可以在菜单栏图标或「设置」里停止后台服务。",
-        "quit.stop_title": "退出并停止后台服务？", "quit.stop_message": "停止后，挂载会断开，定时任务与对外服务也会停止。",
+        "close.quit_notice": "关闭界面后，挂载、定时任务、Web 端与占位同步仍在后台运行。可以在菜单栏图标或「设置」里停止后台服务。",
+        "quit.stop_title": "退出并停止后台服务？", "quit.stop_message": "停止后，挂载会断开，定时任务与 Web 端也会停止。",
         "quit.pending_tasks": "有 {n} 个传输任务正在进行（下次启动后继续）。", "quit.pending_uploads": "挂载缓存里还有 {n} 个文件没有上传完。",
-        "quit.server_on": "对外服务正在运行，连接中的用户会被断开。",
+        "quit.server_on": "Web 端正在运行，连接中的用户会被断开。",
 
         // 文件
         "files.col_name": "名称", "files.col_location": "位置", "files.col_modified": "修改日期", "files.col_size": "大小", "files.col_kind": "种类",
@@ -224,7 +224,7 @@ enum Strings {
         "remotes.not_admin": "这个账号在服务器上不是管理员，不能管理服务器。", "remotes.plain_title": "使用不加密的 http 连接？",
         "remotes.plain_detail": "密码与文件会以明文经过网络，只应在可信的局域网里使用。", "remotes.plain_ok": "仍然使用",
         "remotes.delete_title": "删除服务器「{name}」？", "remotes.delete_detail": "会退出登录并从本机移除它的存储；服务器上的文件不受影响。",
-        "remotes.empty": "还没有添加服务器", "remotes.empty_detail": "添加一台打开了对外服务的 LemuniDrive，就能像本机存储一样使用它上面的存储。",
+        "remotes.empty": "还没有添加服务器", "remotes.empty_detail": "添加一台打开了 Web 端的 LemuniDrive，就能像本机存储一样使用它上面的存储。",
 
         // 账号
         "users.add": "新建账号", "users.col_username": "用户名", "users.col_display": "显示名", "users.col_role": "角色", "users.col_totp": "两步验证",
@@ -232,9 +232,9 @@ enum Strings {
         "users.disabled": "已停用", "users.locked": "已锁定", "users.active": "正常", "users.grants": "存储授权…", "users.grants_title": "「{name}」的存储授权",
         "users.enable": "启用", "users.disable": "停用", "users.reset_password": "重置密码", "users.reset_totp": "重置两步验证",
         "users.reset_totp_confirm": "重置后该账号下次登录需要重新绑定两步验证，已登录的设备会被退出。", "users.unlock": "解锁",
-        "users.delete_title": "删除账号「{name}」？", "users.hint": "对外服务的网络账号；本机所有者不需要账号。",
+        "users.delete_title": "删除账号「{name}」？", "users.hint": "Web 端的网络账号；本机所有者不需要账号。",
         "users.info": "管理员可以给每个账号按存储授权：读取、写入、删除、管理逐级包含，可以再限定子目录。",
-        "users.empty": "还没有网络账号", "users.empty_detail": "打开对外服务后，可以给家人或同事建账号，按存储授权。",
+        "users.empty": "还没有网络账号", "users.empty_detail": "打开 Web 端后，可以给家人或同事建账号，按存储授权。",
         "users.make_admin": "管理员", "users.can_add_storage": "允许添加自己的存储", "users.password_rule": "至少 10 位，不能是常见弱密码。",
         "grants.hint": "每行一个路径与权限，路径可以是 /（全部）、某个存储或其中的子目录。", "grants.add": "添加一行",
         "grants.info": "读取 < 写入 < 删除 < 管理，高的包含低的；多行覆盖同一路径时取最大。",
@@ -251,7 +251,7 @@ enum Strings {
         "tokens.manage_info": "允许 AI 增删存储、挂载与定时任务。", "tokens.purge_info": "允许 AI 永久删除（不进回收站）。",
         "tokens.created_title": "令牌已创建", "tokens.once": "令牌只显示这一次，请立即复制保存。", "tokens.connect": "接入方式",
         "tokens.mode_local": "本机（stdio）", "tokens.mode_remote": "远程（HTTP）",
-        "tokens.connect_info": "本机：AI 客户端启动 lemuni-drive mcp，经本机控制通道访问。远程：经对外服务的 /mcp 访问，需要先打开对外服务。",
+        "tokens.connect_info": "本机：AI 客户端启动 lemuni-drive mcp，经本机控制通道访问。远程：经 Web 端的 /mcp 访问，需要先打开 Web 端。",
         "tokens.placeholder": "MCP 令牌", "tokens.scope_manage": "可管理", "tokens.scope_purge": "可永久删除",
         "me.title": "我的账号", "me.local_owner": "当前是本机所有者：经本机控制通道直接以管理员身份使用，不需要密码。",
         "me.local_owner_info": "改密码、两步验证、登录设备只对网络账号有意义；网络账号在「账号与授权」里管理。",
@@ -276,7 +276,7 @@ enum Strings {
         "appearance.card_size": "默认卡片大小", "appearance.show_hidden": "显示隐藏文件（名字以 . 开头）", "appearance.show_ext": "显示文件扩展名",
         "appearance.preview": "预览", "storages.login.none": "无需登录", "settings.lang_system": "跟随系统", "settings.lang_restart": "语言将在重新打开 LemuniDrive 后生效。",
         "settings.sec_window": "窗口", "settings.close_action": "关闭窗口时", "settings.close_menubar": "保留在菜单栏", "settings.close_dock": "保留在程序坞",
-        "settings.close_quit": "退出界面", "settings.close_info": "无论哪种，后台服务都会继续运行：挂载、占位、定时任务与对外服务不受影响。",
+        "settings.close_quit": "退出界面", "settings.close_info": "无论哪种，后台服务都会继续运行：挂载、占位、定时任务与 Web 端不受影响。",
         "settings.status_item": "在菜单栏显示图标", "settings.open_at_login": "登录时打开 LemuniDrive",
         "settings.sec_daemon": "后台服务", "settings.daemon_autostart": "开机自动运行后台服务（不需要打开界面）",
         "settings.daemon_autostart_info": "装成当前用户的 launchd 服务（lemuni-drive service install）：登录后自动运行，挂载与定时任务不依赖界面。",
@@ -295,8 +295,8 @@ enum Strings {
         "settings.update_check": "每天检查新版本", "settings.auto_update": "自动升级后台服务",
         "settings.auto_update_info": "随客户端安装的后台服务跟随客户端整包升级，这一项只对另外安装的无头版生效。", "settings.log_level": "日志级别",
 
-        // 对外服务与初始化
-        "server.title": "对外服务", "server.running": "正在运行：{url}", "server.stopped": "已关闭",
+        // Web 端与初始化
+        "server.title": "Web 端", "server.running": "正在运行：{url}", "server.stopped": "已关闭",
         "server.info": "在监听地址上提供 Web 界面、远程管理接口与远程 MCP。默认只监听本机，公网使用请放在 HTTPS 反向代理后面。",
         "server.needs_setup": "第一次打开前需要创建管理员并绑定两步验证。", "server.plain_warning": "已允许明文 HTTP：密码与文件以明文传输，只应在可信局域网里使用。",
         "server.sec_listen": "监听与反向代理", "server.listen": "监听地址", "server.listen_info": "默认 127.0.0.1:7800；监听非回环地址时必须配置反向代理或允许明文 HTTP。",
@@ -304,10 +304,10 @@ enum Strings {
         "server.trusted_proxies": "可信反向代理", "server.proxies_info": "反向代理的 IP 或网段，逗号分隔；只信任它们传来的 X-Forwarded-* 头。",
         "server.allow_plain": "允许明文 HTTP", "server.plain_info": "强烈不建议。局域网 NAS 等场景才使用。", "server.private_only": "明文时只接受私有网段来源",
         "server.pinned": "由命令行参数或环境变量固定、这里不能修改：{keys}",
-        "setup.title": "初始化对外服务", "setup.start": "开始初始化", "setup.step_account": "管理员", "setup.step_totp": "两步验证", "setup.step_codes": "恢复码",
+        "setup.title": "初始化 Web 端", "setup.start": "开始初始化", "setup.step_account": "管理员", "setup.step_totp": "两步验证", "setup.step_codes": "恢复码",
         "setup.account_hint": "管理员是本机所有者在网络上的身份，可以登录 Web 界面并管理账号。", "setup.totp_hint": "用身份验证器 App（例如 1Password、Google Authenticator）扫描二维码，然后输入 App 显示的 6 位数字。",
         "setup.secret": "无法扫码时手动输入密钥", "setup.verify": "验证", "setup.codes_hint": "每个恢复码只能用一次，在丢失手机时代替两步验证码。只显示这一次，请保存到安全的地方。",
-        "setup.finish": "完成并打开对外服务",
+        "setup.finish": "完成并打开 Web 端",
 
         // 关于
         "about.tagline": "一个客户端连接一切存储", "about.client_version": "界面版本", "about.daemon_version": "后台服务版本", "about.protocol": "协议 {n}",
@@ -360,7 +360,7 @@ enum Strings {
 
         "nav.files": "Files", "nav.transfers": "Transfers", "nav.trash": "Trash", "nav.jobs": "Scheduled Jobs", "nav.storages": "Storages",
         "nav.mounts": "Mounts", "nav.remotes": "Servers", "nav.users": "Accounts", "nav.tokens": "MCP Tokens", "nav.audit": "Audit Log",
-        "nav.settings": "Settings", "nav.about": "About", "nav.general": "General", "nav.server": "Network Service", "nav.advanced": "Advanced",
+        "nav.settings": "Settings", "nav.about": "About", "nav.general": "General", "nav.server": "Web Access", "nav.advanced": "Advanced",
         "side.storages": "Storage", "side.activity": "Activity", "side.relogin_badge": "Sign in again", "side.buckets": "{n} buckets",
         "side.local_owner": "Local owner", "side.add_storage": "Add Storage…", "side.manage_in_settings": "Manage in Settings",
 
@@ -387,13 +387,13 @@ enum Strings {
 
         "tray.idle": "Up to date", "tray.stopped": "Background service stopped", "tray.needs_login": "{n} storages need to sign in again",
         "tray.transferring": "Transferring {n} items, {speed}", "tray.recent": "Recent Transfers", "tray.locations": "Mounts and Placeholders",
-        "tray.server": "Network Service", "tray.copy_url": "Copy Address", "tray.open": "Open LemuniDrive",
+        "tray.server": "Web Access", "tray.copy_url": "Copy Address", "tray.open": "Open LemuniDrive",
 
         "close.quit_notice_title": "The Background Service Keeps Running",
-        "close.quit_notice": "After you close the app, mounts, scheduled jobs, the network service and placeholder sync keep running in the background. Stop the background service from the menu bar icon or Settings.",
-        "quit.stop_title": "Quit and stop the background service?", "quit.stop_message": "Mounts will disconnect and scheduled jobs and the network service will stop.",
+        "close.quit_notice": "After you close the app, mounts, scheduled jobs, Web access and placeholder sync keep running in the background. Stop the background service from the menu bar icon or Settings.",
+        "quit.stop_title": "Quit and stop the background service?", "quit.stop_message": "Mounts will disconnect and scheduled jobs and Web access will stop.",
         "quit.pending_tasks": "{n} transfers are in progress (they resume next time).", "quit.pending_uploads": "{n} files in the mount cache haven't finished uploading.",
-        "quit.server_on": "The network service is running; connected users will be disconnected.",
+        "quit.server_on": "Web access is running; connected users will be disconnected.",
 
         "files.col_name": "Name", "files.col_location": "Location", "files.col_modified": "Date Modified", "files.col_size": "Size", "files.col_kind": "Kind",
         "kind.pdf": "PDF document", "kind.doc": "{ext} document", "kind.sheet": "{ext} spreadsheet", "kind.slides": "{ext} presentation", "kind.archive": "{ext} archive",
@@ -532,16 +532,16 @@ enum Strings {
         "remotes.not_admin": "This account isn't an administrator on the server, so it can't manage it.", "remotes.plain_title": "Use an unencrypted http connection?",
         "remotes.plain_detail": "Passwords and files will cross the network in clear text. Only do this on a trusted local network.", "remotes.plain_ok": "Use Anyway",
         "remotes.delete_title": "Delete server \u{201C}{name}\u{201D}?", "remotes.delete_detail": "Signs out and removes its storages from this Mac. Files on the server are not affected.",
-        "remotes.empty": "No servers", "remotes.empty_detail": "Add a LemuniDrive with its network service on to use its storages like local ones.",
+        "remotes.empty": "No servers", "remotes.empty_detail": "Add a LemuniDrive with Web access on to use its storages like local ones.",
 
         "users.add": "New Account", "users.col_username": "Username", "users.col_display": "Display Name", "users.col_role": "Role", "users.col_totp": "Two-Factor",
         "users.col_last": "Last Sign-In", "users.admin": "Administrator", "users.member": "Member", "users.totp_on": "On", "users.totp_off": "Not set up",
         "users.disabled": "Disabled", "users.locked": "Locked", "users.active": "Active", "users.grants": "Storage Access…", "users.grants_title": "Storage access for \u{201C}{name}\u{201D}",
         "users.enable": "Enable", "users.disable": "Disable", "users.reset_password": "Reset Password", "users.reset_totp": "Reset Two-Factor",
         "users.reset_totp_confirm": "The account must set up two-factor authentication again at next sign-in, and signed-in devices are signed out.", "users.unlock": "Unlock",
-        "users.delete_title": "Delete account \u{201C}{name}\u{201D}?", "users.hint": "Network accounts for the network service; the local owner needs no account.",
+        "users.delete_title": "Delete account \u{201C}{name}\u{201D}?", "users.hint": "Network accounts for Web access; the local owner needs no account.",
         "users.info": "Administrators grant each account access per storage: Read, Write, Delete and Manage include each other in order, optionally limited to a subfolder.",
-        "users.empty": "No network accounts", "users.empty_detail": "With the network service on, create accounts for family or colleagues and grant them storages.",
+        "users.empty": "No network accounts", "users.empty_detail": "With Web access on, create accounts for family or colleagues and grant them storages.",
         "users.make_admin": "Administrator", "users.can_add_storage": "Can add own storages", "users.password_rule": "At least 10 characters, not a common weak password.",
         "grants.hint": "One path and permission per row. The path can be / (everything), a storage, or a folder in it.", "grants.add": "Add Row",
         "grants.info": "Read < Write < Delete < Manage; higher includes lower. When rows overlap, the highest applies.",
@@ -557,7 +557,7 @@ enum Strings {
         "tokens.manage_info": "Lets the AI add or remove storages, mounts and scheduled jobs.", "tokens.purge_info": "Lets the AI delete permanently, bypassing the Trash.",
         "tokens.created_title": "Token Created", "tokens.once": "The token is shown only once. Copy it now.", "tokens.connect": "Connection",
         "tokens.mode_local": "This Mac (stdio)", "tokens.mode_remote": "Remote (HTTP)",
-        "tokens.connect_info": "This Mac: the AI client starts lemuni-drive mcp, which talks to the local background service. Remote: through /mcp on the network service, which must be on.",
+        "tokens.connect_info": "This Mac: the AI client starts lemuni-drive mcp, which talks to the local background service. Remote: through /mcp on Web access, which must be on.",
         "tokens.placeholder": "MCP token", "tokens.scope_manage": "manage", "tokens.scope_purge": "purge",
         "me.title": "My Account", "me.local_owner": "You are the local owner: the local control channel acts as administrator without a password.",
         "me.local_owner_info": "Passwords, two-factor and devices apply to network accounts only; manage those under Accounts.",
@@ -580,7 +580,7 @@ enum Strings {
         "appearance.card_size": "Default card size", "appearance.show_hidden": "Show hidden files (names starting with .)", "appearance.show_ext": "Show file name extensions",
         "appearance.preview": "Preview", "storages.login.none": "No Sign-In Needed", "settings.lang_system": "System", "settings.lang_restart": "The language changes the next time you open LemuniDrive.",
         "settings.sec_window": "Window", "settings.close_action": "When closing the window", "settings.close_menubar": "Keep in the menu bar", "settings.close_dock": "Keep in the Dock",
-        "settings.close_quit": "Quit the app", "settings.close_info": "Either way the background service keeps running: mounts, placeholders, scheduled jobs and the network service are not affected.",
+        "settings.close_quit": "Quit the app", "settings.close_info": "Either way the background service keeps running: mounts, placeholders, scheduled jobs and Web access are not affected.",
         "settings.status_item": "Show icon in the menu bar", "settings.open_at_login": "Open LemuniDrive at login",
         "settings.sec_daemon": "Background Service", "settings.daemon_autostart": "Start the background service at login (without the app)",
         "settings.daemon_autostart_info": "Installs a per-user launchd service (lemuni-drive service install) so mounts and jobs don't depend on the app being open.",
@@ -599,7 +599,7 @@ enum Strings {
         "settings.update_check": "Check for updates daily", "settings.auto_update": "Update the background service automatically",
         "settings.auto_update_info": "The bundled background service is updated together with the app; this applies only to separately installed headless copies.", "settings.log_level": "Log level",
 
-        "server.title": "Network Service", "server.running": "Running at {url}", "server.stopped": "Off",
+        "server.title": "Web Access", "server.running": "Running at {url}", "server.stopped": "Off",
         "server.info": "Serves the web interface, the remote management API and remote MCP on the listen address. It listens on this Mac only by default; put it behind an HTTPS reverse proxy for the internet.",
         "server.needs_setup": "Create an administrator and set up two-factor authentication before the first start.", "server.plain_warning": "Plain HTTP is allowed: passwords and files travel unencrypted. Use only on a trusted local network.",
         "server.sec_listen": "Listening and Reverse Proxy", "server.listen": "Listen address", "server.listen_info": "Default 127.0.0.1:7800. A non-loopback address requires a trusted reverse proxy or allowing plain HTTP.",
@@ -607,7 +607,7 @@ enum Strings {
         "server.trusted_proxies": "Trusted proxies", "server.proxies_info": "IP addresses or ranges of the reverse proxy, comma-separated. Only their X-Forwarded-* headers are trusted.",
         "server.allow_plain": "Allow plain HTTP", "server.plain_info": "Strongly discouraged; for home NAS setups only.", "server.private_only": "Accept private addresses only over plain HTTP",
         "server.pinned": "Fixed by command-line flags or environment variables and not editable here: {keys}",
-        "setup.title": "Set Up the Network Service", "setup.start": "Set Up", "setup.step_account": "Administrator", "setup.step_totp": "Two-Factor", "setup.step_codes": "Recovery Codes",
+        "setup.title": "Set Up Web Access", "setup.start": "Set Up", "setup.step_account": "Administrator", "setup.step_totp": "Two-Factor", "setup.step_codes": "Recovery Codes",
         "setup.account_hint": "The administrator is the local owner's identity on the network: it signs in to the web interface and manages accounts.",
         "setup.totp_hint": "Scan the QR code with an authenticator app (1Password, Google Authenticator …) and enter the 6-digit code it shows.",
         "setup.secret": "Can't scan? Enter this key", "setup.verify": "Verify", "setup.codes_hint": "Each recovery code works once and replaces a verification code if you lose your phone. They're shown only now; keep them somewhere safe.",

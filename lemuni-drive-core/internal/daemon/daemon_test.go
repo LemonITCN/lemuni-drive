@@ -82,16 +82,16 @@ func TestDaemonLifecycleAndServerSwitch(t *testing.T) {
 	hc := localctl.HTTPClient(dir)
 	st, m := localCall(t, hc, "GET", "/api/v1/server", nil)
 	if st != 200 || m["enabled"] != false || m["running"] != false {
-		t.Fatalf("对外服务默认应关闭：%d %v", st, m)
+		t.Fatalf("Web 端默认应关闭：%d %v", st, m)
 	}
 	port := freePort(t)
 	listen := "127.0.0.1:" + strconv.Itoa(port)
 	st, m = localCall(t, hc, "PATCH", "/api/v1/server", map[string]any{"enabled": true, "listen": listen})
 	if st != 200 || m["running"] != true || m["needs_setup"] != true || m["setup_token"] == "" {
-		t.Fatalf("打开对外服务失败：%d %v", st, m)
+		t.Fatalf("打开 Web 端失败：%d %v", st, m)
 	}
 	if _, err := os.Stat(dir.SetupTokenPath()); err != nil {
-		t.Fatal("打开对外服务后应生成初始化令牌")
+		t.Fatal("打开 Web 端后应生成初始化令牌")
 	}
 	res, err := http.Get("http://" + listen + "/healthz")
 	if err != nil {
@@ -118,7 +118,7 @@ func TestDaemonLifecycleAndServerSwitch(t *testing.T) {
 	// 关闭后立即停止监听
 	st, _ = localCall(t, hc, "PATCH", "/api/v1/server", map[string]any{"enabled": false})
 	if st != 200 {
-		t.Fatalf("关闭对外服务失败：%d", st)
+		t.Fatalf("关闭 Web 端失败：%d", st)
 	}
 	if c, err := net.DialTimeout("tcp", listen, time.Second); err == nil {
 		c.Close()
@@ -148,7 +148,7 @@ func TestDaemonLifecycleAndServerSwitch(t *testing.T) {
 		t.Fatal("应写日志文件")
 	}
 
-	// 重新启动：对外服务的开关状态保存在数据库里（刚才关闭了，所以仍是关闭）
+	// 重新启动：Web 端的开关状态保存在数据库里（刚才关闭了，所以仍是关闭）
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	ready2 := make(chan *Core, 1)
 	done2 := make(chan error, 1)

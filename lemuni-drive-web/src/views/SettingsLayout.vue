@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 设置页（docs/desktop.md §6.1）：主导航只留文件、传输、回收站、定时任务，
-// 「管」的功能（存储、挂载、远程服务器、对外服务、账号与授权、MCP 令牌、审计、通用、关于）都在这里分组。
+// 「管」的功能（存储、挂载、远程服务器、Web 端、账号与授权、MCP 令牌、审计、通用、关于）都在这里分组。
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'

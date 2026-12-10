@@ -7,7 +7,7 @@ namespace LemuniDrive;
 
 /// <summary>
 /// 设置（Web views/SettingsView.vue + 客户端自己的页）：通用（语言、关窗行为、登录时打开、后台服务开机自启、命令行工具、数据目录）、
-/// 内核（全部内核设置）、对外服务（开关、监听 / 反向代理；第一次打开走初始化向导：管理员 + 两步验证绑定二维码 + 恢复码）。
+/// 内核（全部内核设置）、Web 端（开关、监听 / 反向代理；第一次打开走初始化向导：管理员 + 两步验证绑定二维码 + 恢复码）。
 /// </summary>
 internal sealed class SettingsPage : Page
 {
@@ -203,7 +203,7 @@ internal sealed class SettingsPage : Page
             K.Row(8, K.Spacer(), save));
     }
 
-    // ---------- 对外服务 ----------
+    // ---------- Web 端 ----------
 
     private FrameworkElement ServerTab()
     {
@@ -265,7 +265,7 @@ internal sealed class SettingsPage : Page
     }
 }
 
-/// <summary>对外服务初始化向导：创建管理员 → 绑定两步验证（二维码 + 手动密钥）→ 保存恢复码 → 打开对外服务</summary>
+/// <summary>Web 端初始化向导：创建管理员 → 绑定两步验证（二维码 + 手动密钥）→ 保存恢复码 → 打开 Web 端</summary>
 internal static class SetupWizard
 {
     public static void Open(Action done)

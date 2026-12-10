@@ -25,7 +25,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatalf("默认值不对：%+v", c)
 	}
 	if c.Server.Enabled != nil || c.Server.AllowPlainHTTP || !c.PlainHTTPPrivateOnly() {
-		t.Fatal("对外服务默认应关闭、不允许明文、明文时只允许私有网段")
+		t.Fatal("Web 端默认应关闭、不允许明文、明文时只允许私有网段")
 	}
 	if c.Cache.Dir != filepath.Join(dir, "cache") {
 		t.Fatalf("缓存目录默认值不对：%s", c.Cache.Dir)

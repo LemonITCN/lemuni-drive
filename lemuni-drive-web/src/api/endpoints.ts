@@ -177,7 +177,7 @@ export const Api = {
   loginRemote: (id: number, b: { password: string; code: string }) => api.post<Remote>(`/remotes/${id}/login`, b, { local: true }),
   removeRemote: (id: number) => api.del(`/remotes/${id}`, undefined, { local: true }),
 
-  // ---- 对外服务、设置、升级 ----
+  // ---- Web 端、设置、升级 ----
   server: () => api.get<ServerStatus>('/server'),
   updateServer: (b: Partial<ServerStatus>) => api.patch<ServerStatus>('/server', b),
   settings: () => api.get<Settings>('/settings'),

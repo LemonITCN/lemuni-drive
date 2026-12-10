@@ -415,7 +415,7 @@ func netError(err error) *APIError {
 		case errors.As(err, &de):
 			e.Message = "无法解析服务器域名"
 		case errors.As(err, &oe):
-			e.Message = "无法连接服务器（网络不通或服务器未开启对外服务）"
+			e.Message = "无法连接服务器（网络不通或服务器未开启 Web 端）"
 		default:
 			e.Message = "与服务器的连接中断"
 		}

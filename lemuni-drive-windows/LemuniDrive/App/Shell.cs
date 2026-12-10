@@ -96,7 +96,7 @@ internal sealed class SingleInstance : IDisposable
 }
 
 /// <summary>
-/// 系统托盘（docs/desktop.md §7）：单色图标，需要处理时带红点；菜单是状态行、最近传输、挂载与占位目录、对外服务、打开 / 设置 / 退出。
+/// 系统托盘（docs/desktop.md §7）：单色图标，需要处理时带红点；菜单是状态行、最近传输、挂载与占位目录、Web 端、打开 / 设置 / 退出。
 /// 菜单内容由 Specs() 生成（自测把同一份内容离屏渲染）。
 /// </summary>
 internal sealed class TrayIcon : IDisposable

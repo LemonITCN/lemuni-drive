@@ -178,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: 退出
 
-    /// 「退出并停止后台服务」：有进行中的传输、未上传完的缓存、对外服务开着时先列出并确认（desktop.md §8）。
+    /// 「退出并停止后台服务」：有进行中的传输、未上传完的缓存、Web 端开着时先列出并确认（desktop.md §8）。
     @objc func quitAndStopDaemon(_ sender: Any?) {
         Task {
             let st = AppState.shared

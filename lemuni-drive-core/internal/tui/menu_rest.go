@@ -147,7 +147,7 @@ func (u *UI) ShowToken(t *cliclient.CreatedToken, exe, dataDir, publicURL string
 	u.Println("")
 	u.PrintSnippets(cliclient.Snippets(cliclient.SnippetInput{Exe: exe, DataDir: dataDir, Token: t.Token}))
 	if publicURL != "" {
-		u.Println(u.Bold(u.T("远程接入（对外服务）", "Remote access (HTTP)")))
+		u.Println(u.Bold(u.T("Web 端", "Web access")))
 		u.PrintSnippets(cliclient.Snippets(cliclient.SnippetInput{URL: strings.TrimRight(publicURL, "/") + "/mcp", Token: t.Token}))
 	}
 }

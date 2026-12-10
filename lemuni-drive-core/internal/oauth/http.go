@@ -18,7 +18,7 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/tokens"
 )
 
-// ServeHTTP 处理 /oauth/* 与 /.well-known/*（由 internal/api 挂在对外服务上，已经过 Host 校验与每 IP 限速）。
+// ServeHTTP 处理 /oauth/* 与 /.well-known/*（由 internal/api 挂在 Web 端上，已经过 Host 校验与每 IP 限速）。
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
 func (s *Service) routes() *http.ServeMux {

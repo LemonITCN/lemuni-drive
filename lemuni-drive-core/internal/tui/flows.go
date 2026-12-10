@@ -405,12 +405,12 @@ func (u *UI) WaitOrCancel(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// ---------- 对外服务初始化 ----------
+// ---------- Web 端初始化 ----------
 
-// ServerSetup 首次打开对外服务时创建管理员并绑定两步验证（spec §10.3）：设置用户名与密码（隐藏输入两次）、
+// ServerSetup 首次打开 Web 端时创建管理员并绑定两步验证（spec §10.3）：设置用户名与密码（隐藏输入两次）、
 // 在终端显示 TOTP 二维码与密钥、输入验证码确认、显示恢复码。
 func (u *UI) ServerSetup(ctx context.Context, c *cliclient.Client) error {
-	u.Println(u.Bold(u.T("初始化对外服务：创建管理员账号并绑定两步验证", "Set up remote access: create the admin account and bind two-step verification")))
+	u.Println(u.Bold(u.T("初始化 Web 端：创建管理员账号并绑定两步验证", "Set up Web access: create the admin account and bind two-step verification")))
 	name, err := u.Input(u.T("管理员用户名", "Admin username"), InputOptions{Default: "admin", Required: true})
 	if err != nil {
 		return err
@@ -587,7 +587,7 @@ func (u *UI) PrintStatus(st *Status) {
 		if e, _ := st.Server["error"].(string); e != "" {
 			s += "  " + u.Red(Sanitize(e))
 		}
-		u.Println(u.T("对外服务：", "Remote access: ") + s)
+		u.Println(u.T("Web 端：", "Web access: ") + s)
 	}
 	u.Println(fmt.Sprintf(u.T("传输任务：运行中 %d，排队 %d，失败 %d", "Transfers: %d running, %d queued, %d failed"),
 		st.Tasks["running"], st.Tasks["queued"], st.Tasks["failed"]))

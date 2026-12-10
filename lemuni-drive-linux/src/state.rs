@@ -529,7 +529,7 @@ pub mod api {
         call_with(api(), "DELETE", path.into(), q, None, 60).await
     }
 
-    // 本机（不经管理代理）：传输任务、挂载、对外服务、远程服务器、升级、守护进程。
+    // 本机（不经管理代理）：传输任务、挂载、Web 端、远程服务器、升级、守护进程。
     pub async fn lget(path: &str, q: Q) -> Result<Value> {
         call_with(local(), "GET", path.into(), q, None, 60).await
     }

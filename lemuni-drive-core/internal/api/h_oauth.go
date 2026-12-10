@@ -15,7 +15,7 @@ import (
 
 // 本文件是 MCP OAuth 2.1（spec §13.1）在接口层的部分：Web 授权页用的两个接口（需要已完成两步验证的浏览器会话），
 // 以及给 internal/oauth 用的请求信息导出函数。授权服务器本身（元数据、动态注册、换令牌、撤销）在 internal/oauth，
-// 经 Options.OAuth 挂在对外服务的 /oauth/* 与 /.well-known/* 上。
+// 经 Options.OAuth 挂在 Web 端的 /oauth/* 与 /.well-known/* 上。
 //
 // Options.OAuth 同时实现 OAuthConsent 时才开放授权页接口（守护进程钩子返回的就是 *oauth.Service）。
 
@@ -92,12 +92,12 @@ func (s *Server) consent() OAuthConsent {
 	return c
 }
 
-// oauthGuard 授权页接口只给对外服务上的浏览器会话（设备令牌与本机控制通道不行）。
+// oauthGuard 授权页接口只给 Web 端上的浏览器会话（设备令牌与本机控制通道不行）。
 func (s *Server) oauthGuard(r *http.Request) (OAuthConsent, error) {
 	id := ident(r)
 	c := s.consent()
 	if c == nil || id.local {
-		return nil, apierr.New(apierr.CodeNotSupported, "OAuth 授权只在对外服务上提供")
+		return nil, apierr.New(apierr.CodeNotSupported, "OAuth 授权只在 Web 端上提供")
 	}
 	if id.sess == nil || id.user == nil {
 		return nil, apierr.Forbidden("请在浏览器里登录后授权")

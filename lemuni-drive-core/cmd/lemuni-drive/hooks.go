@@ -18,7 +18,7 @@ func daemonHooks() daemon.Hooks {
 	return daemon.Hooks{MCP: mcpDaemonHook, OAuth: oauthHook, Updater: updaterHook, Remotes: remotesHook}
 }
 
-// oauthHook 接入 /mcp 的 OAuth 2.1 授权服务器（spec §13.1）：/oauth/*、/.well-known/* 只在对外服务上提供，
+// oauthHook 接入 /mcp 的 OAuth 2.1 授权服务器（spec §13.1）：/oauth/*、/.well-known/* 只在 Web 端上提供，
 // Web 授权页接口由 internal/api 经 api.OAuthConsent 调用同一个服务。
 func oauthHook(c *daemon.Core) (http.Handler, func(ctx context.Context, raw, ip string) (*tokens.Token, error)) {
 	s := oauth.New(oauth.Options{Store: c.Store, Tokens: c.Tokens, Log: c.Log.With("mod", "oauth")})

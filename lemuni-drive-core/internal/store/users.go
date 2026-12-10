@@ -129,7 +129,7 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// HasAdmin 是否已有管理员（对外服务是否已初始化）。
+// HasAdmin 是否已有管理员（Web 端是否已初始化）。
 func (s *Store) HasAdmin(ctx context.Context) (bool, error) {
 	var n int
 	err := s.W.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE is_admin = 1`).Scan(&n)

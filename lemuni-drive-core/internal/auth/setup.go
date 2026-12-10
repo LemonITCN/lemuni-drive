@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// 首次打开对外服务时的一次性初始化令牌（spec §10.3）：写在数据目录的 setup-token（0600），打印在本机终端 / 界面，
-// 初始化完成后删除。完成前对外服务只提供初始化页，且必须带这个令牌。
+// 首次打开 Web 端时的一次性初始化令牌（spec §10.3）：写在数据目录的 setup-token（0600），打印在本机终端 / 界面，
+// 初始化完成后删除。完成前 Web 端只提供初始化页，且必须带这个令牌。
 
 // EnsureSetupToken 读取已有的初始化令牌；不存在则生成并以 0600 写入。返回令牌明文。
 func EnsureSetupToken(path string) (string, error) {

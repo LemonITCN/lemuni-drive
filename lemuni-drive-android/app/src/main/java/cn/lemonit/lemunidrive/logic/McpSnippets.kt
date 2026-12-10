@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * MCP 接入配置片段（docs/spec.md §13.1，与 Web 的 lib/mcpSnippets.ts 相同）。手机上只有远程 HTTP 方式：
- * 对外服务打开后，AI 客户端经 <对外地址>/mcp + Bearer 令牌连接。令牌只在创建后显示一次。
+ * Web 端打开后，AI 客户端经 <对外地址>/mcp + Bearer 令牌连接。令牌只在创建后显示一次。
  */
 object McpSnippets {
     data class Snippet(val id: String, val title: String, val where: String, val text: String)

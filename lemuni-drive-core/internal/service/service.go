@@ -112,7 +112,7 @@ func (o *Options) config() (*ks.Config, error) {
 	c := &ks.Config{
 		Name:        Name(),
 		DisplayName: "LemuniDrive",
-		Description: "LemuniDrive 聚合存储守护进程（挂载、传输、定时任务、对外服务、MCP）",
+		Description: "LemuniDrive 聚合存储守护进程（挂载、传输、定时任务、Web 端、MCP）",
 		Executable:  exe,
 		Arguments:   o.RunArgs(),
 		Option:      ks.KeyValue{},

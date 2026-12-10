@@ -2,14 +2,14 @@
 
 Rust + GTK 4（gtk4-rs，最低 GTK 4.6：Ubuntu 22.04、Debian 12、Fedora 36 起），x86_64 与 aarch64。契约见 `docs/desktop.md`，内嵌官方登录页见 `docs/drivers.md` §3.2。
 
-界面只经本机控制通道（`<数据目录>/daemon.sock` 上的 HTTP/1.1）调用守护进程 `lemuni-drive-core`，与 Web、命令行、MCP 用同一套接口；守护进程不是界面的子进程，界面退出后挂载、定时任务、对外服务照常运行。
+界面只经本机控制通道（`<数据目录>/daemon.sock` 上的 HTTP/1.1）调用守护进程 `lemuni-drive-core`，与 Web、命令行、MCP 用同一套接口；守护进程不是界面的子进程，界面退出后挂载、定时任务、Web 端照常运行。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | `kit/` | 纯逻辑（不依赖 GTK，任何系统上都能 `cargo test`）：设计令牌与样式表生成（`design`）、文件浏览逻辑（`browse`：文件类型、每个目录的视图、标签页会话、剪贴板格式）、通道客户端（流式上传下载、断点续传、取消）、事件流（SSE 解析与 2 秒重连）、数据目录与拉起守护进程、`daemon.lock`、握手、驱动表单规则、MCP 接入片段、文案表、格式化、二维码、内嵌登录页的成功判定与 Cookie 筛选、分享链接的提取码识别与目录树勾选（`sharelink`） |
-| `src/` | 主程序 `LemuniDrive`（界面按 `docs/design.md`，全部是 GTK 4 原生控件，不用 WebView）：`window.rs` 主窗口（侧栏存储卡片、活动、身份与设置；横条）、`pages/files.rs` 标签页（GtkNotebook）与分屏（GtkPaned）、`pages/pane.rs` 浏览窗格（卡片 / 列表视图、排序与列、加载骨架与缓存、空与失败状态）、`pages/cards.rs` 卡片与缩略图、`clip.rs` 与文件管理器互通的复制粘贴、`pages/appearance.rs` 设置 → 外观、`theme.rs` 设计令牌生成的样式与深浅色 / 强调色、`settings_window.rs` 设置窗口（存储、挂载、远程服务器、对外服务、账号、令牌、审计等管理功能，docs/desktop.md §6.1）、`pages/` 各功能页、`login.rs` 扫码 / 设备码 / 粘贴 / 内嵌登录页、`shareopen.rs` 打开分享链接（spec §8.4：解析、带勾选的目录树、转存与跨网盘中转提示）、`transfers.rs` 界面里的上传下载、`preview.rs` 内置预览、`tray.rs` 托盘（StatusNotifierItem + dbusmenu，zbus）、`selftest.rs` 离屏自测 |
+| `src/` | 主程序 `LemuniDrive`（界面按 `docs/design.md`，全部是 GTK 4 原生控件，不用 WebView）：`window.rs` 主窗口（侧栏存储卡片、活动、身份与设置；横条）、`pages/files.rs` 标签页（GtkNotebook）与分屏（GtkPaned）、`pages/pane.rs` 浏览窗格（卡片 / 列表视图、排序与列、加载骨架与缓存、空与失败状态）、`pages/cards.rs` 卡片与缩略图、`clip.rs` 与文件管理器互通的复制粘贴、`pages/appearance.rs` 设置 → 外观、`theme.rs` 设计令牌生成的样式与深浅色 / 强调色、`settings_window.rs` 设置窗口（存储、挂载、远程服务器、Web 端、账号、令牌、审计等管理功能，docs/desktop.md §6.1）、`pages/` 各功能页、`login.rs` 扫码 / 设备码 / 粘贴 / 内嵌登录页、`shareopen.rs` 打开分享链接（spec §8.4：解析、带勾选的目录树、转存与跨网盘中转提示）、`transfers.rs` 界面里的上传下载、`preview.rs` 内置预览、`tray.rs` 托盘（StatusNotifierItem + dbusmenu，zbus）、`selftest.rs` 离屏自测 |
 | `webview/` | 登录页辅助程序 `lemuni-drive-webview`（WebKitGTK 6.0，GTK 4） |
 | `webview41/` | 同一个辅助程序的 WebKitGTK 4.1 版 `lemuni-drive-webview41`（GTK 3），没有 6.0 的系统上用 |
 | `packaging/` | 菜单项、AppStream 元数据、图标、RPM 描述 |

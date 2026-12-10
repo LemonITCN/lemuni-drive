@@ -27,7 +27,7 @@ import (
 
 // ErrServiceAdminOnly 普通用户连系统服务的本机控制通道被拒绝。
 var ErrServiceAdminOnly = errors.New("LemuniDrive 以系统服务运行，本机控制通道只对管理员开放：请以管理员身份运行，" +
-	"或在桌面客户端 / 浏览器里用账号登录（经回环地址上的对外服务）")
+	"或在桌面客户端 / 浏览器里用账号登录（经回环地址上的 Web 端）")
 
 // currentSID 返回当前进程令牌的用户 SID。
 func currentSID() (*windows.SID, error) {

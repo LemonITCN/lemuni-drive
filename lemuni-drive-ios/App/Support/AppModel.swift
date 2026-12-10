@@ -9,7 +9,7 @@ extension Notification.Name {
     static let lemuniFSChanged = Notification.Name("cn.lemonit.lemunidrive.fs-changed")
 }
 
-/// 全局状态：内核（经 KernelCoordinator）、接口客户端、事件流、传输列表、对外服务状态。
+/// 全局状态：内核（经 KernelCoordinator）、接口客户端、事件流、传输列表、Web 端状态。
 ///
 /// 生命周期（spec §14.3、README「内核在哪个进程」）：
 ///   - 进入前台：解除挂起并接手内核（扩展持有时请它让出），重新订阅事件流；

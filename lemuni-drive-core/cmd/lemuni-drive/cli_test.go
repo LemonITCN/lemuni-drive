@@ -375,7 +375,7 @@ func TestServerOnSetupFlow(t *testing.T) {
 		t.Fatalf("退出码 %d：%s", code, out)
 	}
 	s := out.String()
-	for _, want := range []string{"JBSW Y3DP EHPK 3PXP", "验证码不正确", "aaaa-bbbb", "对外服务已打开"} {
+	for _, want := range []string{"JBSW Y3DP EHPK 3PXP", "验证码不正确", "aaaa-bbbb", "Web 端已打开"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("输出缺少 %q", want)
 		}

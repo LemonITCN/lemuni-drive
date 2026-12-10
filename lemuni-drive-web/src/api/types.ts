@@ -51,7 +51,7 @@ export interface Info {
   version: string
   os?: string
   arch?: string
-  /** 对外服务尚未初始化（需要初始化令牌 + 创建管理员）。 */
+  /** Web 端尚未初始化（需要初始化令牌 + 创建管理员）。 */
   needs_setup?: boolean
   /** 经本机控制通道访问（桌面客户端内嵌时）。 */
   local_owner?: boolean
@@ -445,7 +445,7 @@ export interface Remote {
   last_seen?: string | null
 }
 
-// ---- 对外服务、设置、升级 ----
+// ---- Web 端、设置、升级 ----
 
 export interface ServerStatus {
   enabled: boolean

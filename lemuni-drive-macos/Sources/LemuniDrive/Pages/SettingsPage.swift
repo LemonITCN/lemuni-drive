@@ -4,7 +4,7 @@ import ServiceManagement
 
 /// 设置窗口里的三页（对照 Web SettingsView）：
 ///   general   通用（客户端自己的：语言、关窗行为、登录时打开、后台服务开机自启、命令行工具）；
-///   server    对外服务（开关、监听 / 反向代理、初始化向导）；
+///   server    Web 端（开关、监听 / 反向代理、初始化向导）；
 ///   advanced  高级（内核设置：回收站天数、时区、本机目录白名单、本机默认 AI 权限、自动升级等）。
 final class SettingsPage: Page {
     private let host = NSView()
@@ -182,7 +182,7 @@ final class SettingsPage: Page {
         s.present(in: window)
     }
 
-    // MARK: 对外服务
+    // MARK: Web 端
 
     private func serverTab() -> NSView {
         let s = server
@@ -258,7 +258,7 @@ final class SettingsPage: Page {
         }
     }
 
-    /// 初始化向导：建管理员 → 绑定两步验证（二维码）→ 恢复码 → 打开对外服务。
+    /// 初始化向导：建管理员 → 绑定两步验证（二维码）→ 恢复码 → 打开 Web 端。
     func setup() {
         let w = SetupWizard()
         w.onFinished = { [weak self] in
@@ -273,7 +273,7 @@ final class SettingsPage: Page {
     }
 }
 
-/// 对外服务初始化（spec §10.3 的图形版）：经本机控制通道 POST /setup 直接拿到两步验证密钥，
+/// Web 端初始化（spec §10.3 的图形版）：经本机控制通道 POST /setup 直接拿到两步验证密钥，
 /// 扫码后 POST /setup/confirm 得到恢复码。
 final class SetupWizard: SheetController {
     enum Step { case account, totp, codes }

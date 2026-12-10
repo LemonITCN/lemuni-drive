@@ -64,7 +64,7 @@ func setup(t *testing.T) *fx {
 	x.pub = httptest.NewServer(srv.PublicHandler())
 	t.Cleanup(x.pub.Close)
 	x.base = x.pub.URL
-	env.User(t, "admin", true) // 已有管理员：对外服务不再处于初始化状态
+	env.User(t, "admin", true) // 已有管理员：Web 端不再处于初始化状态
 	env.Add(t, "s1", "memtest", map[string]any{"bucket": enginetest.UniqueBucket()})
 	env.Add(t, "s2", "memtest", map[string]any{"bucket": enginetest.UniqueBucket()})
 	return x

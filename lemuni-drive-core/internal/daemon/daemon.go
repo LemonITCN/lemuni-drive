@@ -1,5 +1,5 @@
 // Package daemon 装配并运行 lemuni-drive 守护进程（spec §3）：数据目录锁、元数据库、主密钥、存储引擎、
-// 传输与定时任务、挂载（启动时恢复）、本机控制通道、对外服务（默认关闭），以及信号处理与正常退出。
+// 传输与定时任务、挂载（启动时恢复）、本机控制通道、Web 端（默认关闭），以及信号处理与正常退出。
 package daemon
 
 import (
@@ -63,7 +63,7 @@ type Core struct {
 
 // Options 是 Run 的参数。
 type Options struct {
-	// Flags 是命令行参数（决定哪些对外服务设置被固定，见 server.go）。
+	// Flags 是命令行参数（决定哪些 Web 端设置被固定，见 server.go）。
 	Flags config.Flags
 	// Foreground 前台运行：日志同时写标准错误，初始化令牌打印到标准错误。
 	Foreground bool
@@ -212,13 +212,13 @@ func Run(ctx context.Context, cfg *config.Config, opt Options) (err error) {
 	}
 	core.Mounts = mounts
 
-	// ---- 接口层与对外服务控制器 ----
+	// ---- 接口层与 Web 端控制器 ----
 	ctl := &serverCtl{cfg: cfg, flags: opt.Flags, st: st, dir: dir, log: log.With("mod", "server"), events: eng.Events(),
 		announce: func(token string) {
-			log.Warn("对外服务尚未初始化：请用一次性初始化令牌创建管理员（令牌保存在数据目录的 setup-token 文件里，初始化后自动删除）",
+			log.Warn("Web 端尚未初始化：请用一次性初始化令牌创建管理员（令牌保存在数据目录的 setup-token 文件里，初始化后自动删除）",
 				"setup_token_file", dir.SetupTokenPath())
 			if opt.Foreground {
-				fmt.Fprintf(opt.Stderr, "\nLemuniDrive 对外服务尚未初始化。初始化令牌：%s\n（也可以运行 lemuni-drive server status 查看）\n\n", token)
+				fmt.Fprintf(opt.Stderr, "\nLemuniDrive Web 端尚未初始化。初始化令牌：%s\n（也可以运行 lemuni-drive server status 查看）\n\n", token)
 			}
 		}}
 	apiOpt := api.Options{Dir: dir, Store: st, Engine: eng, Auth: authSvc, Tokens: tok, Audit: au, Tasks: tm, Jobs: js, Mounts: mounts,

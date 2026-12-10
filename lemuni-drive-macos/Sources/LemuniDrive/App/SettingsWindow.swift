@@ -6,7 +6,7 @@ extension App {
 }
 
 /// 设置窗口（docs/desktop.md §6.1，「LemuniDrive → 设置…」⌘,）：顶部图标标签页（NSToolbar，偏好设置样式），
-/// 依次为 通用、存储、挂载、远程服务器、对外服务、账号与授权、MCP 令牌、审计、高级、关于。
+/// 依次为 通用、存储、挂载、远程服务器、Web 端、账号与授权、MCP 令牌、审计、高级、关于。
 /// 「管」存储的功能都在这里，主窗口侧栏只放位置与文件。「管理服务器」模式下顶部显示服务器名与「返回本机」，各页数据经代理取得。
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
     /// 标签页与图标。

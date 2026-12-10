@@ -2,7 +2,7 @@
 
 把 LemuniDrive 内核编译成库嵌进手机 App（docs/spec.md §14.3）。App 进程里只有一个内核实例；界面调用的就是
 docs/spec.md §15 的 `/api/v1` 接口，身份为本机所有者，进程内直接调用，不监听端口、不建 socket。
-对外服务（§10）仍可经 `PATCH /api/v1/server` 在 App 里打开，打开后才监听网络。
+Web 端（§10）仍可经 `PATCH /api/v1/server` 在 App 里打开，打开后才监听网络。
 
 手机端关闭的功能：挂载（`/mounts` 写操作返回 501）、开机自启、自升级（`/update` 返回 501）、本机文件桥
 （`/host/*`、MCP 的 host_* 工具、本机路径的传输与定时任务一律 403）。
@@ -14,7 +14,7 @@ docs/spec.md §15 的 `/api/v1` 接口，身份为本机所有者，进程内直
 | Go（package mobile） | 说明 |
 |---|---|
 | `Start(dataDir, optionsJSON string) error` | 启动内核。`dataDir` 为 App 私有目录下的绝对路径；`optionsJSON` 可为空，字段见 `mobile.go` 的 `Options`（`log_level`、`timezone`、`master_key`、`temp_dir`、`server_enabled`、`listen` …）。同一时间只能有一个内核，`Stop` 之后可再次 `Start`（可换目录）。 |
-| `Stop() error` | 先结束进行中的请求与流，再停止传输、定时任务、对外服务并关闭元数据库。 |
+| `Stop() error` | 先结束进行中的请求与流，再停止传输、定时任务、Web 端并关闭元数据库。 |
 | `IsRunning() bool`、`Version() string` | |
 | `Call(method, path, headersJSON string, body []byte) (*Response, error)` | 一次完整请求。`Response{Status, HeadersJSON, Body}`；接口层的 4xx/5xx 照常放在 `Status` 与 `Body` 里，只有内核没运行、参数不正确、响应超过 64 MiB 才返回 error。 |
 | `OpenStream(method, path, headersJSON) (*Stream, error)` | 流式响应（大文件下载，支持 `Range`）。返回时 `Status` / `HeadersJSON` 已就绪；`Read(max)` 分块读，返回空切片表示读完；用完 `Close()`。 |

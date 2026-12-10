@@ -41,7 +41,7 @@ export const isRunning: () => boolean;
  */
 export const start: (dataDir: string, optionsJSON?: string) => Promise<void>;
 
-/** 停止内核（结束进行中的请求与流、停止传输与定时任务、关闭对外服务）。 */
+/** 停止内核（结束进行中的请求与流、停止传输与定时任务、关闭 Web 端）。 */
 export const stop: () => Promise<void>;
 
 /**

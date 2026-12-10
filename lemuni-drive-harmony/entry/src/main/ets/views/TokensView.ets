@@ -80,7 +80,7 @@ function normPath(p: string): string {
 /**
  * MCP 令牌（spec §13.3）：新建（名称、备注、按存储路径授权 read / write / delete / manage、存储管理与永久删除、有效期）、
  * 令牌只显示一次并给出 AI 客户端接入配置；吊销。手机上没有本机文件桥，所以不提供本机路径授权。
- * AI 客户端经对外服务的 /mcp 访问本机（需要先在「对外服务」里打开）。
+ * AI 客户端经 Web 端的 /mcp 访问本机（需要先在「Web 端」里打开）。
  */
 @ComponentV2
 export struct TokensView {

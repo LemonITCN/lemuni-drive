@@ -48,7 +48,7 @@ const (
 	CodeAuthExpired       = "auth_expired" // 存储的登录凭据失效，需要重新登录该存储（不是本服务的会话失效）
 	CodeNotSupported      = "not_supported"
 	CodeUnavailable       = "unavailable"
-	CodeSetupRequired     = "setup_required" // 对外服务尚未初始化
+	CodeSetupRequired     = "setup_required" // Web 端尚未初始化
 	CodeServerDisabled    = "server_disabled"
 	CodeTimeout           = "timeout"
 	CodeCanceled          = "canceled"
@@ -130,8 +130,8 @@ var defaultMessage = map[string]string{
 	CodeSharePassword:        "需要提取码，或提取码不正确",
 	CodeShareUnavailable:     "分享已失效（过期、被取消或被屏蔽）",
 	CodeVerificationRequired: "网盘要求人工验证，请在浏览器里打开该链接完成验证后重试",
-	CodeSetupRequired:        "对外服务尚未完成初始化",
-	CodeServerDisabled:       "对外服务未开启",
+	CodeSetupRequired:        "Web 端尚未完成初始化",
+	CodeServerDisabled:       "Web 端未开启",
 	CodeTimeout:              "操作超时",
 	CodeCanceled:             "操作已取消",
 	CodeInternal:             "服务器内部错误",

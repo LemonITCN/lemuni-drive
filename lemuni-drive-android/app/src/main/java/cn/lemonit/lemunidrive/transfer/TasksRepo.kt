@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 内核的传输任务（跨存储复制 / 移动、目录操作，docs/spec.md §8.2）与对外服务的运行状态，
+ * 内核的传输任务（跨存储复制 / 移动、目录操作，docs/spec.md §8.2）与 Web 端的运行状态，
  * 由事件流（task.progress / task.done / server.status）驱动，供传输页与前台服务通知使用。
  */
 @SuppressLint("StaticFieldLeak")

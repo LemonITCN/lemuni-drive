@@ -206,7 +206,7 @@ func ValidateConfig(cfg Config) (Config, error) {
 		}
 		ip := net.ParseIP(host)
 		if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return cfg, errors.New("WebDAV 兜底服务只能监听本机回环地址（127.0.0.1 / ::1）；对外访问请用「对外服务」")
+			return cfg, errors.New("WebDAV 兜底服务只能监听本机回环地址（127.0.0.1 / ::1）；对外访问请用「Web 端」")
 		}
 	}
 	return cfg, nil

@@ -163,7 +163,7 @@ internal static class AppHost
     }
 
     /// <summary>
-    /// 退出界面（stopDaemon 为真时同时停止后台服务；停止前列出进行中的传输、未上传的缓存与对外服务并确认，docs/desktop.md §8）。
+    /// 退出界面（stopDaemon 为真时同时停止后台服务；停止前列出进行中的传输、未上传的缓存与 Web 端并确认，docs/desktop.md §8）。
     /// 第一次只退出界面时说明一次「后台服务仍在运行」。
     /// </summary>
     public static void Quit(bool stopDaemon) => Ui.Run(async () =>

@@ -614,7 +614,7 @@ func TestEventsSSE(t *testing.T) {
 	}
 }
 
-// ---------- 对外服务的网络规则 ----------
+// ---------- Web 端的网络规则 ----------
 
 func serve(h http.Handler, method, target, remote string, hdr map[string]string) (rec *httptest.ResponseRecorder, aborted bool) {
 	req := httptest.NewRequest(method, target, nil)
@@ -713,7 +713,7 @@ func TestMCPIdentity(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"source": m.Principal.Source, "local": m.Local, "token": m.Token != nil,
 			"owner": m.Principal.LocalOwner, "host": len(m.Principal.Token.HostPaths)})
 	}))
-	// 对外服务（未初始化）先要求初始化
+	// Web 端（未初始化）先要求初始化
 	pc := &client{t: t, base: f.pub.URL, hc: &http.Client{}}
 	want(t, pc.post("/mcp", "{}"), 403, "setup_required")
 	f.bindUser("admin", true)
@@ -773,7 +773,7 @@ func TestLocalOwnerAndSetupViaLocal(t *testing.T) {
 	r.json(t, &sr)
 	r = c.post("/api/v1/setup/confirm", map[string]any{"user_id": sr.UserID, "code": auth.CodeAt(sr.Secret, time.Now())})
 	want(t, r, 200, "")
-	// 对外服务上不能调用 setup/confirm
+	// Web 端上不能调用 setup/confirm
 	b := f.browser()
 	want(t, b.post("/api/v1/setup/confirm", map[string]any{"user_id": sr.UserID, "code": "123456"}), 403, "")
 	// 本机所有者可以调用管理员接口与本机专用接口

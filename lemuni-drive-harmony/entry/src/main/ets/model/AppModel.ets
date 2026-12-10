@@ -15,7 +15,7 @@ import { prefs } from './Prefs';
 const TAG = 'LemuniDrive';
 
 /**
- * 页面（docs/desktop.md §6.1）：主界面只有文件、传输、回收站；存储、远程服务器、对外服务、MCP 令牌、通用设置、关于
+ * 页面（docs/desktop.md §6.1）：主界面只有文件、传输、回收站；存储、远程服务器、Web 端、MCP 令牌、通用设置、关于
  * 都收在「设置」里。手机上「设置」是底部标签栏的一页（SETTINGS_HOME，列出各分类）；宽屏上点侧栏底部齿轮进入设置，
  * 侧栏换成设置分类列表。
  */

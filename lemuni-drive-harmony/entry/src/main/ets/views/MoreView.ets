@@ -18,8 +18,8 @@ export class SettingsItem {
 }
 
 /**
- * 设置的分类（顺序与桌面端设置窗口一致：通用、存储、远程服务器、对外服务、MCP 令牌、关于；手机上没有挂载、账号、审计）。
- * 管理服务器模式下没有「远程服务器」与「对外服务」（那是本机的）。
+ * 设置的分类（顺序与桌面端设置窗口一致：通用、存储、远程服务器、Web 端、MCP 令牌、关于；手机上没有挂载、账号、审计）。
+ * 管理服务器模式下没有「远程服务器」与「Web 端」（那是本机的）。
  */
 export function settingsItems(): SettingsItem[] {
   const out: SettingsItem[] = [

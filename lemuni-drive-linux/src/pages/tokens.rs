@@ -391,7 +391,7 @@ pub fn cli_installed() -> Option<String> {
         .find(|p| std::path::Path::new(p).exists())
 }
 
-/// 对外服务的访问地址：对外地址优先，否则监听地址。
+/// Web 端的访问地址：对外地址优先，否则监听地址。
 pub fn server_url(s: &Value) -> String {
     let p = s.s("public_url");
     if !p.is_empty() {

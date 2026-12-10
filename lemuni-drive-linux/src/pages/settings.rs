@@ -1,6 +1,6 @@
 //! 设置（对照 Web SettingsView）：通用（客户端自己的：语言、关窗行为、托盘、登录时打开、后台服务开机自启、
 //! 命令行工具、数据目录）、内核（回收站天数、时区、本机目录白名单、本机默认 AI 权限、升级与日志等）、
-//! 对外服务（开关、监听 / 反向代理，初始化流程含两步验证绑定二维码）。
+//! Web 端（开关、监听 / 反向代理，初始化流程含两步验证绑定二维码）。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,7 +17,7 @@ use crate::ui::{self, Choice, Form, Sheet, TextArea};
 pub struct SettingsPage {
     base: PageBase,
     host: gtk::Box,
-    /// 设置窗口里的哪一类：general（通用）、core（高级：内核设置）、server（对外服务）
+    /// 设置窗口里的哪一类：general（通用）、core（高级：内核设置）、server（Web 端）
     tab: &'static str,
     settings: RefCell<Value>,
     server: RefCell<Value>,
@@ -436,7 +436,7 @@ impl Page for SettingsPage {
         let me = self.clone();
         let tab = self.tab;
         self.base.load(super::retry(&self), async move {
-            // 通用只有本机客户端自己的选项，不需要请求；高级与对外服务各取各的
+            // 通用只有本机客户端自己的选项，不需要请求；高级与 Web 端各取各的
             if tab == "core" {
                 *me.settings.borrow_mut() = api::get("/settings", vec![]).await?;
             }
@@ -453,7 +453,7 @@ impl Page for SettingsPage {
     }
 }
 
-// ---------- 初始化对外服务 ----------
+// ---------- 初始化 Web 端 ----------
 
 pub struct SetupWizard {
     pub sheet: Rc<Sheet>,

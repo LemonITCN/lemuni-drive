@@ -18,7 +18,7 @@ import (
 //     %ProgramData% 默认给 Users 读与新建的权限，所以必须设受保护的 DACL：SYSTEM + Administrators；
 //     命名管道 \\.\pipe\lemuni-drive-service（固定名字，普通进程据此找到服务），DACL = SYSTEM + Administrators，
 //     拒绝网络登录；每个连接再核对对端令牌：SYSTEM，或已提升（以管理员身份运行）且属于 Administrators 组。
-//     普通用户（以及没有提升的管理员）连不上控制通道，应当用桌面客户端或浏览器经回环地址上的对外服务
+//     普通用户（以及没有提升的管理员）连不上控制通道，应当用桌面客户端或浏览器经回环地址上的 Web 端
 //     以账号登录（密码 + 两步验证），按账号授权行事，见 spec §14.1。
 
 // 常用的 SID。

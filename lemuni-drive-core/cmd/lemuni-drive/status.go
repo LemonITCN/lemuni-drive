@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	register(command{Name: "status", Usage: "status [--json]                             守护进程、存储、挂载、对外服务、任务概况", Run: cmdStatus})
+	register(command{Name: "status", Usage: "status [--json]                             守护进程、存储、挂载、Web 端、任务概况", Run: cmdStatus})
 }
 
 // cmdStatus 输出概况。守护进程没运行时仍输出（running=false），退出码 3。

@@ -1,9 +1,9 @@
-// Package api 是 LemuniDrive 的 HTTP 接口层（spec §15）：对外服务（浏览器、远程客户端）与本机控制通道共用同一套路由。
+// Package api 是 LemuniDrive 的 HTTP 接口层（spec §15）：Web 端（浏览器、远程客户端）与本机控制通道共用同一套路由。
 //
 // 两种入口：
 //   - LocalHandler：跑在 internal/localctl 的已核对身份的 socket / 命名管道上，每个请求都是本机所有者，
 //     不需要登录、不需要 CSRF；
-//   - PublicHandler：跑在对外服务的监听地址上，身份来自 Cookie 会话（浏览器，必须带 CSRF）或
+//   - PublicHandler：跑在 Web 端的监听地址上，身份来自 Cookie 会话（浏览器，必须带 CSRF）或
 //     Authorization: Bearer 设备令牌（远程客户端）。MCP 令牌只能用于 /mcp。
 //
 // 所有权限判断都在引擎里（engine.FS / engine.Storages），这里负责身份、会话阶段、敏感操作的重新验证、
@@ -37,7 +37,7 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/web"
 )
 
-// Exposure 是对外服务的网络暴露设置（spec §10.2），由守护进程在打开 / 修改对外服务时设置。
+// Exposure 是 Web 端的网络暴露设置（spec §10.2），由守护进程在打开 / 修改 Web 端时设置。
 type Exposure struct {
 	// PublicURL 对外地址（https://…）；非空时 Host 必须与它一致（或回环），防 DNS 重绑定。
 	PublicURL *url.URL
@@ -59,7 +59,7 @@ func (e *Exposure) trusted(ip netip.Addr) bool {
 	return false
 }
 
-// ServerStatus 是对外服务的状态（GET /api/v1/server）。
+// ServerStatus 是 Web 端的状态（GET /api/v1/server）。
 type ServerStatus struct {
 	Enabled        bool     `json:"enabled"`
 	Running        bool     `json:"running"`
@@ -78,7 +78,7 @@ type ServerStatus struct {
 	HasUI     bool     `json:"has_ui"`
 }
 
-// ServerPatch 是修改对外服务的输入（PATCH /api/v1/server），只有本机所有者能调用。
+// ServerPatch 是修改 Web 端的输入（PATCH /api/v1/server），只有本机所有者能调用。
 type ServerPatch struct {
 	Enabled        *bool     `json:"enabled,omitempty"`
 	Listen         *string   `json:"listen,omitempty"`
@@ -88,7 +88,7 @@ type ServerPatch struct {
 	PrivateOnly    *bool     `json:"private_only,omitempty"`
 }
 
-// ServerControl 由守护进程实现：对外服务的开关与监听设置。
+// ServerControl 由守护进程实现：Web 端的开关与监听设置。
 type ServerControl interface {
 	Status(ctx context.Context) ServerStatus
 	Update(ctx context.Context, patch ServerPatch) (ServerStatus, error)
@@ -223,7 +223,7 @@ type Options struct {
 	Shares  *sharelink.Service
 	Jobs    *jobs.Service
 	Mounts  *mount.Manager // 为 nil 时挂载接口返回 not_supported
-	Server  ServerControl  // 为 nil 时对外服务接口返回 not_supported
+	Server  ServerControl  // 为 nil 时 Web 端接口返回 not_supported
 	Updater Updater        // 为 nil 时升级接口返回 not_supported
 	Remotes RemoteManager  // 为 nil 时只能列出 / 删除远程服务器
 	// MCP 是 /mcp 的处理器（internal/mcpserver）。请求到达时身份已核对，用 MCPPrincipal(ctx) 取。
@@ -302,7 +302,7 @@ func (s *Server) SetMCP(h http.Handler) {
 	s.mcp.Store(&h)
 }
 
-// SetExposure 设置对外服务的网络暴露参数（对外服务打开或设置变化时调用）。
+// SetExposure 设置 Web 端的网络暴露参数（Web 端打开或设置变化时调用）。
 func (s *Server) SetExposure(e Exposure) {
 	c := e
 	s.exposure.Store(&c)
@@ -314,10 +314,10 @@ func (s *Server) exp() *Exposure { return s.exposure.Load() }
 // 只能挂在 internal/localctl 核对过身份的监听器上。
 func (s *Server) LocalHandler() http.Handler { return s.local }
 
-// PublicHandler 是对外服务的处理器。
+// PublicHandler 是 Web 端的处理器。
 func (s *Server) PublicHandler() http.Handler { return s.public }
 
-// NeedsSetup 判断对外服务是否尚未初始化（还没有管理员）。
+// NeedsSetup 判断 Web 端是否尚未初始化（还没有管理员）。
 func (s *Server) NeedsSetup(ctx context.Context) bool {
 	if s.hasAdmin.Load() {
 		return false

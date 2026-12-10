@@ -597,10 +597,10 @@ jobs:
             COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: 自测（非 root、只读根文件系统、健康检查、对外服务、初始化令牌）
+      - name: 自测（非 root、只读根文件系统、健康检查、Web 端、初始化令牌）
         run: |
           test "$(docker image inspect -f '{{.Config.User}}' lemuni-drive:test)" = "10001:10001"
-          # 不设 trusted_proxies / allow_plain_http 时必须拒绝打开对外服务
+          # 不设 trusted_proxies / allow_plain_http 时必须拒绝打开 Web 端
           docker run -d --name lmd-closed --read-only --tmpfs /tmp --cap-drop ALL \
             --security-opt no-new-privileges:true lemuni-drive:test
           # 局域网明文模式：映射到宿主机回环

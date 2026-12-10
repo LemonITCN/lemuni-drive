@@ -94,7 +94,7 @@ fn real_daemon_roundtrip() {
         let t = c.get("/trash", &[]).unwrap();
         assert!(t.items().iter().any(|x| x.s("path") == "/Work/new"), "{t}");
 
-        // 自测示例数据用到的接口：传输任务、定时任务、账号与授权、MCP 令牌、挂载方式、对外服务、升级状态
+        // 自测示例数据用到的接口：传输任务、定时任务、账号与授权、MCP 令牌、挂载方式、Web 端、升级状态
         let task = c.post("/tasks", json!({"kind": "copy", "src": "/Work/docs", "dst": "/Work/copy", "conflict": "overwrite"})).unwrap();
         let w = c.get_t(&format!("/tasks/{}/wait", lemuni_kit::http::encode(&task.s("id"))), &[("timeout", Some("10".into()))], 20).unwrap();
         assert_eq!(w.s("state"), "done", "{w}");

@@ -527,7 +527,7 @@ jobs:
           {
             echo "## LemuniDrive ${V}"
             echo
-            echo "无头版（命令行 + 交互式菜单 + 守护进程 + 对外服务 + MCP），单个静态程序，解压即用："
+            echo "无头版（命令行 + 交互式菜单 + 守护进程 + Web 端 + MCP），单个静态程序，解压即用："
             echo
             echo '```sh'
             echo "tar -xzf lemuni-drive-${V}-linux-amd64.tar.gz"

@@ -332,15 +332,15 @@ func TaskFinished(t *engine.Task) bool {
 	return false
 }
 
-// ---------- 对外服务、升级、挂载、远程 ----------
+// ---------- Web 端、升级、挂载、远程 ----------
 
-// Server 读取对外服务状态。
+// Server 读取 Web 端状态。
 func (c *Client) Server(ctx context.Context) (*api.ServerStatus, error) {
 	var out api.ServerStatus
 	return &out, c.Call(ctx, http.MethodGet, "/server", nil, nil, &out)
 }
 
-// PatchServer 修改对外服务（只有本机控制通道能改开关）。
+// PatchServer 修改 Web 端（只有本机控制通道能改开关）。
 func (c *Client) PatchServer(ctx context.Context, p api.ServerPatch) (*api.ServerStatus, error) {
 	var out api.ServerStatus
 	return &out, c.Call(ctx, http.MethodPatch, "/server", nil, p, &out)

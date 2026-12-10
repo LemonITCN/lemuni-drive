@@ -132,7 +132,7 @@ pub fn quit_ui(app: Option<&gtk::Application>) {
     }
 }
 
-/// 退出界面并停止后台服务：有进行中的传输、未上传完的缓存文件、对外服务开着时先列出并确认（§8）。
+/// 退出界面并停止后台服务：有进行中的传输、未上传完的缓存文件、Web 端开着时先列出并确认（§8）。
 pub fn quit_and_stop() {
     ui::spawn(async {
         let _ = state::refresh_running().await;

@@ -88,7 +88,7 @@ import java.util.Locale
 
 /**
  * MCP 令牌（docs/spec.md §13.3）：新建（授权范围、有效期，令牌只显示一次）、吊销；
- * 新建后给出 AI 客户端的接入配置（需要先打开对外服务，AI 经 <对外地址>/mcp 连接）。
+ * 新建后给出 AI 客户端的接入配置（需要先打开 Web 端，AI 经 <对外地址>/mcp 连接）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -61,7 +61,7 @@ echo "hello smoke" > "$WORK/in/hello.txt"
 "$B" rm /loc/c.txt >/dev/null || fail "rm"
 [ ! -e "$FILES/c.txt" ] || fail "rm 后文件仍在"
 
-step "对外服务（回环 127.0.0.1:${PORT}）"
+step "Web 端（回环 127.0.0.1:${PORT}）"
 "$B" server on --listen "127.0.0.1:$PORT" </dev/null >/dev/null || fail "server on"
 URL="http://127.0.0.1:$PORT"
 ok=0

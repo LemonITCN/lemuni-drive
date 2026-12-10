@@ -1,8 +1,8 @@
 import LemuniDriveKit
 import SwiftUI
 
-/// 对外服务（spec §10）：开关、状态、监听与反向代理设置、首次初始化（管理员 + 两步验证 + 恢复码）。
-/// 手机上内核跟着 App 走：只有 App 在前台时对外服务可访问，进入后台后停止监听。
+/// Web 端（spec §10）：开关、状态、监听与反向代理设置、首次初始化（管理员 + 两步验证 + 恢复码）。
+/// 手机上内核跟着 App 走：只有 App 在前台时 Web 端可访问，进入后台后停止监听。
 struct ServerView: View {
     @EnvironmentObject var model: AppModel
     @State private var listen = ""
@@ -21,7 +21,7 @@ struct ServerView: View {
             SwiftUI.Section {
                 Toggle(isOn: Binding(get: { s["enabled"].bool }, set: { setEnabled($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("对外服务", "Web Access"))
+                        Text(L("Web 端", "Web Access"))
                         Text(stateText).font(.caption).foregroundStyle(stateColor)
                     }
                 }
@@ -67,7 +67,7 @@ struct ServerView: View {
                 }
             }
         }
-        .navigationTitle(L("对外服务", "Web Access"))
+        .navigationTitle(L("Web 端", "Web Access"))
         .task {
             await model.refreshServer()
             fill()
@@ -150,7 +150,7 @@ struct ServerView: View {
     }
 }
 
-/// 对外服务初始化（spec §10.3）：本机调用 POST /setup 直接拿到两步验证密钥，扫码后 /setup/confirm 得到恢复码。
+/// Web 端初始化（spec §10.3）：本机调用 POST /setup 直接拿到两步验证密钥，扫码后 /setup/confirm 得到恢复码。
 struct SetupWizard: View {
     var onFinished: () -> Void
     @EnvironmentObject var model: AppModel
@@ -209,7 +209,7 @@ struct SetupWizard: View {
             }
             if let message { SwiftUI.Section { Text(message).foregroundStyle(.red).font(.footnote) } }
         }
-        .navigationTitle(L("设置对外服务", "Set Up Web Access"))
+        .navigationTitle(L("初始化 Web 端", "Set Up Web Access"))
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(step > 0)
         .toolbar {

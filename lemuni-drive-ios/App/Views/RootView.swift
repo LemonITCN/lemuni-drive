@@ -23,7 +23,7 @@ enum Section: String, CaseIterable, Identifiable, Hashable {
         case .appearance: return L("外观", "Appearance")
         case .storages: return L("存储", "Storage")
         case .remotes: return L("远程服务器", "Servers")
-        case .server: return L("对外服务", "Web Access")
+        case .server: return L("Web 端", "Web Access")
         case .tokens: return L("MCP 令牌与 AI 接入", "MCP Tokens & AI")
         case .advanced: return L("高级", "Advanced")
         case .about: return L("关于", "About")
@@ -112,7 +112,7 @@ func sectionView(_ s: Section) -> some View {
     }
 }
 
-/// 设置首页：管理存储、远程服务器、对外服务、MCP 令牌，以及本机与内核设置。
+/// 设置首页：管理存储、远程服务器、Web 端、MCP 令牌，以及本机与内核设置。
 struct SettingsHome: View {
     @EnvironmentObject var model: AppModel
 

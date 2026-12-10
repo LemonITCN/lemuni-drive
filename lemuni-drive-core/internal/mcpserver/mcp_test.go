@@ -137,7 +137,7 @@ func setup(t *testing.T) *fx {
 	x.local = httptest.NewServer(srv.LocalHandler())
 	t.Cleanup(x.pub.Close)
 	t.Cleanup(x.local.Close)
-	env.User(t, "admin", true) // 已有管理员：对外服务不再处于初始化状态
+	env.User(t, "admin", true) // 已有管理员：Web 端不再处于初始化状态
 	env.Add(t, "s1", "memtest", map[string]any{"bucket": enginetest.UniqueBucket()})
 	env.Add(t, "s2", "memplain", map[string]any{"bucket": enginetest.UniqueBucket()})
 	return x
@@ -1128,13 +1128,13 @@ func TestHostAndOriginChecks(t *testing.T) {
 	if code, _, _ := rawPost(t, x.pub.URL+"/mcp", map[string]string{"Authorization": "Bearer lmd_" + strings.Repeat("x", 43)}); code != http.StatusUnauthorized {
 		t.Fatalf("错误令牌应 401：%d", code)
 	}
-	// 本机通道：任何 Origin 都拒绝；对外服务不接受收窄头
+	// 本机通道：任何 Origin 都拒绝；Web 端不接受收窄头
 	if code, _, _ := rawPost(t, x.local.URL+"/mcp", map[string]string{"Origin": "http://127.0.0.1"}); code != http.StatusForbidden {
 		t.Fatalf("本机通道带 Origin 应 403：%d", code)
 	}
 	hv, _ := mcpserver.EncodeScopeHeader(engine.TokenScope{Storages: []engine.PathGrant{{Path: "/s1", Perm: engine.PermRead}}})
 	if code, _, _ := rawPost(t, x.pub.URL+"/mcp", map[string]string{"Authorization": "Bearer " + raw, mcpserver.ScopeHeader: hv}); code != http.StatusBadRequest {
-		t.Fatalf("对外服务上的收窄头应 400：%d", code)
+		t.Fatalf("Web 端上的收窄头应 400：%d", code)
 	}
 	if code, _, _ := rawPost(t, x.local.URL+"/mcp", map[string]string{mcpserver.ScopeHeader: "!!!"}); code != http.StatusBadRequest {
 		t.Fatalf("非法收窄头应 400：%d", code)

@@ -29,15 +29,15 @@ const (
 	DefaultLogLevel     = "info"
 )
 
-// Server 是对外服务配置（spec §10）。
+// Server 是 Web 端配置（spec §10）。
 type Server struct {
-	// Enabled 启动时打开对外服务（nil 表示配置里没写，以数据库里的开关状态为准）。
+	// Enabled 启动时打开 Web 端（nil 表示配置里没写，以数据库里的开关状态为准）。
 	Enabled        *bool    `toml:"enabled"`
 	Listen         string   `toml:"listen"`
 	PublicURL      string   `toml:"public_url"`
 	TrustedProxies []string `toml:"trusted_proxies"`
 	AllowPlainHTTP bool     `toml:"allow_plain_http"`
-	// PlainHTTPPrivateOnly 明文对外服务时只接受私有网段来源（spec §10.2，默认开启）。nil 表示默认。
+	// PlainHTTPPrivateOnly Web 端走明文 HTTP 时只接受私有网段来源（spec §10.2，默认开启）。nil 表示默认。
 	PlainHTTPPrivateOnly *bool `toml:"plain_http_private_only"`
 }
 
@@ -377,7 +377,7 @@ func ParseSize(s string) (int64, error) {
 // UpdateCheck 是否每天检查新版本（默认是）。
 func (c *Config) UpdateCheck() bool { return c.Update.Check == nil || *c.Update.Check }
 
-// PlainHTTPPrivateOnly 明文对外服务时是否只接受私有网段来源（默认是）。
+// PlainHTTPPrivateOnly Web 端走明文 HTTP 时是否只接受私有网段来源（默认是）。
 func (c *Config) PlainHTTPPrivateOnly() bool {
 	return c.Server.PlainHTTPPrivateOnly == nil || *c.Server.PlainHTTPPrivateOnly
 }
@@ -409,7 +409,7 @@ func (c *Config) ListenIsLoopback() bool {
 	return err == nil && a.Unmap().IsLoopback()
 }
 
-// CheckExposure 按 spec §10.2 检查能否以当前监听地址打开对外服务：
+// CheckExposure 按 spec §10.2 检查能否以当前监听地址打开 Web 端：
 // 监听非回环地址时，必须配置了受信任的反向代理，或显式允许明文 HTTP。
 func (c *Config) CheckExposure() error {
 	if c.ListenIsLoopback() {

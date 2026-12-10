@@ -21,11 +21,11 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/web"
 )
 
-// ---------- 对外服务 ----------
+// ---------- Web 端 ----------
 
 func (s *Server) hServer(w http.ResponseWriter, r *http.Request) {
 	if s.opt.Server == nil {
-		s.fail(w, r, apierr.New(apierr.CodeNotSupported, "本进程不提供对外服务"))
+		s.fail(w, r, apierr.New(apierr.CodeNotSupported, "本进程不提供 Web 端"))
 		return
 	}
 	ok(w, s.serverStatus(r))
@@ -45,10 +45,10 @@ func (s *Server) serverStatus(r *http.Request) ServerStatus {
 	return st
 }
 
-// hServerPatch 修改对外服务。开关只能经本机控制通道修改（spec §10.1）；监听与反向代理设置管理员也可以改，但需要重新验证身份。
+// hServerPatch 修改 Web 端。开关只能经本机控制通道修改（spec §10.1）；监听与反向代理设置管理员也可以改，但需要重新验证身份。
 func (s *Server) hServerPatch(w http.ResponseWriter, r *http.Request) {
 	if s.opt.Server == nil {
-		s.fail(w, r, apierr.New(apierr.CodeNotSupported, "本进程不提供对外服务"))
+		s.fail(w, r, apierr.New(apierr.CodeNotSupported, "本进程不提供 Web 端"))
 		return
 	}
 	id := ident(r)
@@ -59,7 +59,7 @@ func (s *Server) hServerPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Enabled != nil && !id.local {
-		s.fail(w, r, apierr.Forbidden("对外服务的开关只能在本机打开或关闭（桌面客户端、交互式菜单或 lemuni-drive server on|off）"))
+		s.fail(w, r, apierr.Forbidden("Web 端的开关只能在本机打开或关闭（桌面客户端、交互式菜单或 lemuni-drive server on|off）"))
 		return
 	}
 	if err := s.requireReauth(r); err != nil {

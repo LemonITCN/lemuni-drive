@@ -114,8 +114,8 @@ type setupReq struct {
 	Password string `json:"password"`
 }
 
-// hSetup 首次初始化：创建管理员（spec §10.3）。对外服务上必须带一次性初始化令牌；本机控制通道不需要。
-// 对外服务上成功后建立一个「待绑定两步验证」的会话；本机控制通道直接返回两步验证密钥（终端里显示二维码），
+// hSetup 首次初始化：创建管理员（spec §10.3）。Web 端上必须带一次性初始化令牌；本机控制通道不需要。
+// Web 端上成功后建立一个「待绑定两步验证」的会话；本机控制通道直接返回两步验证密钥（终端里显示二维码），
 // 再用 /setup/confirm 确认。
 func (s *Server) hSetup(w http.ResponseWriter, r *http.Request) {
 	id := ident(r)
@@ -132,7 +132,7 @@ func (s *Server) hSetup(w http.ResponseWriter, r *http.Request) {
 	setupMu.Lock()
 	defer setupMu.Unlock()
 	if !s.NeedsSetup(ctx) {
-		s.fail(w, r, apierr.Conflict("对外服务已经初始化过了"))
+		s.fail(w, r, apierr.Conflict("Web 端已经初始化过了"))
 		return
 	}
 	if !id.local {

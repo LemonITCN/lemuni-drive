@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
- * 前台服务：有本机上传下载、内核传输任务进行中，或对外服务开着时保持进程，并在通知里显示进度。
+ * 前台服务：有本机上传下载、内核传输任务进行中，或 Web 端开着时保持进程，并在通知里显示进度。
  * 都结束后自行停止。
  */
 class TransferService : Service() {

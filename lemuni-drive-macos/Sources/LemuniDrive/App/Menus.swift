@@ -128,7 +128,7 @@ enum MainMenu {
     }
 }
 
-/// 菜单栏图标（desktop.md §7）：状态行、最近传输、挂载点与占位目录、对外服务、打开 / 设置 / 退出。
+/// 菜单栏图标（desktop.md §7）：状态行、最近传输、挂载点与占位目录、Web 端、打开 / 设置 / 退出。
 final class StatusItemController: NSObject, NSMenuDelegate {
     private var item: NSStatusItem?
     private var lastSymbol = ""
@@ -217,7 +217,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             }
         }
         // 暂停全部传输：内核还没有暂停（spec §8.2 暂停为二期），按 desktop.md §7 先隐藏
-        // 对外服务
+        // Web 端
         menu.addItem(.separator())
         let on = st.server["enabled"].bool
         let srv = NSMenuItem(tr("tray.server"), symbol: "globe") {

@@ -1,14 +1,14 @@
 # lemuni-drive-web
 
 LemuniDrive 的 Web 界面（Vue 3 + Vite + TypeScript + vue-router + pinia + vue-i18n，组件基于无样式的 reka-ui 自写样式）。
-对外服务开启后由内核在 `/` 提供；桌面客户端也可以内嵌同一套页面。接口约定见 `docs/spec.md` §15。
+Web 端开启后由内核在 `/` 提供；桌面客户端也可以内嵌同一套页面。接口约定见 `docs/spec.md` §15。
 
 ## 开发
 
 ```sh
 npm install --registry=https://registry.npmmirror.com   # 锁文件里的地址保持 registry.npmjs.org
 npm run dev:mock     # 内置模拟接口，不需要后端：初始化令牌 mock-setup-token，两步验证码任意 6 位数字
-npm run dev          # 转发到本机 lemuni-drive 对外服务（默认 127.0.0.1:7800，可用 LEMUNI_API 改）
+npm run dev          # 转发到本机 lemuni-drive Web 端（默认 127.0.0.1:7800，可用 LEMUNI_API 改）
 npm test             # vitest：接口客户端、权限表单、动态驱动表单、Markdown 安全渲染、cron 等
 npm run build        # vue-tsc 类型检查 + 构建到 dist/
 npm run build:embed  # 构建并复制到 ../lemuni-drive-core/internal/web/dist

@@ -1,7 +1,7 @@
 // Package mcpserver 把 LemuniDrive 的存储以 MCP（Model Context Protocol）开放给 AI（spec §13）。
 //
 // 接入方式：
-//   - 远程：对外服务上的 /mcp（Streamable HTTP），Authorization: Bearer <MCP 令牌或 OAuth 访问令牌>；
+//   - 远程：Web 端上的 /mcp（Streamable HTTP），Authorization: Bearer <MCP 令牌或 OAuth 访问令牌>；
 //   - 本机：lemuni-drive mcp（stdio 桥，见 bridge.go），经本机控制通道连守护进程上的 /mcp。
 //
 // 身份：internal/api 在每个 HTTP 请求上重新核对令牌（吊销、过期、账号停用、限速每令牌每分钟 300 次）
@@ -150,7 +150,7 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 
 // originOK 防止网页借浏览器调用 MCP（MCP 客户端不带 Origin）：
 //   - 本机控制通道上不应出现任何浏览器请求，带 Origin 一律拒绝；
-//   - 对外服务上 internal/api 已按对外地址核对过 Origin（经反向代理时 Host 可能被改写，这里不重复比较），
+//   - Web 端上 internal/api 已按对外地址核对过 Origin（经反向代理时 Host 可能被改写，这里不重复比较），
 //     这里再兜底拒绝 null 与无法解析的 Origin。
 func originOK(r *http.Request, local bool) bool {
 	o := r.Header.Get("Origin")

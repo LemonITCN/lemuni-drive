@@ -62,7 +62,7 @@ func (s *Server) LocalAIScope(ctx context.Context) engine.TokenScope {
 
 // mcpHandler 核对 /mcp 的身份后交给 Options.MCP：
 //   - 本机控制通道：带 Authorization: Bearer lmd_… 时以该令牌行事，否则为本机所有者 + 本机默认 AI 权限；
-//   - 对外服务：必须带 MCP 令牌（lmd_）或 OAuth 访问令牌；设备令牌与浏览器会话一律拒绝。
+//   - Web 端：必须带 MCP 令牌（lmd_）或 OAuth 访问令牌；设备令牌与浏览器会话一律拒绝。
 func (s *Server) mcpHandler(local bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hp := s.mcp.Load()

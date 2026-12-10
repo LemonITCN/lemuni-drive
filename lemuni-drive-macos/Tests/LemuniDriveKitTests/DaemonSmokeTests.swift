@@ -169,7 +169,7 @@ final class DaemonSmokeTests: XCTestCase {
         let r10 = try await api.get("/remotes")
         XCTAssertTrue(r10.items.isEmpty)
 
-        // 对外服务初始化（图形版向导走的接口）：/setup → TOTP → /setup/confirm
+        // Web 端初始化（图形版向导走的接口）：/setup → TOTP → /setup/confirm
         let srv = try await api.get("/server")
         XCTAssertTrue(srv["needs_setup"].bool)
         XCTAssertTrue(srv["can_toggle"].bool)

@@ -24,7 +24,7 @@ import (
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/store"
 )
 
-// 对外服务（spec §10）的设置键。界面 / 菜单里的修改存进数据库，优先于配置文件，
+// Web 端（spec §10）的设置键。界面 / 菜单里的修改存进数据库，优先于配置文件，
 // 但命令行参数与环境变量设置过的项固定不能改（Pinned）。
 const (
 	keyEnabled     = "server.enabled"
@@ -45,7 +45,7 @@ var pinEnv = map[string]string{
 	keyPrivateOnly: "LEMUNI_PLAIN_HTTP_PRIVATE_ONLY",
 }
 
-// serverSettings 是对外服务的生效设置。
+// serverSettings 是 Web 端的生效设置。
 type serverSettings struct {
 	Enabled        bool
 	Listen         string
@@ -55,7 +55,7 @@ type serverSettings struct {
 	PrivateOnly    bool
 }
 
-// serverCtl 管理对外服务的监听（实现 api.ServerControl）。
+// serverCtl 管理 Web 端的监听（实现 api.ServerControl）。
 type serverCtl struct {
 	cfg    *config.Config
 	flags  config.Flags
@@ -64,7 +64,7 @@ type serverCtl struct {
 	dir    datadir.Dir
 	log    *slog.Logger
 	events engine.Events
-	// announce 打开对外服务且尚未初始化时，把初始化令牌告诉本机用户（终端 / 日志）。
+	// announce 打开 Web 端且尚未初始化时，把初始化令牌告诉本机用户（终端 / 日志）。
 	announce func(token string)
 
 	mu      sync.Mutex
@@ -275,7 +275,7 @@ func (c *serverCtl) Update(ctx context.Context, p api.ServerPatch) (api.ServerSt
 	return c.Status(ctx), nil
 }
 
-// start 守护进程启动时按生效设置打开对外服务（如果开着）。
+// start 守护进程启动时按生效设置打开 Web 端（如果开着）。
 func (c *serverCtl) start(ctx context.Context) {
 	s := c.effective(ctx)
 	if !s.Enabled {
@@ -284,11 +284,11 @@ func (c *serverCtl) start(ctx context.Context) {
 	exp, err := validateServer(s)
 	if err != nil {
 		c.setErr(err.Error())
-		c.log.Error("无法打开对外服务", "err", err.Error())
+		c.log.Error("无法打开 Web 端", "err", err.Error())
 		return
 	}
 	if err := c.apply(ctx, s, exp); err != nil {
-		c.log.Error("无法打开对外服务", "err", err.Error())
+		c.log.Error("无法打开 Web 端", "err", err.Error())
 	}
 }
 
@@ -308,7 +308,7 @@ func (c *serverCtl) apply(ctx context.Context, s serverSettings, exp api.Exposur
 			// 立即停止监听并断开全部网络连接（spec §10.1）；会话记录保留
 			_ = c.srv.Close()
 			c.srv, c.addr = nil, ""
-			c.log.Info("对外服务已关闭")
+			c.log.Info("Web 端已关闭")
 			c.publish(false)
 		}
 		c.lastErr = ""
@@ -347,17 +347,17 @@ func (c *serverCtl) apply(ctx context.Context, s serverSettings, exp api.Exposur
 	c.srv, c.want, c.addr, c.lastErr = srv, s.Listen, ln.Addr().String(), ""
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			c.log.Error("对外服务异常退出", "err", err.Error())
+			c.log.Error("Web 端异常退出", "err", err.Error())
 			c.mu.Lock()
 			if c.srv == srv {
-				c.srv, c.addr, c.lastErr = nil, "", "对外服务异常退出："+err.Error()
+				c.srv, c.addr, c.lastErr = nil, "", "Web 端异常退出："+err.Error()
 			}
 			c.mu.Unlock()
 		}
 	}()
-	c.log.Info("对外服务已打开", "listen", c.addr, "public_url", s.PublicURL, "trusted_proxies", len(exp.TrustedProxies), "allow_plain_http", s.AllowPlainHTTP)
+	c.log.Info("Web 端已打开", "listen", c.addr, "public_url", s.PublicURL, "trusted_proxies", len(exp.TrustedProxies), "allow_plain_http", s.AllowPlainHTTP)
 	if s.AllowPlainHTTP {
-		c.log.Warn("对外服务允许明文 HTTP：口令与文件会明文传输，只建议在可信的局域网里使用")
+		c.log.Warn("Web 端允许明文 HTTP：口令与文件会明文传输，只建议在可信的局域网里使用")
 	}
 	c.publish(true)
 	return nil
@@ -369,7 +369,7 @@ func (c *serverCtl) publish(on bool) {
 	}
 }
 
-// stop 关闭对外服务（守护进程退出时）：先优雅关闭，超时后强制断开。
+// stop 关闭 Web 端（守护进程退出时）：先优雅关闭，超时后强制断开。
 func (c *serverCtl) stop(ctx context.Context) {
 	c.mu.Lock()
 	srv := c.srv

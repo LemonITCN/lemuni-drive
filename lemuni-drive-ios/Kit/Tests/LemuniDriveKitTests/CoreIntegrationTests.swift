@@ -6,7 +6,7 @@ import XCTest
 ///
 /// iOS 的绑定层只能在 iOS 上加载，这里在 macOS 上拉起同一份内核的守护进程，经它的 Unix socket（与 SocketServer
 /// 说同样的 HTTP/1.1）把 App 用到的接口走一遍：LemuniClient 的上传 / 断点续传 / 下载 / 前缀读取、事件流（SSE）、
-/// 回收站、分享与直链的错误路径、File Provider 根「/」的登记、设置与对外服务状态。
+/// 回收站、分享与直链的错误路径、File Provider 根「/」的登记、设置与 Web 端状态。
 ///
 ///   cd lemuni-drive-core && go build -o /tmp/lemuni-drive ./cmd/lemuni-drive
 ///   cd lemuni-drive-ios/Kit && LEMUNI_CORE=/tmp/lemuni-drive swift test --filter CoreIntegrationTests
@@ -136,7 +136,7 @@ final class CoreIntegrationTests: XCTestCase {
         XCTAssertFalse(list["anchor"].str.isEmpty)
         _ = try await api.delete("/fp/roots", ["root": "/"])
 
-        // 设置与对外服务状态（界面读的字段）
+        // 设置与 Web 端状态（界面读的字段）
         let s = try await api.patch("/settings", ["trash_retention_days": 14, "task_concurrency": 3])
         XCTAssertEqual(s["trash_retention_days"].int, 14)
         let srv = try await api.get("/server")

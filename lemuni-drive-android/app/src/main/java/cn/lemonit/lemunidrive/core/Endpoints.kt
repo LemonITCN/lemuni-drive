@@ -109,7 +109,7 @@ fun Api.createToken(name: String, note: String, storages: List<PathGrant>, manag
 }
 fun Api.revokeToken(id: Long) { delete("/me/tokens/$id") }
 
-// ---- 对外服务与设置 ----
+// ---- Web 端与设置 ----
 fun Api.server(): ServerStatus = ServerStatus.from(get("/server"))
 fun Api.updateServer(body: JsonObject): ServerStatus = ServerStatus.from(patch("/server", body))
 fun Api.settings(): JsonObject = get("/settings").obj

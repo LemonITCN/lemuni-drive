@@ -315,7 +315,7 @@ func (s *Server) originAllowed(r *http.Request, id *identity) bool {
 	return false
 }
 
-// publicIdentity 解析对外服务上 /api/v1 请求的身份：设备令牌或 Cookie 会话；会话的非 GET 请求必须带 CSRF 头。
+// publicIdentity 解析 Web 端上 /api/v1 请求的身份：设备令牌或 Cookie 会话；会话的非 GET 请求必须带 CSRF 头。
 func (s *Server) publicIdentity(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := ident(r)
@@ -381,7 +381,7 @@ func csrfExempt(p string) bool {
 	return strings.HasSuffix(p, "/api/v1/auth/login") || strings.HasSuffix(p, "/api/v1/setup") || strings.HasSuffix(p, "/api/v1/auth/device")
 }
 
-// setupGate：对外服务尚未初始化时只开放 /info 与 /setup（spec §10.3）。
+// setupGate：Web 端尚未初始化时只开放 /info 与 /setup（spec §10.3）。
 func (s *Server) setupGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path

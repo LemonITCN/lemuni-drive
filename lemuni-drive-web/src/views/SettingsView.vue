@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 设置页里的三个分组共用本组件（docs/desktop.md §6.1）：
 //   general 通用（外观与语言；管理员另有时区、回收站、并发、本机目录白名单、升级等内核设置）
-//   server  对外服务（管理员）
+//   server  Web 端（管理员）
 //   ai      MCP 令牌与 AI 接入（自己的令牌；管理员另有本机默认 AI 权限）
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'

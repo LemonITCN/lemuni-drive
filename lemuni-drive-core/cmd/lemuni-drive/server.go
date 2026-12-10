@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	register(command{Name: "server", Usage: "server on|off|status|set [--listen …]          对外服务（首次打开走初始化：建管理员 + 绑定两步验证）", Run: cmdServer})
+	register(command{Name: "server", Usage: "server on|off|status|set [--listen …]          Web 端（首次打开走初始化：建管理员 + 绑定两步验证）", Run: cmdServer})
 }
 
 const serverHelp = `用法：
