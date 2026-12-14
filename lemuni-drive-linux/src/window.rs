@@ -440,6 +440,7 @@ impl MainWindow {
             "transfers" => pages::transfers::TransfersPage::new(),
             "trash" => pages::trash::TrashPage::new(),
             "jobs" => pages::jobs::JobsPage::new(),
+            "shares" => pages::shares::SharesPage::new(),
             _ => pages::files::FilesPage::new(),
         };
         let key: &'static str = p.id();
@@ -576,6 +577,10 @@ impl MainWindow {
         ];
         if state::has("jobs") {
             acts.push(("jobs", tr("nav.jobs"), "alarm-symbolic", String::new()));
+        }
+        // 我的分享：只有存在声明了原生分享的存储时才显示（spec §8.5）
+        if crate::publink::has_share_storage() {
+            acts.push(("shares", tr("nav.shares"), "emblem-shared-symbolic", String::new()));
         }
         for (id, title, icon, badge) in acts {
             let row = gtk::ListBoxRow::new();

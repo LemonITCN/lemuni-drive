@@ -400,6 +400,7 @@ async fn pages(app: &gtk::Application) {
     sheet_shot(&s, "05c-folder-picker", 900).await;
     close(&s);
     share_shots().await;
+    publink_shots(&w).await;
     delete_shots().await;
 
     page_shot(&w, "transfers", None, "06-transfers").await;
@@ -842,4 +843,123 @@ async fn share_shots() {
     sheet_shot(&d.sheet, "20i-share-no-storage", 300).await;
     close(&d.sheet);
     state::with_mut(|s| s.root_entries.retain(|e| e.s("name") != my_baidu));
+}
+
+/// 访问链接与我的分享（spec §8.5 第 4 条）：内核的 /fs/public-link* 与 /shares 用固定数据代替（不联网）。
+/// 画文件菜单（对象存储文件 / 目录、网盘文件）、生成访问链接（私有读带签名、生成结果、CDN 域名不可签名、
+/// S3 自定义有效期超上限、权限未知）、导出访问链接（截断提示）、我的分享（含某个存储列出失败）。
+async fn publink_shots(w: &Rc<MainWindow>) {
+    use crate::publink::LinkDialog;
+    let zh = strings::is_zh();
+    let n = |zh_: &str, en: &str| if zh { zh_.to_string() } else { en.to_string() };
+    let (cos, baidu) = (n("腾讯云图片", "COS Photos"), n("我的百度", "My Baidu"));
+    let has_links = lemuni_kit::publink::table_knows_links(&state::drivers());
+    if !has_links {
+        fail("22-publink", "GET /drivers has no links field (kernel too old)");
+    }
+    state::with_mut(|s| {
+        s.root_entries.push(json!({"name": cos, "path": format!("/{cos}"), "kind": "storage", "driver": "cos", "status": "ok", "is_dir": true}));
+        s.root_entries.push(json!({"name": baidu, "path": format!("/{baidu}"), "kind": "storage", "driver": "baidu", "status": "ok", "is_dir": true}));
+    });
+    w.refresh_sidebar();
+
+    // 文件菜单：按驱动的 links 出现入口
+    let file = json!({"name": "Harbor.jpg", "path": format!("/{cos}/photos-2026/Harbor.jpg"), "is_dir": false, "size": 2_480_000, "mod_time": "2026-12-01T08:00:00Z"});
+    let dir = json!({"name": "2026", "path": format!("/{cos}/photos-2026/2026"), "is_dir": true, "size": 0, "mod_time": "2026-12-01T08:00:00Z"});
+    let pan = json!({"name": "Q4 Report.pdf", "path": format!("/{baidu}/Docs/Q4 Report.pdf"), "is_dir": false, "size": 340_000, "mod_time": "2026-12-01T08:00:00Z"});
+    if let Some(p) = w.files().and_then(|f| f.focused_pane()) {
+        // （名字，条目，应有：生成访问链接、导出访问链接、分享…）
+        for (name, e, want) in [("22a-menu-object-file", &file, [true, false, false]), ("22b-menu-object-dir", &dir, [false, true, false]), ("22c-menu-netdisk-file", &pan, [false, false, true])] {
+            let items = p.context_menu(vec![e.clone()]);
+            let labels: Vec<String> = items.iter().map(|i| i.label.clone()).collect();
+            let has = |k: &str| labels.iter().any(|l| *l == tr(k));
+            let got = [has("publink.menu_create"), has("publink.menu_export"), has("files.share")];
+            let ok = !has_links || got == want;
+            let win = gtk::Window::builder().title("menu").default_width(300).build();
+            let b = crate::ui::menu_box(&items, Rc::new(|| {}));
+            crate::ui::margin(&b, 6);
+            win.set_child(Some(&b));
+            win.present();
+            settle(win.upcast_ref(), 300).await;
+            shot(name, &win, if ok { None } else { Some(format!("unexpected menu: {labels:?}")) }).await;
+            win.destroy();
+        }
+    } else {
+        fail("22a-menu-object-file", "no pane");
+    }
+
+    let dom = |host: &str, kind: &str, signable: bool, default: bool, note: &str, note_en: &str| json!({"host": host, "scheme": "https", "kind": kind, "signable": signable, "default": default, "note": note, "note_en": note_en});
+    let cdn_note = "只能生成公开地址；私有读的存储桶经 CDN 访问需要在 CDN 控制台开启回源鉴权。";
+    let cdn_note_en = "Only unsigned public URLs. Private buckets behind a CDN need origin authentication enabled in the CDN console.";
+    let cos_info = json!({
+        "public": false, "public_source": "bucket_acl", "max_expires_seconds": 0,
+        "domains": [
+            dom("photos-2026-1250000000.cos.ap-shanghai.myqcloud.com", "default", true, true, "", ""),
+            dom("photos-2026-1250000000.cos.accelerate.myqcloud.com", "accelerate", true, false, "", ""),
+            dom("img.example.com", "custom_origin", true, false, "", ""),
+            dom("cdn.example.com", "cdn", false, false, cdn_note, cdn_note_en),
+        ],
+        "warnings": ["经 CDN / 自定义域名访问时以存储桶权限为准，对象 ACL 只对默认域名有效。"],
+        "warnings_en": ["Through a CDN or custom domain the bucket permission applies; object ACLs only affect the default domain."],
+    });
+    let path = file.s("path");
+    // 私有读：默认带签名、1 小时
+    let d = LinkDialog::new(&path, false);
+    d.apply_info(cos_info.clone());
+    sheet_shot(&d.sheet, "22d-publink-private", 300).await;
+    // 生成结果：地址、过期时间、二维码
+    let exp = fmt::rfc3339(fmt::now() + 3600);
+    d.apply_result(&json!({"url": "https://photos-2026-1250000000.cos.ap-shanghai.myqcloud.com/Harbor.jpg?q-sign-algorithm=sha1&q-ak=AKIDselftest&q-sign-time=1765700000%3B1765703600&q-key-time=1765700000%3B1765703600&q-header-list=&q-url-param-list=&q-signature=0f6c3d2a9b", "domain": "photos-2026-1250000000.cos.ap-shanghai.myqcloud.com", "signed": true, "expires": exp, "public": false}));
+    sheet_shot(&d.sheet, "22e-publink-result", 300).await;
+    // CDN 域名：不能签名，自动切到不带签名；私有读时警告
+    d.select_domain("cdn.example.com");
+    d.apply_result(&json!({"url": "https://cdn.example.com/Harbor.jpg", "domain": "cdn.example.com", "signed": false, "public": false}));
+    sheet_shot(&d.sheet, "22f-publink-cdn-unsigned", 300).await;
+    close(&d.sheet);
+    // S3：最长 7 天，自定义超上限；权限未知
+    let s3_info = json!({"public": null, "max_expires_seconds": 604800, "domains": [dom("backup.s3.us-east-1.amazonaws.com", "default", true, true, "", ""), dom("files.example.org", "manual", false, false, "S3 签名绑定主机，手填域名只能生成不带签名的地址。", "S3 signatures are bound to the host; manual domains only get unsigned URLs.")]});
+    let d = LinkDialog::new(&path, false);
+    d.apply_info(s3_info);
+    d.set_custom("10", "d");
+    sheet_shot(&d.sheet, "22g-publink-s3-custom", 300).await;
+    close(&d.sheet);
+    // 导出访问链接：公共读默认不带签名；截断提示
+    let mut pub_info = cos_info.clone();
+    pub_info["public"] = json!(true);
+    pub_info["warnings"] = json!([]);
+    pub_info["warnings_en"] = json!([]);
+    let d = LinkDialog::new(&dir.s("path"), true);
+    d.apply_info(pub_info);
+    sheet_shot(&d.sheet, "22h-publink-export", 300).await;
+    d.set_signed(true);
+    d.apply_exported(100000, true, std::path::Path::new("/home/user/Downloads/2026-links.csv"));
+    sheet_shot(&d.sheet, "22i-publink-export-truncated", 300).await;
+    close(&d.sheet);
+
+    // 我的分享：侧栏「活动」里有入口；列表与某个存储列出失败
+    w.show("shares", None);
+    let p = w.page("shares");
+    let p2 = p.clone();
+    wait_until(20, move || p2.is_ready()).await;
+    match crate::pages::shares::current() {
+        Some(sp) => {
+            let t = |d: i64| fmt::rfc3339(fmt::now() - d * 86400);
+            let items = vec![
+                json!({"id": "s1", "url": "https://pan.baidu.com/s/1LmSelfTestA", "password": "8k2d", "paths": [n("/资料/2026 秋季课程资料", "/Docs/Autumn 2026 course")], "created": t(2), "expires": fmt::rfc3339(fmt::now() + 5 * 86400), "storage": baidu}),
+                json!({"id": "s2", "url": "https://pan.baidu.com/s/1LmSelfTestB", "password": "x7p3", "paths": [n("/照片/Harbor.jpg", "/Photos/Harbor.jpg"), n("/照片/Sunset.jpg", "/Photos/Sunset.jpg"), n("/照片/Forest.jpg", "/Photos/Forest.jpg")], "created": t(9), "expires": "0001-01-01T00:00:00Z", "storage": baidu}),
+                json!({"id": "s3", "url": "https://1drv.ms/f/s!SelfTest", "paths": ["/Shared/Budget 2027.xlsx"], "created": t(20), "expires": "0001-01-01T00:00:00Z", "storage": "OneDrive"}),
+            ];
+            let errors = vec![json!({"storage": n("夸克网盘", "Quark"), "code": "auth_expired", "message": n("登录已过期，需要重新登录", "Sign-in expired")})];
+            sp.show(items, &errors);
+            settle(w.window.upcast_ref(), 300).await;
+            shot("22j-my-shares", &w.window, None).await;
+        }
+        None => fail("22j-my-shares", "page not created"),
+    }
+    if !crate::publink::has_share_storage() && has_links {
+        fail("22j-my-shares", "sidebar entry missing");
+    }
+    state::with_mut(|s| s.root_entries.retain(|e| e.s("name") != cos && e.s("name") != baidu));
+    w.refresh_sidebar();
+    w.show("files", Some("/Workspace".into()));
 }

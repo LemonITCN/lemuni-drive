@@ -22,6 +22,7 @@ mod login;
 mod pages;
 mod player;
 mod preview;
+mod publink;
 mod selftest;
 mod settings_window;
 mod shareopen;
