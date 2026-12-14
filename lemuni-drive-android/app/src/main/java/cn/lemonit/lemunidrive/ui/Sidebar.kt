@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.DropdownMenu
@@ -63,7 +64,7 @@ import cn.lemonit.lemunidrive.ui.theme.TabularNums
 
 /**
  * 侧栏（docs/design.md §2）：「存储」分组每个存储一张小卡片（品牌色方块、名称、容量条或「N 个存储桶」、
- * 需要重新登录的徽标），末尾「添加存储」虚线按钮；「活动」分组：传输（进行中数量）、回收站；底部：身份 + 设置。
+ * 需要重新登录的徽标），末尾「添加存储」虚线按钮；「活动」分组：传输（进行中数量）、回收站、我的分享（有支持分享的存储时）；底部：身份 + 设置。
  * 没有「全部文件」。
  */
 @Composable
@@ -98,6 +99,8 @@ fun Sidebar(
             GroupLabel(stringResource(R.string.side_activity), Modifier.padding(top = 16.dp))
             NavRow(stringResource(R.string.nav_transfers), Icons.Outlined.SwapVert, dest == Dest.TRANSFERS, badge = activeTransfers) { onDest(Dest.TRANSFERS) }
             NavRow(stringResource(R.string.nav_trash), Icons.Outlined.DeleteOutline, dest == Dest.TRASH) { onDest(Dest.TRASH) }
+            // 只有存在声明了原生分享的存储时才显示（docs/spec.md §8.5）
+            if (ws.showMyShares) NavRow(stringResource(R.string.nav_my_shares), Icons.Outlined.Share, dest == Dest.SHARES) { onDest(Dest.SHARES) }
             Spacer(Modifier.height(12.dp))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))

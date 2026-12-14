@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -66,7 +67,10 @@ import cn.lemonit.lemunidrive.ui.files.SPLIT_MIN_WIDTH
 import cn.lemonit.lemunidrive.ui.files.FilesViewModel
 import cn.lemonit.lemunidrive.ui.files.PrefsStore
 import cn.lemonit.lemunidrive.ui.files.Workspace
+import cn.lemonit.lemunidrive.ui.shares.KernelMySharesSource
 import cn.lemonit.lemunidrive.ui.shares.KernelShareSource
+import cn.lemonit.lemunidrive.ui.shares.MySharesScreen
+import cn.lemonit.lemunidrive.ui.shares.MySharesSource
 import cn.lemonit.lemunidrive.ui.shares.ShareBrowser
 import cn.lemonit.lemunidrive.ui.shares.ShareLinkInbox
 import cn.lemonit.lemunidrive.ui.shares.ShareSaveDialogFrame
@@ -96,6 +100,7 @@ enum class Dest(val label: Int, val icon: ImageVector) {
     FILES(R.string.nav_files, Icons.Outlined.Folder),
     TRANSFERS(R.string.nav_transfers, Icons.Outlined.SwapVert),
     TRASH(R.string.nav_trash, Icons.Outlined.DeleteOutline),
+    SHARES(R.string.nav_my_shares, Icons.Outlined.Share),
     SETTINGS(R.string.nav_settings, Icons.Outlined.Settings),
 }
 
@@ -143,6 +148,7 @@ fun MainLayout(
     initialDest: Dest = Dest.FILES,
     drawerOpen: Boolean = false,
     shareSource: ShareSource = KernelShareSource,
+    mySharesSource: MySharesSource = KernelMySharesSource,
 ) {
     var dest by rememberSaveable { mutableStateOf(initialDest) }
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -233,6 +239,7 @@ fun MainLayout(
                 )
                 Dest.TRANSFERS -> TransfersScreen(menuButton)
                 Dest.TRASH -> TrashScreen(menuButton)
+                Dest.SHARES -> MySharesScreen(menuButton, mySharesSource)
                 Dest.SETTINGS -> SettingsHub(twoPane = permanentSidebar, page = settingsPage, navigationIcon = menuButton) { settingsPage = it }
             }
         }

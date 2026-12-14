@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cn.lemonit.lemunidrive.core.DeleteInfo
+import cn.lemonit.lemunidrive.core.DriverInfo
+import cn.lemonit.lemunidrive.core.drivers
 import cn.lemonit.lemunidrive.core.Entry
 import cn.lemonit.lemunidrive.core.deleteInfo
 import cn.lemonit.lemunidrive.core.Page
@@ -27,6 +29,7 @@ import cn.lemonit.lemunidrive.logic.DirCache
 import cn.lemonit.lemunidrive.logic.DirView
 import cn.lemonit.lemunidrive.logic.EntrySort
 import cn.lemonit.lemunidrive.logic.KeyValueStore
+import cn.lemonit.lemunidrive.logic.LinkCaps
 import cn.lemonit.lemunidrive.logic.ListContext
 import cn.lemonit.lemunidrive.logic.Paste
 import cn.lemonit.lemunidrive.logic.Paths
@@ -54,6 +57,8 @@ interface DirSource {
     suspend fun deleteInfo(paths: List<String>): DeleteInfo
     /** 复制 / 移动；转成内核传输任务时返回任务。 */
     suspend fun transfer(move: Boolean, src: String, dst: String, conflict: String): Task?
+    /** 驱动表（GET /drivers）：菜单按驱动的链接能力决定入口（docs/spec.md §8.5）。 */
+    suspend fun drivers(): List<DriverInfo> = emptyList()
 }
 
 /** 进程内内核（/api/v1）。 */
@@ -66,6 +71,7 @@ object KernelSource : DirSource {
     override suspend fun remove(path: String, permanent: Boolean) { io { remove(path, permanent) } }
     override suspend fun deleteInfo(paths: List<String>) = io { deleteInfo(paths) }
     override suspend fun transfer(move: Boolean, src: String, dst: String, conflict: String) = io { transfer(move, src, dst, conflict) }
+    override suspend fun drivers() = io { drivers() }
 }
 
 /** 进入目录时的加载阶段（docs/design.md §6）。 */
@@ -223,6 +229,7 @@ class BrowserPane internal constructor(private val ws: Workspace, initialPath: S
                 if (my != gen) return@launch
                 raw = page.items
                 next = page.next
+                ws.noteRemoteStorages(page.items)
                 ws.cache.put(p, page.items, page.next)
                 selected.retainAll(page.items.map { it.path }.toSet())
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -384,6 +391,46 @@ class Workspace(
 
     fun driverOf(storage: String): String = storages.firstOrNull { it.name == storage }?.driver.orEmpty()
 
+    /** 驱动 ID → 链接能力；null 表示还没读到或旧服务器（见 [LinkCaps.table]）。 */
+    var linkTable by mutableStateOf<Map<String, Set<String>>?>(null)
+        private set
+
+    /** 远程服务器下各存储在远程那边的驱动 ID（键 /远程服务器名/存储名）。 */
+    val remoteDrivers = mutableStateMapOf<String, String>()
+
+    /** 列出过远程服务器这一层时记下其中存储的驱动。 */
+    fun noteRemoteStorages(items: List<Entry>) {
+        for (e in items) {
+            if (e.kind == "storage" && e.driver.isNotEmpty() && Paths.normalize(e.path).trim('/').count { it == '/' } == 1) {
+                remoteDrivers[Paths.normalize(e.path)] = e.driver
+            }
+        }
+    }
+
+    /** 路径所在存储的链接能力（远程服务器下的存储按远程那边的驱动 ID 查驱动表）。 */
+    fun linkCaps(path: String): LinkCaps.Caps = LinkCaps.of(LinkCaps.driverFor(path, storages, remoteDrivers), linkTable)
+
+    /** 「我的分享」入口是否显示。 */
+    val showMyShares: Boolean get() = LinkCaps.showMyShares(storages, linkTable)
+
+    /** 路径在远程服务器下、还不知道那个存储的驱动时，列一次远程服务器这一层。 */
+    suspend fun ensureRemoteDriver(path: String) {
+        val key = LinkCaps.remoteKey(path, storages) ?: return
+        if (key in remoteDrivers) return
+        runCatching { source.list(Paths.parent(key), null, false).items }.getOrNull()?.let { noteRemoteStorages(it) }
+    }
+
+    private var driversLoaded = false
+
+    private fun loadDrivers() {
+        if (driversLoaded) return
+        driversLoaded = true
+        scope.launch {
+            val d = runCatching { source.drivers() }.getOrNull()
+            if (d == null) driversLoaded = false else linkTable = LinkCaps.table(d)
+        }
+    }
+
     fun focus(i: Int) {
         if (i in panes.indices && i != focused) {
             focused = i
@@ -397,6 +444,7 @@ class Workspace(
             try {
                 val list = source.list("/", null, refresh).items.filter { it.isStorage }
                 storages = list
+                loadDrivers()
                 storagesError = null
                 storagesLoaded = true
                 // 窗格还没进任何存储，或所在存储已经没了：进第一个存储上次打开的目录

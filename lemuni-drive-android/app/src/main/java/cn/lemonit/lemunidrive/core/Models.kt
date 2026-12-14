@@ -109,6 +109,11 @@ data class DriverInfo(
     val hidden: Boolean,
     /** 存放账号显示名的配置键（from_auth 的非密钥字段）；空表示驱动给不出账号名，界面只显示「已登录」。 */
     val accountField: String = "",
+    /**
+     * 链接能力（docs/spec.md §8.5）：share（原生分享）、public_link（访问链接）。
+     * 为 null 表示接口没有这个字段（旧服务器），界面保持原来的行为。
+     */
+    val links: List<String>? = null,
 ) {
     fun name(zh: Boolean) = if (zh) name else nameEn.ifEmpty { name }
 
@@ -120,6 +125,8 @@ data class DriverInfo(
                 AuthInfo(it["modes"].strings, it["mode_field"].str, it["webview_modes"].strings, it["mode_actions"].obj.mapValues { a -> a.value.str })
             },
             adminOnly = j["admin_only"].bool, hidden = j["hidden"].bool, accountField = j["account_field"].str,
+            // 内核对没有链接能力的驱动省略 links（omitempty）：只要表里有任何驱动带了 links，就说明是新内核，见 LinkCaps.table
+            links = (j["links"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.strOrNull },
         )
     }
 }
