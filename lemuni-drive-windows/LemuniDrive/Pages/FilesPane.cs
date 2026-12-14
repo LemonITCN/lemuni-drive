@@ -340,6 +340,7 @@ internal sealed class FilesPane : Border
                 hasData = true;
                 if (q.Length == 0) DirCache[CacheKey(p)] = (items, more);
                 while (DirCache.Count > 300) DirCache.Remove(DirCache.Keys.First());
+                if (q.Length == 0) LinkCaps.Note(p, items);
             }
             catch (Exception e) when (gen == generation)
             {
@@ -355,6 +356,7 @@ internal sealed class FilesPane : Border
             slowTimer?.Stop();
             Render();
             if (Browse.Depth(p) >= 1) _ = LoadQuota(p, gen);
+            if (Browse.Depth(p) >= 2) _ = LearnRemoteDriver(p);
         });
     }
 
@@ -377,6 +379,19 @@ internal sealed class FilesPane : Border
             if (list.Count >= 5000 && cursor.Length > 0) return (list, true);
         } while (!string.IsNullOrEmpty(cursor));
         return (list, false);
+    }
+
+    /// <summary>
+    /// 远程服务器下的存储（/服务器/存储/…）：菜单要按它在服务器那边的驱动决定访问链接与分享入口（docs/spec.md §8.5）。
+    /// 直接进到深层目录时还没列过 /服务器，这里补列一次记下各存储的驱动。
+    /// </summary>
+    private async Task LearnRemoteDriver(string p)
+    {
+        var server = Browse.StorageRoot(p);
+        var root = AppState.RootEntries.FirstOrDefault(e => e.Str("name") == Browse.StorageOf(p));
+        if (LinkCaps.DriverOf(p) != null || root?.Str("kind") != "remote") return;
+        try { LinkCaps.Note(server, await Api.Items("/fs/list", Api.Q("path", server, "limit", "1000"))); }
+        catch (Exception e) { Log.Info($"读取远程服务器 {server} 的存储列表失败：{e.Message}"); }
     }
 
     private async Task LoadQuota(string p, int gen)
@@ -895,6 +910,9 @@ internal sealed class FilesPane : Border
     /// <summary>能复制 / 移动 / 删除的条目（根目录的存储、远程服务器不算）</summary>
     private static List<JObj> Movable(IEnumerable<JObj> items) => items.Where(x => x.Str("kind").Length == 0).ToList();
 
+    /// <summary>自测：某个选择的右键菜单</summary>
+    public IEnumerable<MenuSpec?> MenuForTest(List<JObj> sel) => Menu(sel);
+
     private IEnumerable<MenuSpec?> Menu(List<JObj> sel)
     {
         var inStorage = Browse.Depth(path) >= 1 && query.Length == 0;
@@ -925,6 +943,8 @@ internal sealed class FilesPane : Border
         }
         var files = sel;
         var single = files.Count == 1 ? files[0] : null;
+        var share = files.All(f => LinkCaps.For(f.Str("path"), AppState.Drivers).Share);
+        var pub = single != null && LinkCaps.For(single.Str("path"), AppState.Drivers).Public;
         return new MenuSpec?[]
         {
             single != null ? new MenuSpec(L.T("files.open"), () => Open(single), "open", "Enter") : null,
@@ -941,7 +961,10 @@ internal sealed class FilesPane : Border
             new(L.T("files.move_to"), () => Transfer(files, true), "move"),
             new(L.T("files.copy_path"), () => CopyPath(files), "link", "Ctrl+Alt+C"),
             MenuSpec.Sep,
-            new(L.T("files.share"), () => ShareDialog.Open(files.Select(f => f.Str("path")).ToList()), "share"),
+            // 访问链接与分享按驱动声明的能力出现（docs/spec.md §8.5 第 4 条）；访问链接只对单个文件或单个目录
+            pub && !single!.Bool("is_dir") ? new MenuSpec(L.T("link.menu_create"), () => PublicLinkDialog.Open(single), "link") : null,
+            pub && single!.Bool("is_dir") ? new MenuSpec(L.T("link.menu_export"), () => ExportLinksDialog.Open(single), "export") : null,
+            share ? new MenuSpec(L.T("files.share"), () => ShareDialog.Open(files.Select(f => f.Str("path")).ToList()), "share") : null,
             single != null ? new MenuSpec(L.T("files.get_info"), () => InfoDialog.Open(single), "info") : null,
             MenuSpec.Sep,
             new(L.T("files.delete"), () => Delete(files), "delete", "Delete", Danger: true),
