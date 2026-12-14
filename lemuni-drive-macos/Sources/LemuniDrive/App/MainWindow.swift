@@ -330,7 +330,7 @@ final class ContentController: NSViewController {
         if let v = st.updateVersion, !st.needsRestart, !App.selftest {
             views.append(Banner(symbol: "arrow.down.circle", text: tr("banner.update", ["v": v]), tint: .controlAccentColor, button: tr("banner.update_view")) {
                 AppState.shared.dismissUpdate()
-                App.delegate?.showSettings("about")
+                UpdateSheet.open(check: false, in: App.mainWindow)
             })
         }
         banners.setViews(views, in: .top)

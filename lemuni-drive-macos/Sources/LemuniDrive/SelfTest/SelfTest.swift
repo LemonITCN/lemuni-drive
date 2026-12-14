@@ -348,6 +348,7 @@ enum SelfTest {
         await clipboardCheck()
         await shareDialogs()
         await linkTests(w: w, frame: frame)
+        await updateDialogs()
         await page("transfers", name: "06-transfers")
         await page("trash", name: "07-trash")
         await page("jobs", name: "08-jobs")
