@@ -71,6 +71,15 @@ export function formatFullTime(s: string | undefined | null): string {
     pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 }
 
+/** 精确到分钟的完整时间（2026-12-14 15:40）。 */
+export function formatMinuteTime(s: string | undefined | null): string {
+  const d = parseTime(s);
+  if (d === null) {
+    return '—';
+  }
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
 export function timeValue(s: string | undefined | null): number {
   const d = parseTime(s);
   return d === null ? 0 : d.getTime();

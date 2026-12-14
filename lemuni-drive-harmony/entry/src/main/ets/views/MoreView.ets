@@ -1,6 +1,7 @@
 import { app, PageId } from '../model/AppModel';
 import { t } from '../core/I18n';
 import { StorageInfo } from '../core/Types';
+import { hasShareStorages } from '../core/PublicLink';
 import { theme, Type } from '../theme/Theme';
 import { Icons } from '../theme/Icons';
 import { ListRow, PageHeader } from '../components/Controls';
@@ -52,7 +53,11 @@ export struct MoreView {
   private groups(): SettingsGroup[] {
     const all = settingsItems();
     const pick = (pages: string[]): SettingsItem[] => all.filter((it: SettingsItem) => pages.includes(it.page));
+    // 我的分享（spec §8.5）：手机上放在设置首页最上面，只有存在声明了原生分享的存储时才有
+    const activity: SettingsItem[] = hasShareStorages(app.drivers, app.storages) ?
+      [new SettingsItem(PageId.SHARES, t('nav.shares'), Icons.share)] : [];
     return [
+      new SettingsGroup('activity', activity),
       new SettingsGroup('storage', pick([PageId.STORAGES, PageId.REMOTES])),
       new SettingsGroup('service', pick([PageId.SERVER, PageId.TOKENS])),
       new SettingsGroup('app', pick([PageId.SETTINGS, PageId.ABOUT])),
@@ -84,7 +89,13 @@ export struct MoreView {
                 }
                 ListRow({
                   icon: it.icon, iconColor: theme.c.accent, title: it.label, trailing: this.subtitle(it.page), chevron: true,
-                  onTap: () => app.openSettings(it.page)
+                  onTap: () => {
+                    if (it.page === PageId.SHARES) {
+                      app.go(PageId.SHARES, true);
+                    } else {
+                      app.openSettings(it.page);
+                    }
+                  }
                 })
               }, (it: SettingsItem) => it.page)
             }

@@ -11,6 +11,7 @@ import { PreviewView } from './PreviewView';
 import { DirPicker } from './DirPicker';
 import { PropertiesSheet } from './PropertiesSheet';
 import { ShareLinkSheet } from './ShareLinkSheet';
+import { PublicLinkSheet } from './PublicLinkSheet';
 import { PaneView } from './PaneView';
 import { filesUi, finishPick } from './FileOps';
 import { transfers } from '../../model/Transfers';
@@ -221,6 +222,11 @@ export struct FilesView {
       if (filesUi.shareItems.length > 0) {
         ShareLinkSheet({ entries: filesUi.shareItems, onClose: () => {
           filesUi.shareItems = [];
+        } })
+      }
+      if (filesUi.publicLink !== null) {
+        PublicLinkSheet({ st: filesUi.publicLink, onClose: () => {
+          filesUi.publicLink = null;
         } })
       }
     }

@@ -471,6 +471,8 @@ export class SegOption {
 export struct Segmented {
   @Param @Require options: SegOption[];
   @Param selected: string = '';
+  /** 置灰、不能选的项 */
+  @Param disabled: string[] = [];
   @Event onSelect: (v: string) => void = () => {};
 
   build() {
@@ -479,14 +481,20 @@ export struct Segmented {
         Text(o.label)
           .fontSize(Type.footnote)
           .fontWeight(o.value === this.selected ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(o.value === this.selected ? theme.c.text : theme.c.text2)
+          .fontColor(this.disabled.includes(o.value) ? theme.c.text3 :
+            (o.value === this.selected ? theme.c.text : theme.c.text2))
+          .opacity(this.disabled.includes(o.value) ? 0.6 : 1)
           .padding({ left: 12, right: 12 })
           .height(30)
           .borderRadius(7)
           .backgroundColor(o.value === this.selected ? theme.c.surface : Color.Transparent)
           .shadow(o.value === this.selected ? { radius: 2, color: theme.c.shadow, offsetY: 1 } : { radius: 0, color: Color.Transparent })
-          .onClick(() => this.onSelect(o.value))
-      }, (o: SegOption) => o.value)
+          .onClick(() => {
+            if (!this.disabled.includes(o.value)) {
+              this.onSelect(o.value);
+            }
+          })
+      }, (o: SegOption) => o.value + (this.disabled.includes(o.value) ? ':x' : ''))
     }
     .padding(2)
     .borderRadius(9)

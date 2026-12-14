@@ -65,7 +65,7 @@ function compile(rel) {
   fs.writeFileSync(dst, out.outputText);
 }
 ['core/DriverForm.ets', 'core/WebLogin.ets', 'core/Format.ets', 'core/I18n.ets', 'core/Strings.ets', 'core/Types.ets',
-  'core/Browse.ets', 'core/ShareTree.ets', 'core/DeleteChoice.ets', 'core/Play.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
+  'core/Browse.ets', 'core/ShareTree.ets', 'core/DeleteChoice.ets', 'core/Play.ets', 'core/PublicLink.ets', 'theme/Icons.ets', 'theme/Theme.ets'].forEach(compile);
 const req = (rel) => require(path.join(OUT, rel));
 const DF = req('core/DriverForm.js');
 const WL = req('core/WebLogin.js');
@@ -76,6 +76,7 @@ const ST = req('core/ShareTree.js');
 const DC = req('core/DeleteChoice.js');
 const I18N = req('core/I18n.js');
 const PL = req('core/Play.js');
+const PLK = req('core/PublicLink.js');
 
 // ---- 用例 ----
 let passed = 0;
@@ -707,6 +708,125 @@ test('在线播放：时间与倍速文字', () => {
   assert.equal(PL.speedLabel(1), '1.0x');
   assert.equal(PL.speedLabel(0.75), '0.75x');
   assert.deepEqual(PL.SPEEDS, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
+});
+
+// ---- 访问链接与我的分享（spec §8.5） ----
+
+const drv = (id, links) => (links === undefined ? { id, name: id } : { id, name: id, links });
+
+test('访问链接：菜单入口按驱动的 links 决定，旧服务器保持「分享…」总显示', () => {
+  const ds = [drv('cos', ['public_link']), drv('baidu', ['share']), drv('webdav')];
+  assert.deepEqual({ ...PLK.linkMenu(ds, 'cos', true) }, { share: false, publicLink: true });
+  assert.deepEqual({ ...PLK.linkMenu(ds, 'cos', false) }, { share: false, publicLink: false });
+  assert.deepEqual({ ...PLK.linkMenu(ds, 'baidu', true) }, { share: true, publicLink: false });
+  assert.deepEqual({ ...PLK.linkMenu(ds, 'webdav', true) }, { share: false, publicLink: false });
+  assert.deepEqual({ ...PLK.linkMenu(ds, '', true) }, { share: false, publicLink: false });
+  const old = [drv('cos'), drv('baidu')];
+  assert.deepEqual({ ...PLK.linkMenu(old, 'cos', true) }, { share: true, publicLink: false });
+  assert.deepEqual({ ...PLK.linkMenu([], 'cos', true) }, { share: true, publicLink: false });
+});
+
+test('访问链接：存储根路径（本机 / 远程服务器）与驱动', () => {
+  assert.equal(PLK.storageRootOf('/桶/a/b.txt', ['公司']), '/桶');
+  assert.equal(PLK.storageRootOf('/公司/腾讯云/a.txt', ['公司']), '/公司/腾讯云');
+  assert.equal(PLK.storageRootOf('/公司', ['公司']), '');
+  assert.equal(PLK.storageRootOf('/', []), '');
+  const sts = [{ id: 1, name: '桶', driver: 'cos' }, { id: 2, name: '腾讯云', driver: 'lemuni', remote_id: 3 }];
+  assert.equal(PLK.localDriverOf('/桶', sts), 'cos');
+  assert.equal(PLK.localDriverOf('/腾讯云', sts), '');
+  const ds = [drv('cos', ['public_link']), drv('baidu', ['share'])];
+  assert.equal(PLK.hasShareStorages(ds, sts), false);
+  assert.equal(PLK.hasShareStorages(ds, sts.concat([{ id: 4, name: '百度', driver: 'baidu' }])), true);
+  assert.equal(PLK.hasShareStorages(ds, [{ id: 4, name: '百度', driver: 'baidu', disabled: true }]), false);
+  assert.equal(PLK.hasShareStorages([drv('baidu')], [{ id: 4, name: '百度', driver: 'baidu' }]), false);
+});
+
+test('访问链接：有效期档位按上限过滤、默认 1 小时、文字', () => {
+  I18N.i18nState.apply('zh');
+  assert.equal(PLK.expiryPresets(0).length, 9);
+  assert.deepEqual(PLK.expiryPresets(7 * 86400), [600, 1800, 3600, 7200, 43200, 86400, 604800]);
+  assert.equal(PLK.durationLabel(600), '10 分钟');
+  assert.equal(PLK.durationLabel(3600), '1 小时');
+  assert.equal(PLK.durationLabel(604800), '7 天');
+  assert.equal(PLK.durationLabel(365 * 86400), '1 年');
+  I18N.i18nState.apply('en');
+  assert.equal(PLK.durationLabel(3600), '1 hour');
+  assert.equal(PLK.durationLabel(7200), '2 hours');
+  I18N.i18nState.apply('zh');
+  const c = PLK.decodeExpiry('', 0);
+  assert.equal(c.preset, '3600');
+});
+
+test('访问链接：自定义有效期校验与上次选择的保存格式', () => {
+  I18N.i18nState.apply('zh');
+  const c = new PLK.ExpiryChoice();
+  c.preset = 'custom';
+  c.amount = '40';
+  c.unit = 'm';
+  assert.equal(PLK.expirySeconds(c), 2400);
+  assert.equal(PLK.expiryError(c, 0), '');
+  c.amount = '8';
+  c.unit = 'd';
+  assert.equal(PLK.expiryError(c, 7 * 86400), '最长 7 天');
+  c.amount = '0';
+  assert.equal(PLK.expiryError(c, 0), '请输入有效期（正整数）');
+  c.amount = '1.5';
+  assert.equal(PLK.expirySeconds(c), 0);
+  c.amount = '90';
+  c.unit = 'm';
+  assert.equal(PLK.encodeExpiry(c), 'c:90:m');
+  const back = PLK.decodeExpiry('c:90:m', 0);
+  assert.equal(back.preset, 'custom');
+  assert.equal(back.amount, '90');
+  assert.equal(back.unit, 'm');
+  // 上次选了 30 天，这个存储最长 7 天：回到默认
+  assert.equal(PLK.decodeExpiry('2592000', 7 * 86400).preset, '3600');
+  assert.equal(PLK.decodeExpiry('2592000', 0).preset, '2592000');
+  assert.equal(PLK.decodeExpiry('坏数据', 0).preset, '3600');
+  assert.equal(PLK.decodeExpiry('c:x:m', 0).preset, '3600');
+});
+
+test('访问链接：默认域名与链接类型、不可签名域名、私有读警告', () => {
+  I18N.i18nState.apply('zh');
+  const info = {
+    public: true,
+    domains: [{ host: 'a.cos.ap-guangzhou.myqcloud.com', kind: 'default', signable: true, default: true },
+      { host: 'cdn.example.com', kind: 'cdn', signable: false }],
+  };
+  assert.equal(PLK.defaultDomain(info), 'a.cos.ap-guangzhou.myqcloud.com');
+  assert.equal(PLK.defaultSigned(info, 'a.cos.ap-guangzhou.myqcloud.com'), false);
+  assert.equal(PLK.defaultSigned({ ...info, public: false }, 'a.cos.ap-guangzhou.myqcloud.com'), true);
+  assert.equal(PLK.defaultSigned({ ...info, public: null }, 'a.cos.ap-guangzhou.myqcloud.com'), true);
+  assert.equal(PLK.defaultSigned({ ...info, public: false }, 'cdn.example.com'), false);
+  assert.equal(PLK.domainSignable(info, 'cdn.example.com'), false);
+  assert.equal(PLK.domainLabel(info.domains[1]), 'CDN 加速域名 · cdn.example.com');
+  assert.equal(PLK.defaultDomain({ domains: [{ host: 'x' }, { host: 'y' }] }), 'x');
+  assert.equal(PLK.accessState(true), 'public');
+  assert.equal(PLK.accessState(false), 'private');
+  assert.equal(PLK.accessState(null), 'unknown');
+  assert.equal(PLK.unsignedPrivate(false, false), true);
+  assert.equal(PLK.unsignedPrivate(false, null), false);
+  assert.equal(PLK.unsignedPrivate(true, false), false);
+});
+
+test('访问链接：导出文件名取 Content-Disposition，不安全字符替换', () => {
+  assert.equal(PLK.dispositionName("attachment; filename=\"a-links.txt\"; filename*=UTF-8''%E7%85%A7%E7%89%87-links.csv", 'x'), '照片-links.csv');
+  assert.equal(PLK.dispositionName('attachment; filename="a-links.txt"', 'x'), 'a-links.txt');
+  assert.equal(PLK.dispositionName('attachment; filename="../b.txt"', 'x'), '.._b.txt');
+  assert.equal(PLK.dispositionName('', 'x.txt'), 'x.txt');
+  assert.equal(PLK.exportFileName('/桶/照片', 'csv'), '照片-links.csv');
+  assert.equal(PLK.exportFileName('/', 'txt'), 'links-links.txt');
+});
+
+test('我的分享：名称、复制文案、永久有效', () => {
+  I18N.i18nState.apply('zh');
+  assert.equal(PLK.shareTitle({ paths: ['/百度/a/报告.pdf'] }), '报告.pdf');
+  assert.equal(PLK.shareTitle({ paths: ['/百度/a/报告.pdf', '/百度/a/b'] }), '报告.pdf 等 2 项');
+  assert.equal(PLK.shareCopyText({ url: 'https://pan.baidu.com/s/1x', password: 'ab12' }), '链接：https://pan.baidu.com/s/1x 提取码：ab12');
+  assert.equal(PLK.shareCopyText({ url: 'https://pan.baidu.com/s/1x' }), 'https://pan.baidu.com/s/1x');
+  assert.equal(PLK.shareForever(undefined), true);
+  assert.equal(PLK.shareForever('0001-01-01T00:00:00Z'), true);
+  assert.equal(PLK.shareForever('2026-12-21T08:00:00Z'), false);
 });
 
 if (failed.length > 0) {

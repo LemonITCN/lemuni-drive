@@ -7,6 +7,7 @@ import { t } from '../../core/I18n';
 import { Entry, StorageInfo } from '../../core/Types';
 import { Icons } from '../../theme/Icons';
 import { storageMenuItems } from '../storages/StorageRequests';
+import { linkMenuFor, PublicLinkState } from '../../model/PublicLinks';
 
 /** 文件页上层面板的状态（预览、在线播放、复制到 / 移动到、属性、分享链接）；播放窗口在应用根（Index）弹出，其余由 FilesView 弹出。 */
 @ObservedV2
@@ -22,6 +23,8 @@ export class FilesUi {
   @Trace pickStart: string = '/';
   @Trace props: Entry | null = null;
   @Trace shareItems: Entry[] = [];
+  /** 「生成访问链接」/「导出访问链接」对话框 */
+  @Trace publicLink: PublicLinkState | null = null;
 
   /** 返回键：先关面板。 */
   back(): boolean {
@@ -46,6 +49,10 @@ export class FilesUi {
     }
     if (this.shareItems.length > 0) {
       this.shareItems = [];
+      return true;
+    }
+    if (this.publicLink !== null) {
+      this.publicLink = null;
       return true;
     }
     return false;
@@ -182,14 +189,18 @@ export function storageMenu(name: string, kind: string): void {
   app.showMenu(name, items);
 }
 
-/** 条目的操作菜单（「更多」按钮、长按、右键）。 */
-export function entryMenu(p: Pane, e: Entry): void {
+/**
+ * 条目的操作菜单（「更多」按钮、长按、右键）。链接入口按驱动声明的能力（spec §8.5）：
+ * public_link → 文件「生成访问链接…」、目录「导出访问链接…」（只对单个条目）；share → 「分享…」。
+ */
+export async function entryMenu(p: Pane, e: Entry): Promise<void> {
   if (e.kind === 'storage' || e.kind === 'remote') {
     storageMenu(e.name, e.kind);
     return;
   }
   // 右键已选中的条目之一：对整个选择操作
   const group = p.selecting && p.isSelected(e.path) && p.selected.length > 1 ? p.selectedEntries() : [e];
+  const links = await linkMenuFor(e.path, group.length === 1);
   const items: MenuItem[] = [];
   if (group.length === 1) {
     if (e.is_dir) {
@@ -222,9 +233,16 @@ export function entryMenu(p: Pane, e: Entry): void {
   if (group.some((x: Entry) => !x.is_dir)) {
     items.push(new MenuItem(t('files.shareToApp'), Icons.share, () => shareFiles(group)));
   }
-  items.push(new MenuItem(t('files.shareLink'), Icons.globe, () => {
-    filesUi.shareItems = group;
-  }));
+  if (links.publicLink) {
+    items.push(new MenuItem(e.is_dir ? t('plink.exportMenu') : t('plink.menu'), Icons.link, () => {
+      filesUi.publicLink = new PublicLinkState(e, e.is_dir);
+    }));
+  }
+  if (links.share) {
+    items.push(new MenuItem(t('files.shareLink'), Icons.globe, () => {
+      filesUi.shareItems = group;
+    }));
+  }
   if (group.length === 1) {
     items.push(new MenuItem(t('files.rename'), Icons.edit, () => renameEntry(p, e)));
   }

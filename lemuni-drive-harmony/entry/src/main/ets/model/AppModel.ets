@@ -23,6 +23,8 @@ export enum PageId {
   FILES = 'files',
   TRANSFERS = 'transfers',
   TRASH = 'trash',
+  /** 我的分享（spec §8.5） */
+  SHARES = 'shares',
   STORAGES = 'storages',
   REMOTES = 'remotes',
   TOKENS = 'tokens',
@@ -39,7 +41,7 @@ export const SETTINGS_PAGES: string[] = [PageId.SETTINGS, PageId.APPEARANCE, Pag
   PageId.ABOUT];
 
 /** 主界面的页。 */
-export const MAIN_PAGES: string[] = [PageId.FILES, PageId.TRANSFERS, PageId.TRASH];
+export const MAIN_PAGES: string[] = [PageId.FILES, PageId.TRANSFERS, PageId.TRASH, PageId.SHARES];
 
 /** 从侧栏、文件页等处发起的存储操作（添加 / 编辑 / 重新登录），由 Shell 统一弹出对应面板。 */
 export class StorageReq {
@@ -456,6 +458,7 @@ export class AppModel {
     this.drivers = [];
     this.storages = [];
     this.refreshStorages();
+    this.loadDrivers().catch(() => {});
     this.openSettings(r === null ? PageId.REMOTES : PageId.STORAGES);
   }
 
