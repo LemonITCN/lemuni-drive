@@ -2,11 +2,12 @@
 // 只在 vite dev 中生效（apply: 'serve'），vite.config.ts 只在 LEMUNI_MOCK=1 时加载，不会进入构建产物。
 // 数据全部在内存里，重启 dev server 即复原。两步验证码任意 6 位数字都通过；初始化令牌为 mock-setup-token。
 // LEMUNI_MOCK_OWNER=1 时模拟本机所有者（免登录，便于离屏截图自测）。「nas-webdav/照片」故意慢 1.5 秒，用来看加载骨架。
-// 打开分享链接（/shares/*）的固定数据在 mock/shares.ts。
+// 打开分享链接（/shares/*）的固定数据在 mock/shares.ts；访问链接（/fs/public-link*）与「我的分享」在 mock/publicLinks.ts。
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { handleShares } from './shares'
+import { exportText, listShares, makeLink, resolve as resolveLink, seedShares, type MockShare } from './publicLinks'
 
 type Json = Record<string, any>
 
@@ -41,6 +42,7 @@ const state = {
   remotes: [] as Json[],
   tokens: [] as Json[],
   audit: [] as Json[],
+  shares: [] as MockShare[],
   uploads: new Map<string, { path: string; size: number; offset: number; chunks: Buffer[]; conflict: string }>(),
   logins: new Map<string, { started: number; storageId: number; driver: string }>(),
   server: { enabled: true, running: true, listen: '127.0.0.1:7800', public_url: '', trusted_proxies: [] as string[], allow_plain_http: false, private_only: true, can_toggle: true },
@@ -50,6 +52,13 @@ const state = {
   } as Json,
   sseClients: new Set<ServerResponse>(),
   seq: 1,
+}
+
+/** 对象存储的「访问域名」配置项（objfs.LinkDomainsField，docs/spec.md §8.5）。 */
+const linkDomainsField = {
+  key: 'link_domains', label: '访问域名', label_en: 'Access domains', type: 'textarea', advanced: true, placeholder: 'https://files.example.com',
+  help: '生成访问链接时可选的其他域名，每行一个（例如 CDN 或自定义域名）。自动发现不到的域名在这里补充。',
+  help_en: 'Extra domains offered when creating access links, one per line (for example a CDN or custom domain) that cannot be discovered automatically.',
 }
 
 const drivers: Json[] = [
@@ -70,7 +79,9 @@ const drivers: Json[] = [
       { key: 'prefix', label: '根前缀', label_en: 'Root prefix', type: 'text', advanced: true, help: '只使用存储桶里这个前缀下的对象', help_en: 'Only use objects under this prefix' },
       { key: 'path_style', label: '路径风格访问', label_en: 'Path-style access', type: 'bool', advanced: true, default: false },
       { key: 'part_size_mb', label: '分片大小（MB）', label_en: 'Part size (MB)', type: 'number', advanced: true, default: 16 },
+      linkDomainsField,
     ],
+    links: ['public_link'],
   },
   {
     id: 'oss', name: '阿里云 OSS', name_en: 'Alibaba Cloud OSS', group: 'object', network: true, icon: 'oss',
@@ -80,16 +91,19 @@ const drivers: Json[] = [
       { key: 'access_key_id', label: 'AccessKey ID', label_en: 'AccessKey ID', type: 'text', required: true },
       { key: 'access_key_secret', label: 'AccessKey Secret', label_en: 'AccessKey Secret', type: 'password', secret: true, required: true },
       { key: 'internal', label: '使用内网端点', label_en: 'Use internal endpoint', type: 'bool', advanced: true },
+      linkDomainsField,
     ],
+    links: ['public_link'],
   },
   { id: 'cos', name: '腾讯云 COS', name_en: 'Tencent Cloud COS', group: 'object', network: true, icon: 'cos', fields: [
     { key: 'region', label: '地域', label_en: 'Region', type: 'text', required: true, placeholder: 'ap-guangzhou', endpoint: true },
     { key: 'bucket', label: '存储桶', label_en: 'Bucket', type: 'text', required: true, placeholder: 'name-1250000000', endpoint: true },
     { key: 'secret_id', label: 'SecretId', label_en: 'SecretId', type: 'text', required: true },
     { key: 'secret_key', label: 'SecretKey', label_en: 'SecretKey', type: 'password', secret: true, required: true },
-  ] },
+    linkDomainsField,
+  ], links: ['public_link'] },
   {
-    id: 'baidu', name: '百度网盘', name_en: 'Baidu Netdisk', group: 'netdisk', network: true, icon: 'baidu', account_field: 'username',
+    id: 'baidu', links: ['share'], name: '百度网盘', name_en: 'Baidu Netdisk', group: 'netdisk', network: true, icon: 'baidu', account_field: 'username',
     auth: { modes: ['web_qrcode', 'openapi_device'], mode_field: 'login_mode', mode_actions: { web_qrcode: 'qrcode', openapi_device: 'device' } },
     fields: [
       { key: 'login_mode', label: '登录方式', label_en: 'Sign-in method', type: 'select', default: 'web_qrcode', options: [
@@ -104,16 +118,17 @@ const drivers: Json[] = [
     ],
   },
   {
-    id: 'aliyundrive', name: '阿里云盘', name_en: 'Aliyun Drive', group: 'netdisk', network: true, icon: 'aliyundrive', auth: { modes: ['web_qrcode'] },
+    id: 'aliyundrive', links: ['share'], name: '阿里云盘', name_en: 'Aliyun Drive', group: 'netdisk', network: true, icon: 'aliyundrive', auth: { modes: ['web_qrcode'] },
     fields: [{ key: 'refresh_token', label: 'refresh_token', label_en: 'refresh_token', type: 'password', secret: true, from_auth: true }, { key: 'drive', label: '空间', label_en: 'Drive', type: 'select', default: 'resource', options: [{ value: 'resource', label: '资源库', label_en: 'Resources' }, { value: 'backup', label: '备份盘', label_en: 'Backup' }] }],
   },
   {
-    id: 'quark', name: '夸克网盘', name_en: 'Quark Drive', group: 'netdisk', network: true, icon: 'quark', account_field: 'nickname', auth: { modes: ['web_qrcode'] },
+    id: 'quark', links: ['share'], name: '夸克网盘', name_en: 'Quark Drive', group: 'netdisk', network: true, icon: 'quark', account_field: 'nickname', auth: { modes: ['web_qrcode'] },
     fields: [{ key: 'cookie', label: 'Cookie', label_en: 'Cookie', type: 'password', secret: true, from_auth: true }, { key: 'nickname', label: '夸克账号', label_en: 'Account', type: 'text', from_auth: true }],
   },
-  { id: 'cos_account', name: '腾讯云账号', name_en: 'Tencent Cloud account', group: 'object', network: true, icon: 'cos', fields: [
+  { id: 'cos_account', name: '腾讯云账号', name_en: 'Tencent Cloud account', group: 'object', network: true, icon: 'cos', links: ['public_link'], fields: [
     { key: 'secret_id', label: 'SecretId', label_en: 'SecretId', type: 'text', required: true },
     { key: 'secret_key', label: 'SecretKey', label_en: 'SecretKey', type: 'password', secret: true, required: true },
+    linkDomainsField,
   ] },
   { id: 'webdav', name: 'WebDAV', name_en: 'WebDAV', group: 'protocol', network: true, icon: 'webdav', fields: [
     { key: 'url', label: '地址', label_en: 'URL', type: 'text', required: true, endpoint: true, placeholder: 'https://dav.jianguoyun.com/dav/' },
@@ -129,7 +144,7 @@ const drivers: Json[] = [
     { key: 'private_key', label: '私钥', label_en: 'Private key', type: 'textarea', secret: true, show_if: { auth: 'key' } },
     { key: 'root', label: '根目录', label_en: 'Root', type: 'path', default: '/', advanced: true },
   ] },
-  { id: 'lemuni', name: 'LemuniDrive 服务器', name_en: 'LemuniDrive server', group: 'lemuni', network: true, icon: 'lemuni', hidden: true, fields: [] },
+  { id: 'lemuni', name: 'LemuniDrive 服务器', name_en: 'LemuniDrive server', group: 'lemuni', network: true, icon: 'lemuni', hidden: true, fields: [], links: ['share'] },
 ]
 
 function seed() {
@@ -185,6 +200,7 @@ function seed() {
   add('/nas-webdav/文档/说明.txt', false, 0, '说明')
   add('/nas-webdav/文档/.DS_Store', false, 6148)
   for (let i = 1; i <= 30; i++) add(`/nas-webdav/照片/IMG_${String(1000 + i)}.jpg`, false, 2_000_000 + i * 1000)
+  state.shares = seedShares()
   state.remotes = [{ id: 1, name: 'home-server', url: 'https://drive.example.com', username: 'admin', status: 'ok', is_admin: true, created: now(), last_seen: now() }]
   add('/home-server', true)
   add('/home-server/s3-backup', true)
@@ -635,7 +651,69 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (p === '/shares' && m === 'POST') {
     const b = await json(req)
     if (!String(b.paths?.[0] || '').startsWith('/百度网盘')) return fail(res, 400, 'not_supported', '该存储不支持原生分享')
-    return send(res, 200, { id: id(), url: 'https://pan.baidu.com/s/1mock', password: b.password || 'ab12', paths: b.paths })
+    const top = String(b.paths[0]).split('/')[1]
+    const sh: MockShare = { id: id(), url: 'https://pan.baidu.com/s/1mock' + id().slice(0, 6), password: b.password || 'ab12', paths: (b.paths as string[]).map((x) => x.slice(top.length + 1) || '/'),
+      expires: b.expires_seconds ? new Date(Date.now() + b.expires_seconds * 1000).toISOString() : undefined, created: now(), storage: top }
+    state.shares.unshift(sh)
+    audit('share.create', b.paths[0])
+    return send(res, 200, { ...sh, paths: b.paths })
+  }
+  if (p === '/shares' && m === 'GET') {
+    const shareDrivers = new Set(drivers.filter((d) => (d.links || []).includes('share')).map((d) => d.id))
+    return send(res, 200, listShares(state.shares, state.storages as { name: string; driver: string; status: string; disabled?: boolean }[], shareDrivers, q.get('storage') || undefined))
+  }
+  const shareDel = /^\/shares\/([^/]+)$/.exec(p)
+  if (shareDel && m === 'DELETE') {
+    const sid = decodeURIComponent(shareDel[1])
+    const storage = q.get('storage') || ''
+    const before = state.shares.length
+    state.shares = state.shares.filter((x) => !(x.id === sid && (!storage || x.storage === storage)))
+    if (state.shares.length === before) return fail(res, 404, 'not_found', '分享不存在')
+    audit('share.cancel', storage)
+    return send(res, 200, { ok: true })
+  }
+
+  // ---- 访问链接（mock/publicLinks.ts） ----
+  if (p.startsWith('/fs/public-link') && m === 'POST') {
+    const b = await json(req)
+    const bucketRegion = (bucket: string) => getNode('/腾讯云/' + bucket)?.extra?.region as string | undefined
+    const target = resolveLink(String(b.path || ''), bucketRegion)
+    if (!target.ok) return fail(res, target.status, target.code, target.message)
+    const n = getNode(b.path)
+    if (!n) return fail(res, 404, 'not_found', '不存在')
+    if (p === '/fs/public-link/info') return send(res, 200, target.body.info)
+    if (b.expires_seconds < 0) return fail(res, 400, 'bad_request', 'expires_seconds 不能为负数')
+    if (p === '/fs/public-link') {
+      if (n.is_dir) return fail(res, 400, 'is_dir', '目录不能生成访问链接，请用导出')
+      const r = makeLink(target.body, n.name, b)
+      if (!r.ok) return fail(res, r.status, r.code, r.message)
+      state.audit.unshift({ id: state.audit.length + 1, time: now(), user: state.user?.username || '', source: 'web', ip: '127.0.0.1', action: 'link.public', path: n.path, result: 'ok',
+        detail: JSON.stringify({ domain: r.body.domain, signed: r.body.signed, expires_seconds: b.expires_seconds || 0 }) })
+      return send(res, 200, r.body)
+    }
+    if (p === '/fs/public-link/export') {
+      if (!n.is_dir) return fail(res, 400, 'bad_request', '只能导出目录')
+      const format = b.format === 'csv' ? 'csv' : b.format === 'txt' || !b.format ? 'txt' : ''
+      if (!format) return fail(res, 400, 'bad_request', 'format 只能是 txt 或 csv')
+      const recursive = b.recursive !== false
+      const limit = Math.min(100000, Number(b.limit) > 0 ? Number(b.limit) : 100000)
+      const dir = n.path.toLowerCase()
+      const files = [...state.files.values()]
+        .filter((x) => !x.is_dir && x.path.toLowerCase().startsWith(dir + '/') && (recursive || parent(x.path).toLowerCase() === dir))
+        .sort((a, c) => a.path.localeCompare(c.path))
+        .map((x) => ({ path: x.path, name: x.name, size: x.size }))
+      const out = exportText((path) => resolveLink(path, bucketRegion), files, format, b, limit)
+      if (!out.ok) return fail(res, out.status, out.code, out.message)
+      state.audit.unshift({ id: state.audit.length + 1, time: now(), user: state.user?.username || '', source: 'web', ip: '127.0.0.1', action: 'link.public_export', path: n.path, result: 'ok',
+        detail: JSON.stringify({ count: out.body.count, signed: !!b.signed, expires_seconds: b.expires_seconds || 0 }) })
+      res.statusCode = 200
+      res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename*=utf-8''${encodeURIComponent(n.name + '-links.' + format)}`)
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-Lemuni-Count', String(out.body.count))
+      if (out.body.truncated) res.setHeader('X-Lemuni-Truncated', 'true')
+      return res.end(out.body.text)
+    }
   }
 
   // ---- 打开别人的分享链接（mock/shares.ts） ----

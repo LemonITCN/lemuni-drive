@@ -144,6 +144,11 @@ export interface DriverInfo {
   hidden?: boolean
   /** 存放账号显示名的配置键（from_auth 的非密钥字段）；界面在登录按钮旁显示「已登录：<账号>」。 */
   account_field?: string
+  /**
+   * 链接能力（docs/spec.md §8.5）：share（原生分享）、public_link（访问链接）。内核省略空值，
+   * 所以整张驱动表都没有这个字段时是旧服务器（界面保持「分享…」总显示），见 lib/linkCaps.ts。
+   */
+  links?: string[]
 }
 
 export interface StorageInfo {
@@ -226,6 +231,70 @@ export interface Share {
   expires?: string
   created?: string
   storage?: string
+}
+
+/** GET /shares（不带 storage）：遍历声明了 share 的本机存储；某个存储失败时进 errors，不影响其他存储。 */
+export interface ShareList {
+  items: Share[]
+  errors: { storage: string; code: string; message: string }[]
+}
+
+// ---- 访问链接（docs/spec.md §8.5，internal/vfs/publiclink.go） ----
+
+export type LinkDomainKind = 'default' | 'accelerate' | 'custom_origin' | 'website' | 'cdn' | 'manual'
+
+export interface LinkDomain {
+  host: string
+  scheme: string
+  kind: LinkDomainKind | string
+  signable: boolean
+  default?: boolean
+  note?: string
+  note_en?: string
+}
+
+/** POST /fs/public-link/info。public 为 null 表示判断不了；max_expires_seconds 为 0 表示不限。 */
+export interface PublicLinkInfo {
+  public: boolean | null
+  public_source?: string
+  domains: LinkDomain[]
+  max_expires_seconds: number
+  warnings?: string[]
+  warnings_en?: string[]
+}
+
+export interface PublicLinkInput {
+  path: string
+  domain?: string
+  signed: boolean
+  expires_seconds?: number
+  download?: boolean
+}
+
+/** POST /fs/public-link。expires 只在带签名时有；public 是这次顺带判断的结果。 */
+export interface PublicLinkResult {
+  url: string
+  domain: string
+  signed: boolean
+  expires?: string
+  public: boolean | null
+}
+
+export interface PublicLinkExportInput {
+  path: string
+  domain?: string
+  signed: boolean
+  expires_seconds?: number
+  format: 'txt' | 'csv'
+  recursive: boolean
+}
+
+/** 导出结果：文件内容 + 文件名 + 响应头里的数量与是否截断。 */
+export interface PublicLinkExport {
+  blob: Blob
+  filename: string
+  count: number | null
+  truncated: boolean
 }
 
 export interface Quota {

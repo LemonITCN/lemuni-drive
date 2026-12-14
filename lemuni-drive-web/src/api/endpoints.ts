@@ -2,7 +2,8 @@
 import { api, apiURL, itemsOf, request } from './client'
 import type {
   AuditEntry, AuthStep, Conflict, DeleteInfo, DriverInfo, Entry, Info, Job, JobRun, Link, LoginResult, LoginStart, McpToken, Mount, OAuthInfo, OAuthRequest,
-  OpResult, Page, PathGrant, PlayInfo, Quota, Remote, ServerStatus, SessionInfo, Settings, Share, ShareInspect, ShareInspectQuery, ShareLinkRef, ShareSaveInput,
+  OpResult, Page, PathGrant, PlayInfo, PublicLinkExport, PublicLinkExportInput, PublicLinkInfo, PublicLinkInput, PublicLinkResult, Quota, Remote, ServerStatus,
+  SessionInfo, Settings, Share, ShareInspect, ShareInspectQuery, ShareLinkRef, ShareList, ShareSaveInput,
   StorageInfo, StorageInput, Task,
   TaskSpec, TokenCreated, TokenScope, TotpSetup, TrashItem, UpdateInfo, User,
 } from './types'
@@ -29,6 +30,21 @@ export function normalizeUser(u: any): User {
 }
 function normalizeSession(x: any): SessionInfo {
   return { ...x, id: String(x.id ?? ''), user_agent: x.user_agent ?? x.ua }
+}
+
+/** 从 Content-Disposition 取文件名：优先 filename*=UTF-8''…，其次 filename="…"。 */
+export function dispositionName(h: string | null | undefined): string {
+  if (!h) return ''
+  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(h)
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''))
+    } catch {
+      /* 落到 filename= */
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]*)"|filename\s*=\s*([^;]+)/.exec(h)
+  return plain ? (plain[1] ?? plain[2] ?? '').trim() : ''
 }
 
 function page<T>(r: any): Page<T> {
@@ -126,8 +142,31 @@ export const Api = {
   writeText: (path: string, text: string) =>
     request<Entry>('PUT', '/fs/content', undefined, { query: { path, conflict: 'overwrite' }, body: new Blob([text]), headers: { 'Content-Type': 'application/octet-stream' } }),
 
+  // ---- 访问链接（对象存储，§8.5） ----
+  publicLinkInfo: async (path: string): Promise<PublicLinkInfo> => {
+    const r = await api.post<PublicLinkInfo>('/fs/public-link/info', { path })
+    return { ...r, public: typeof r?.public === 'boolean' ? r.public : null, domains: Array.isArray(r?.domains) ? r.domains : [], max_expires_seconds: Number(r?.max_expires_seconds) || 0 }
+  },
+  publicLink: (b: PublicLinkInput) => api.post<PublicLinkResult>('/fs/public-link', b),
+  /** 流式返回文本 / CSV；参数错误在写出内容之前以 JSON 报错（request 统一转成 ApiError）。 */
+  exportPublicLinks: async (b: PublicLinkExportInput): Promise<PublicLinkExport> => {
+    const res = await request<Response>('POST', '/fs/public-link/export', b, { raw: true })
+    const blob = await res.blob()
+    const count = res.headers.get('X-Lemuni-Count')
+    return {
+      blob,
+      filename: dispositionName(res.headers.get('Content-Disposition')) || `links.${b.format}`,
+      count: count != null && count !== '' && Number.isFinite(Number(count)) ? Number(count) : null,
+      truncated: res.headers.get('X-Lemuni-Truncated') === 'true',
+    }
+  },
+
   // ---- 分享 ----
-  shares: async (storage?: string) => itemsOf<Share>(await api.get('/shares', { storage })),
+  /** 不带 storage：{items, errors}；带 storage：只列这个存储（失败即报错）。兼容旧服务器直接返回数组 / 只有 items。 */
+  shares: async (storage?: string): Promise<ShareList> => {
+    const r = await api.get<any>('/shares', { storage })
+    return { items: itemsOf<Share>(r), errors: Array.isArray(r?.errors) ? r.errors : [] }
+  },
   createShare: (b: { paths: string[]; expires_seconds: number; password?: string }) => api.post<Share>('/shares', b),
   cancelShare: (id: string, storage?: string) => api.del(`/shares/${encodeURIComponent(id)}`, undefined, { query: { storage } }),
 

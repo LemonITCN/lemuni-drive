@@ -172,6 +172,77 @@ async function run(theme, locale) {
   await page.waitForSelector('[data-transfer-panel]')
   await wait(1200)
   await snap('10k-share-started')
+
+  // 11. 访问链接与我的分享（docs/spec.md §8.5）
+  const enc = (p) => p.split('/').map(encodeURIComponent).join('/')
+  const openMenu = async (dir, path, item) => {
+    await page.goto(`${BASE}/files/${enc(dir)}`)
+    await page.waitForSelector(`[data-path="${path}"]`)
+    await wait(200)
+    await page.click(`[data-path="${path}"]`, { button: 'right' })
+    await page.getByRole('menuitem', { name: item }).click()
+  }
+  const PUB = /生成访问链接|Create access link/
+  const EXP = /导出访问链接|Export access links/
+  // 11a. 公共读文件：默认不带签名
+  await openMenu('oss-prod/releases', '/oss-prod/releases/README.md', PUB)
+  await page.waitForSelector('[data-link-acl]')
+  await wait(250)
+  await snap('11a-publink-public')
+  // 11b. 改成带签名 1 小时 + 附件，生成后显示地址、过期时间与二维码
+  await page.click('[data-link-type] button[role=radio]:first-child')
+  await page.click('[data-link-generate]')
+  await page.waitForSelector('[data-link-result]')
+  await wait(200)
+  await snap('11b-publink-result')
+  // 11c. 对象私有读（与桶不一致的 warning）+ 不带签名 → 警告
+  await openMenu('oss-prod', '/oss-prod/config.json', PUB)
+  await page.waitForSelector('[data-link-acl]')
+  await page.click('[data-link-type] button[role=radio]:last-child')
+  await page.click('[data-link-generate]')
+  await page.waitForSelector('[data-link-result] [role=alert]')
+  await wait(200)
+  await snap('11c-publink-private-unsigned')
+  // 11d. 远程服务器上的 S3：最长 7 天，自定义 8 天报错
+  await openMenu('home-server/s3-backup', '/home-server/s3-backup/db-2026-12-03.sql.gz', PUB)
+  await page.waitForSelector('[data-link-acl]')
+  await page.selectOption('[data-link-expiry]', '0')
+  await page.fill('[data-link-custom]', '8')
+  await page.selectOption('[data-link-unit]', 'd')
+  await wait(200)
+  await snap('11d-publink-s3-limit')
+  await page.selectOption('[data-link-expiry]', '3600')
+  // 11e. 账号型 COS 的桶：权限未知 + 静态网站域名不可签名 + 底部 warnings
+  await openMenu(`腾讯云/site-static-1250000000`, '/腾讯云/site-static-1250000000/index.html', PUB)
+  await page.waitForSelector('[data-link-acl]')
+  await page.selectOption('[data-link-domain]', { index: 1 })
+  await wait(250)
+  await snap('11e-publink-cos-unknown')
+  // 11f. 导出访问链接（CSV），浏览器直接下载
+  await openMenu('oss-prod', '/oss-prod/releases', EXP)
+  await page.waitForSelector('[data-export-format]')
+  await page.click('[data-export-format] button[role=radio]:last-child')
+  await wait(200)
+  await snap('11f-export')
+  await page.click('[data-export-run]')
+  await page.waitForSelector('[data-export-done]')
+  await wait(200)
+  await snap('11g-export-done')
+  // 审计页：新动作 link.public / link.public_export 显示文案
+  await page.goto(`${BASE}/settings/audit`)
+  await page.waitForSelector('.ld-table tbody tr')
+  await wait(250)
+  await snap('11j-audit')
+  // 11h. 我的分享：列表 + 顶部的失败存储提示；取消分享的确认框
+  await page.goto(`${BASE}/shares`)
+  await page.waitForSelector('[data-shares-list]')
+  await wait(250)
+  await snap('11h-shares')
+  await page.locator('[data-shares-list] tbody tr').first().locator('button').last().click()
+  await page.waitForSelector('[role=alertdialog], [role=dialog]')
+  await wait(250)
+  await snap('11i-shares-cancel')
+  await page.keyboard.press('Escape')
   // 9. 手机宽度
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${BASE}/files/nas-webdav/${encodeURIComponent('文档')}`)
@@ -190,6 +261,16 @@ async function run(theme, locale) {
   await page.click('[data-share-path="/课程目录.pdf"] input[type=checkbox]')
   await wait(300)
   await snap('9-phone-share')
+  await page.goto(`${BASE}/shares`)
+  await page.waitForSelector('[data-shares-list]')
+  await wait(250)
+  await snap('9-phone-shares')
+  await openMenu('oss-prod/releases', '/oss-prod/releases/README.md', PUB)
+  await page.waitForSelector('[data-link-acl]')
+  await page.click('[data-link-generate]')
+  await page.waitForSelector('[data-link-result]')
+  await wait(250)
+  await snap('9-phone-publink')
   await ctx.close()
 }
 

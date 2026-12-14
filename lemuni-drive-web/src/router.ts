@@ -30,6 +30,7 @@ export const router = createRouter({
         { path: 'transfers', name: 'transfers', component: () => import('@/views/TransfersView.vue') },
         { path: 'trash', name: 'trash', component: () => import('@/views/TrashView.vue') },
         { path: 'jobs', name: 'jobs', component: () => import('@/views/JobsView.vue') },
+        { path: 'shares', name: 'shares', component: () => import('@/views/SharesView.vue') },
         // 设置页（docs/desktop.md §6.1）：管理功能都收在这里，主导航只留文件、传输、回收站、定时任务
         {
           path: 'settings',
