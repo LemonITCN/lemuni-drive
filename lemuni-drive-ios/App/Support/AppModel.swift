@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     /// 各存储的容量（/quota）与账号型存储的桶数，侧栏卡片用；键为存储名。
     @Published var quotas: [String: JSON] = [:]
     @Published var bucketCounts: [String: Int] = [:]
+    /// 远程服务器名 → 服务器上的存储条目（/<服务器> 的列表，含远程驱动 ID；决定文件菜单里的链接入口）。
+    @Published var remoteStorages: [String: [JSON]] = [:]
     @Published var tasks: [JSON] = []
     @Published var server: JSON = .null
     @Published var eventsConnected = false

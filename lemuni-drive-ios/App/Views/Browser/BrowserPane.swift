@@ -62,6 +62,8 @@ struct BrowserPane: View {
     @State private var picking: PickAction?
     @State private var infoEntry: JSON?
     @State private var shareLinkPaths: [String]?
+    /// 访问链接对话框（对象存储：文件生成、目录导出）。
+    @State private var publicLink: PublicLinkTarget?
     /// 删除确认框（取到 /fs/delete-info 后弹出）。
     @State private var deleting: DeleteRequest?
     @State private var preparingDelete = false
@@ -157,6 +159,7 @@ struct BrowserPane: View {
         .sheet(item: Binding(get: { shareLinkPaths.map { IdentifiedPaths(paths: $0) } }, set: { shareLinkPaths = $0?.paths })) { p in
             NavigationStack { ShareLinkView(paths: p.paths) }
         }
+        .sheet(item: $publicLink) { t in PublicLinkSheet(target: t, compact: compact) }
         .sheet(item: $preview) { f in QuickLookView(url: f.url).ignoresSafeArea() }
         .sheet(item: $share) { f in ShareSheet(items: [f.url]) }
         .sheet(item: $export) { f in ExportPicker(urls: [f.url]) { ok in if ok { model.show(L("已存储", "Saved")) } } }
@@ -294,8 +297,10 @@ struct BrowserPane: View {
                 Spacer()
                 barButton("folder", L("移动到", "Move To")) { picking = PickAction(move: true, items: items) }
                 Spacer()
-                barButton("link.badge.plus", L("分享链接", "Share Link")) { shareLinkPaths = items.map { $0["path"].str } }
-                Spacer()
+                if linkCaps(items).share {
+                    barButton("link.badge.plus", L("分享链接", "Share Link")) { shareLinkPaths = items.map { $0["path"].str } }
+                    Spacer()
+                }
                 barButton("trash", L("删除", "Delete"), destructive: true) { requestDelete(items) }
             }
         }
@@ -320,6 +325,7 @@ struct BrowserPane: View {
     @ViewBuilder private func menu(for items: [JSON]) -> some View {
         let single: JSON? = items.count == 1 ? items[0] : nil
         let fixed = pane.isBucketList
+        let caps = linkCaps(items)
         if let e = single {
             if e["is_dir"].bool {
                 Button { open(e) } label: { Label(L("打开", "Open"), systemImage: "folder") }
@@ -352,7 +358,21 @@ struct BrowserPane: View {
             }
             Button { picking = PickAction(move: false, items: items) } label: { Label(L("拷贝到…", "Copy To…"), systemImage: "doc.on.doc") }
             Button { picking = PickAction(move: true, items: items) } label: { Label(L("移动到…", "Move To…"), systemImage: "folder") }
-            Button { shareLinkPaths = items.map { $0["path"].str } } label: { Label(L("分享链接…", "Share Link…"), systemImage: "link.badge.plus") }
+            if caps.share {
+                Button { shareLinkPaths = items.map { $0["path"].str } } label: { Label(L("分享链接…", "Share Link…"), systemImage: "link.badge.plus") }
+            }
+        }
+        // 访问链接（驱动声明 public_link 时；多选时不出现）：文件「生成访问链接…」，目录「导出访问链接…」
+        if caps.publicLink, let e = single, e["kind"].str != "remote" {
+            if e["is_dir"].bool {
+                Button { publicLink = PublicLinkTarget(path: e["path"].str, exporting: true) } label: {
+                    Label(L("导出访问链接…", "Export Access Links…"), systemImage: "list.bullet.rectangle")
+                }
+            } else {
+                Button { publicLink = PublicLinkTarget(path: e["path"].str, exporting: false) } label: {
+                    Label(L("生成访问链接…", "Create Access Link…"), systemImage: "link.circle")
+                }
+            }
         }
         if let e = single {
             Button { infoEntry = e } label: { Label(L("简介", "Get Info"), systemImage: "info.circle") }
@@ -361,6 +381,12 @@ struct BrowserPane: View {
             Divider()
             Button(role: .destructive) { requestDelete(items) } label: { Label(L("删除", "Delete"), systemImage: "trash") }
         }
+    }
+
+    /// 条目所在存储的链接能力（同一目录下的条目属于同一个存储，取第一项）。
+    private func linkCaps(_ items: [JSON]) -> LinkCaps {
+        guard let p = items.first?["path"].str else { return .none }
+        return model.linkCaps(for: p)
     }
 
     // MARK: 覆盖层

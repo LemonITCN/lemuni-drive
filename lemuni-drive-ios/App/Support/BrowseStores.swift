@@ -71,6 +71,8 @@ extension AppModel {
     /// 读各存储的容量与账号型存储的桶数（侧栏卡片用；失败不提示）。
     func refreshStorageMeta() async {
         await DriverCatalog.shared.load()
+        objectWillChange.send() // 驱动表的 links 决定菜单与「我的分享」入口
+        await refreshRemoteStorages()
         for r in roots where r["kind"].str != "remote" && !["disabled"].contains(r["status"].str) && !StorageStatus.needsLogin(r["status"].str) {
             let name = r["name"].str
             let path = r["path"].str

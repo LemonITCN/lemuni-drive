@@ -6,6 +6,8 @@ import SwiftUI
 /// 手机上不提供挂载、定时任务、账号与审计。
 enum Section: String, CaseIterable, Identifiable, Hashable {
     case files, transfers, trash
+    /// 我的分享（各网盘的原生分享，docs/spec.md §8.5）：iPad 在侧栏「活动」，手机在设置首页。
+    case shares
     // 设置里的分页
     case general, appearance, storages, remotes, server, tokens, advanced, about
 
@@ -19,6 +21,7 @@ enum Section: String, CaseIterable, Identifiable, Hashable {
         case .files: return L("文件", "Files")
         case .transfers: return L("传输", "Transfers")
         case .trash: return L("回收站", "Trash")
+        case .shares: return L("我的分享", "My Shares")
         case .general: return L("通用", "General")
         case .appearance: return L("外观", "Appearance")
         case .storages: return L("存储", "Storage")
@@ -35,6 +38,7 @@ enum Section: String, CaseIterable, Identifiable, Hashable {
         case .files: return "folder"
         case .transfers: return "arrow.up.arrow.down"
         case .trash: return "trash"
+        case .shares: return "link"
         case .general: return "gearshape"
         case .appearance: return "paintpalette"
         case .storages: return "externaldrive"
@@ -102,6 +106,7 @@ func sectionView(_ s: Section) -> some View {
     case .files: PhoneFiles()
     case .transfers: TransfersView()
     case .trash: TrashView()
+    case .shares: MySharesPage()
     case .general: SettingsView(part: .general)
     case .appearance: AppearanceView()
     case .storages: StoragesView()
@@ -115,10 +120,15 @@ func sectionView(_ s: Section) -> some View {
 
 /// 设置首页：管理存储、远程服务器、Web 端、MCP 令牌，以及本机与内核设置。
 struct SettingsHome: View {
+    /// 手机：首页最上面放「我的分享」（iPad 在侧栏「活动」里）。
+    var showsShares = false
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         List {
+            if showsShares && model.hasShareStorage {
+                SwiftUI.Section { link(.shares) }
+            }
             SwiftUI.Section {
                 link(.general)
                 link(.appearance)

@@ -9,7 +9,15 @@ import SwiftUI
 
 /// 侧栏「活动」分组的页面。
 enum ActivityPage: String {
-    case transfers, trash
+    case transfers, trash, shares
+
+    var title: String {
+        switch self {
+        case .transfers: return Section.transfers.title
+        case .trash: return Section.trash.title
+        case .shares: return Section.shares.title
+        }
+    }
 }
 
 /// iPad 的一个窗口。
@@ -65,7 +73,7 @@ struct RegularRoot: View {
         .onChange(of: right.dir) { rightDir = $0 }
         .onChange(of: model.roots) { _ in ensureLocation() }
         .focusedSceneValue(\.paneCommands, paneCommands)
-        .background(SceneTitle(title: activity == nil ? focused.windowTitle : (activity == .transfers ? Section.transfers.title : Section.trash.title)))
+        .background(SceneTitle(title: activity.map(\.title) ?? focused.windowTitle))
         .onReceive(NotificationCenter.default.publisher(for: AppCommand.notification)) { n in
             if (n.object as? String) == AppCommand.settings.rawValue { settings = SettingsTarget(section: nil) }
             if (n.object as? String) == AppCommand.toggleSidebar.rawValue { sidebarShown.toggle() }
@@ -84,7 +92,7 @@ struct RegularRoot: View {
                 SidebarActivity(id: ActivityPage.transfers.rawValue, symbol: "arrow.up.arrow.down", title: Section.transfers.title,
                                 badge: model.activeTaskCount > 0 ? "\(model.activeTaskCount)" : nil),
                 SidebarActivity(id: ActivityPage.trash.rawValue, symbol: "trash", title: Section.trash.title),
-            ],
+            ] + (model.hasShareStorage ? [SidebarActivity(id: ActivityPage.shares.rawValue, symbol: "link", title: Section.shares.title)] : []),
             selectedActivity: activity?.rawValue,
             identity: L("本机所有者", "Device owner"),
             loading: model.roots.isEmpty,
@@ -122,6 +130,7 @@ struct RegularRoot: View {
                         switch a {
                         case .transfers: TransfersView()
                         case .trash: TrashView()
+                        case .shares: MySharesPage()
                         }
                     }
                     .toolbar {
@@ -316,7 +325,7 @@ struct CompactRoot: View {
             NavigationStack { TrashView() }
                 .tabItem { Label(Section.trash.title, systemImage: "trash") }
                 .tag(Section.trash)
-            NavigationStack { SettingsHome() }
+            NavigationStack { SettingsHome(showsShares: true) }
                 .tabItem { Label(L("设置", "Settings"), systemImage: "gearshape") }
                 .badge(model.needsLoginCount > 0 ? "!" : nil)
                 .tag(Section.general)

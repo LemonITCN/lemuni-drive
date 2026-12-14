@@ -63,6 +63,16 @@ enum Selftest {
                 for (name, scene) in DeleteScene.all {
                     try save("delete-\(name)", CGSize(width: 390, height: scene.height), scene.view)
                 }
+                // 访问链接（生成 / 导出）与「我的分享」
+                let linkSheet = CGSize(width: 620, height: 860)
+                for (name, scene) in LinkScene.all {
+                    try save("link-\(name)", linkSheet, LinkHost(model: LinkScene.model(scene), compact: false))
+                }
+                try save("link-phone-result", phone, LinkHost(model: LinkScene.model(.privateResult), compact: true, phoneShare: true))
+                try save("link-phone-export", phone, accent: .ocean, LinkHost(model: LinkScene.model(.exportDone), compact: true, phoneShare: true))
+                try save("shares", CGSize(width: 820, height: 640), SharesHost(model: SharesScene.model(empty: false), compact: false))
+                try save("shares-empty", CGSize(width: 820, height: 480), SharesHost(model: SharesScene.model(empty: true), compact: false))
+                try save("shares-phone", phone, SharesHost(model: SharesScene.model(empty: false), compact: true))
                 try save("appearance", CGSize(width: 720, height: 900), AppearanceHost(prefs: AppearancePrefs()))
                 try save("appearance-phone", CGSize(width: 390, height: 1000), accent: .coral,
                          AppearanceHost(prefs: AppearancePrefs(accent: .coral, density: .compact, defaultView: .list, defaultCardSize: 120, showHidden: true, showExtensions: false)))
@@ -468,6 +478,150 @@ enum DeleteScene {
             ("off", Scene(plan: DeletePlan(names: [doc], info: info(.off, days: 0, [("/nas/" + doc, .off)])), height: 300)),
             ("unknown", Scene(plan: DeletePlan(names: ["a", "b", "c"], info: nil), height: 330)),
         ]
+    }
+}
+
+
+// MARK: - 访问链接与我的分享
+
+enum LinkScene: CaseIterable {
+    case loading, failed, privateReady, privateResult, publicResult, unknownCDN, s3Custom, unsignedPrivate, exportReady, exportDone
+
+    static var all: [(String, LinkScene)] {
+        [("loading", .loading), ("failed", .failed), ("private", .privateReady), ("private-result", .privateResult),
+         ("public-result", .publicResult), ("unknown-cdn", .unknownCDN), ("s3-custom", .s3Custom), ("unsigned-private", .unsignedPrivate),
+         ("export", .exportReady), ("export-done", .exportDone)]
+    }
+
+    static var cosDomains: [LinkDomain] {
+        [LinkDomain(host: "media-1250000000.cos.ap-guangzhou.myqcloud.com", kind: "default", signable: true, isDefault: true),
+         LinkDomain(host: "media-1250000000.cos.accelerate.myqcloud.com", kind: "accelerate", signable: true),
+         LinkDomain(host: "files.example.com", kind: "custom_origin", signable: true),
+         LinkDomain(host: "cdn.example.com", kind: "cdn", signable: false,
+                    note: "只能生成公开地址；私有读的存储桶经 CDN 访问需要在 CDN 控制台开启回源鉴权",
+                    noteEN: "Only public links. Private buckets need origin authentication enabled in the CDN console.")]
+    }
+
+    @MainActor static func model(_ scene: LinkScene) -> PublicLinkDialogModel {
+        let exporting = scene == .exportReady || scene == .exportDone
+        let path = exporting ? "/tencent/media-1250000000/" + KitText.t("发布会素材", "Launch assets")
+                             : "/tencent/media-1250000000/" + KitText.t("发布会素材/主视觉 4K.png", "Launch assets/Key visual 4K.png")
+        let m = PublicLinkDialogModel(path: path, exporting: exporting, service: nil, memory: ExpiryMemory(defaults: nil))
+        let warnCDN = ["密钥没有 CDN 读权限（cdn:DescribeDomains），未列出 CDN 加速域名"]
+        let warnCDNEN = ["The key can't read CDN domains (cdn:DescribeDomains); CDN domains aren't listed"]
+        let soon = Date().addingTimeInterval(3600)
+        switch scene {
+        case .loading:
+            break
+        case .failed:
+            m.phase = .failed(KitText.t("签名失败：密钥没有这个存储桶的读权限", "Signing failed: the key can't read this bucket"))
+        case .privateReady:
+            m.apply(PublicLinkInfo(isPublic: false, publicSource: "bucket_acl", domains: cosDomains))
+        case .privateResult:
+            m.apply(PublicLinkInfo(isPublic: false, publicSource: "bucket_acl", domains: cosDomains))
+            m.download = true
+            m.result = PublicLinkResult(url: "https://media-1250000000.cos.ap-guangzhou.myqcloud.com/%E5%8F%91%E5%B8%83%E4%BC%9A/key-visual-4k.png?q-sign-algorithm=sha1&q-ak=AKID****&q-sign-time=1765700000%3B1765703600&q-key-time=1765700000%3B1765703600&q-header-list=&q-url-param-list=response-content-disposition&q-signature=3f1c0e7d9b", signed: true, expires: soon, isPublic: false)
+        case .publicResult:
+            m.apply(PublicLinkInfo(isPublic: true, publicSource: "object_acl", domains: cosDomains))
+            m.selectDomain("files.example.com")
+            m.result = PublicLinkResult(url: "https://files.example.com/%E5%8F%91%E5%B8%83%E4%BC%9A/key-visual-4k.png", signed: false, isPublic: true)
+        case .unknownCDN:
+            m.apply(PublicLinkInfo(isPublic: nil, domains: cosDomains, warnings: warnCDN + ["对象 ACL 与存储桶权限不一致：经 CDN / 自定义域名访问时以存储桶权限为准"],
+                                   warningsEN: warnCDNEN + ["Object ACL differs from the bucket; CDN and custom domains follow the bucket permission"]))
+            m.selectDomain("cdn.example.com")
+        case .s3Custom:
+            m.apply(PublicLinkInfo(isPublic: false, domains: [LinkDomain(host: "backup.s3.us-west-2.amazonaws.com", kind: "default", signable: true, isDefault: true),
+                                                              LinkDomain(host: "dl.example.org", kind: "manual", signable: false)],
+                                   maxExpiresSeconds: 604_800))
+            m.expiry = ExpirySetting(preset: nil, customValue: "10", customUnit: .day)
+        case .unsignedPrivate:
+            m.apply(PublicLinkInfo(isPublic: false, domains: cosDomains))
+            m.setSigned(false)
+            m.result = PublicLinkResult(url: "https://media-1250000000.cos.ap-guangzhou.myqcloud.com/%E5%8F%91%E5%B8%83%E4%BC%9A/key-visual-4k.png", signed: false, isPublic: false)
+        case .exportReady:
+            m.apply(PublicLinkInfo(isPublic: false, domains: cosDomains, warnings: warnCDN, warningsEN: warnCDNEN))
+            m.format = .csv
+        case .exportDone:
+            m.apply(PublicLinkInfo(isPublic: false, domains: cosDomains))
+            m.selectPreset(604_800)
+            m.exportResult = LinkExportResult(file: URL(fileURLWithPath: "/tmp/" + KitText.t("发布会素材", "Launch assets") + "-links.txt"), count: 100000, truncated: true)
+        }
+        return m
+    }
+}
+
+struct LinkHost: View {
+    @StateObject var model: PublicLinkDialogModel
+    let compact: Bool
+    var phoneShare = false
+    @Environment(\.lmTheme) private var t
+
+    init(model: PublicLinkDialogModel, compact: Bool, phoneShare: Bool = false) {
+        _model = StateObject(wrappedValue: model)
+        self.compact = compact
+        self.phoneShare = phoneShare
+    }
+
+    var body: some View {
+        var a = PublicLinkActions()
+        if phoneShare { a.share = { _ in } }
+        return PublicLinkDialogView(model: model, actions: a, compact: compact)
+            .padding(.top, compact ? 47 : 0)
+            .background(t.surface)
+    }
+}
+
+enum SharesScene {
+    @MainActor static func model(empty: Bool) -> MySharesModel {
+        let m = MySharesModel(service: nil)
+        m.loaded = true
+        if empty { return m }
+        let now = Date()
+        let baidu = KitText.t("百度网盘", "Baidu")
+        let ali = KitText.t("阿里云盘", "Aliyun")
+        m.items = [
+            ShareItem(shareID: "1", url: "https://pan.baidu.com/s/1AbCdEfGhIjKlMn", password: "7k2q",
+                      paths: ["/" + KitText.t("工作/2026 年度预算.xlsx", "Work/Budget 2026.xlsx")], expires: now.addingTimeInterval(6 * 86400),
+                      created: now.addingTimeInterval(-86400), storage: baidu),
+            ShareItem(shareID: "2", url: "https://www.alipan.com/s/x9Kq2mVn", paths: ["/" + KitText.t("照片/旅行", "Photos/Trip"), "/b", "/c"],
+                      created: now.addingTimeInterval(-3 * 86400), storage: ali),
+            ShareItem(shareID: "3", url: "https://pan.baidu.com/s/1ZyXwVuTsRqPoN", password: "m3p9",
+                      paths: ["/" + KitText.t("设计稿", "Designs")], expires: now.addingTimeInterval(-2 * 86400),
+                      created: now.addingTimeInterval(-9 * 86400), storage: baidu),
+            ShareItem(shareID: "4", url: "https://115.com/s/sw3abc", password: "a1b2",
+                      paths: ["/" + KitText.t("课程/第一讲.mp4", "Course/Lecture 1.mp4")], expires: now.addingTimeInterval(29 * 86400),
+                      created: now.addingTimeInterval(-12 * 86400), storage: "115"),
+        ]
+        m.errors = [ShareListError(storage: KitText.t("夸克网盘", "Quark"), code: "auth_expired",
+                                   message: KitText.t("登录已过期，请重新登录", "Sign-in expired. Sign in again."))]
+        return m
+    }
+}
+
+struct SharesHost: View {
+    @StateObject var model: MySharesModel
+    let compact: Bool
+    @Environment(\.lmTheme) private var t
+
+    init(model: MySharesModel, compact: Bool) {
+        _model = StateObject(wrappedValue: model)
+        self.compact = compact
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(KitText.t("我的分享", "My Shares"))
+                .font(.system(size: compact ? 17 : 20, weight: .semibold))
+                .foregroundStyle(t.fg)
+                .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+                .padding(.horizontal, 16)
+                .frame(height: 52)
+                .padding(.top, compact ? 47 : 0)
+                .background(t.surface)
+            Rectangle().fill(t.line).frame(height: 1)
+            MySharesView(model: model, actions: MySharesActions(), compact: compact)
+        }
+        .background(t.win)
     }
 }
 
