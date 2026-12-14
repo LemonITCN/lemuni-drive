@@ -248,7 +248,7 @@ final class PaneStateView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func draw(_ dirtyRect: NSRect) { Tok.surface.setFill(); dirtyRect.fill() }
+    override func draw(_ dirtyRect: NSRect) { Tok.surface.setFill(); dirtyRect.intersection(bounds).fill() }
 
     func show(_ a: Art, _ t: String, detail d: String = "", action: (String, () -> Void)? = nil) {
         isHidden = false
@@ -309,7 +309,7 @@ final class PaneRootView: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         Tok.surface.setFill()
-        dirtyRect.fill()
+        dirtyRect.intersection(bounds).fill()
     }
 }
 

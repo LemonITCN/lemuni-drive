@@ -446,7 +446,7 @@ final class BrowserBar: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
+        dirtyRect.intersection(bounds).fill()
     }
 
     func update(url: URL?, secure: Bool, canGoBack: Bool, loading: Bool) {

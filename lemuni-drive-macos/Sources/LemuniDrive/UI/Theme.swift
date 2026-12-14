@@ -244,11 +244,13 @@ class HoverSurface: Surface {
 }
 
 /// 纯色背景（窗口、侧栏、内容区底色）。
+/// 只填自己的边界：按 macOS 14 及以后的 SDK 链接时视图默认不裁剪到边界，draw 拿到的 dirtyRect 可能远大于视图本身，
+/// 直接填 dirtyRect 会盖住别的视图（0.1.2 侧栏那条 1 像素分隔线把上面整片存储卡片都盖掉了）。
 final class Backdrop: NSView {
     var color: NSColor { didSet { needsDisplay = true } }
     init(_ c: NSColor) { color = c; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirtyRect: NSRect) { color.setFill(); dirtyRect.fill() }
+    override func draw(_ dirtyRect: NSRect) { color.setFill(); dirtyRect.intersection(bounds).fill() }
 }
 
 /// 细进度条（顶栏后台刷新时）：不定进度时一段强调色来回移动。
