@@ -18,7 +18,7 @@ const (
 	LinkDomainCustomOrigin = "custom_origin" // 桶上绑定的自定义源站域名（COS 自定义源站域名、OSS CNAME）
 	LinkDomainWebsite      = "website"       // 静态网站域名（只能给不带签名的地址）
 	LinkDomainCDN          = "cdn"           // CDN 加速域名（只能给不带签名的地址：CDN 鉴权密钥拿不到）
-	LinkDomainManual       = "manual"        // 用户在存储设置「访问域名」里手填的域名
+	LinkDomainManual       = "manual"        // 用户在存储设置「对外访问域名」里手填的域名
 )
 
 // LinkDomain 是一个可用来拼访问地址的域名。

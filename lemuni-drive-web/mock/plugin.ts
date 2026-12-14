@@ -56,7 +56,7 @@ const state = {
 
 /** 对象存储的「访问域名」配置项（objfs.LinkDomainsField，docs/spec.md §8.5）。 */
 const linkDomainsField = {
-  key: 'link_domains', label: '访问域名', label_en: 'Access domains', type: 'textarea', advanced: true, placeholder: 'https://files.example.com',
+  key: 'link_domains', label: '对外访问域名', label_en: 'Link domains', type: 'textarea', advanced: true, placeholder: 'https://files.example.com',
   help: '生成访问链接时可选的其他域名，每行一个（例如 CDN 或自定义域名）。自动发现不到的域名在这里补充。',
   help_en: 'Extra domains offered when creating access links, one per line (for example a CDN or custom domain) that cannot be discovered automatically.',
 }

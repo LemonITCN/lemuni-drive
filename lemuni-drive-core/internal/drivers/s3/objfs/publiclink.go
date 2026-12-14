@@ -41,7 +41,7 @@ type PublicLinkBatcher = vfs.PublicLinkExporter
 
 var _ PublicLinkBatcher = (*FS)(nil)
 
-// ParseLinkDomains 解析存储设置里手填的「访问域名」（textarea，每行或逗号分隔一个；可以带 http:// 或 https://，
+// ParseLinkDomains 解析存储设置里手填的「对外访问域名」（textarea，每行或逗号分隔一个；可以带 http:// 或 https://，
 // 不带时按 https）。只接受主机名[:端口]，带路径、查询、用户信息的报 ErrInvalidConfig。
 func ParseLinkDomains(s string) ([]vfs.LinkDomain, error) {
 	var out []vfs.LinkDomain
@@ -68,7 +68,7 @@ func ParseLinkDomains(s string) ([]vfs.LinkDomain, error) {
 	return out, nil
 }
 
-// LinkDomainsField 是对象存储驱动统一的「访问域名」配置项（放进「高级」）。
+// LinkDomainsField 是对象存储驱动统一的「对外访问域名」配置项（放进「高级」）。
 // S3 协议的签名绑定主机，所以 S3 的说明不同：只能生成不带签名的地址。
 func LinkDomainsField(signable bool) vfs.Field {
 	help := "生成访问链接时可选的域名，每行一个，例如 files.example.com。适用于自己配置了 CDN 或反向代理指向这个存储桶的情况；能自动查到的域名（自定义源站域名、CDN 加速域名等）不用填。"
@@ -77,7 +77,7 @@ func LinkDomainsField(signable bool) vfs.Field {
 		help += "S3 协议的签名与域名绑定，这些域名上只能生成不带签名的公开地址。"
 		helpEN += " S3 signatures are bound to the host, so only unsigned public links can use these domains."
 	}
-	return vfs.Field{Key: "link_domains", Label: "访问域名", LabelEN: "Access domains", Type: "textarea", Advanced: true,
+	return vfs.Field{Key: "link_domains", Label: "对外访问域名", LabelEN: "Link domains", Type: "textarea", Advanced: true,
 		Placeholder: "files.example.com", Help: help, HelpEN: helpEN}
 }
 

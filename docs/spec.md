@@ -330,7 +330,7 @@ lemuni-drive version
   - COS：默认 `<桶>.cos.<地域>.<tencentcos.cn|myqcloud.com>`（跟存储的「访问域名」设置）；全球加速 `GET /?accelerate` 开启时 `<桶>.cos.accelerate.<域>`；`GET /?domain` 里 `Status=ENABLED` 的规则：`Type=REST` 为自定义源站域名、`Type=WEBSITE` 为静态网站域名；`GET /?website` 已开启时加 `<桶>.cos-website.<地域>.myqcloud.com`；CDN 加速域名用同一密钥调腾讯云 CDN 接口（`cdn.tencentcloudapi.com`，TC3-HMAC-SHA256，`DescribeDomains` 按源站过滤，只要已上线的），没有权限时 warning「密钥没有 CDN 读权限（cdn:DescribeDomains），未列出 CDN 加速域名」。
   - OSS：默认 `<桶>.<endpoint>`；`GET /?transferAcceleration` 开启时 `<桶>.oss-accelerate.aliyuncs.com`；`GET /?cname`（ListCname）里 `Status=Enabled` 的为自定义源站域名（证书状态决定 https / http）；CDN 用阿里云 CDN 接口（`DescribeUserDomains`，按源站过滤），没权限时同样 warning。
   - S3 / Azure：只有默认域名（虚拟主机或路径风格跟存储设置一致）+ 手填。
-  - 所有对象存储驱动加「访问域名」配置项（`link_domains`，textarea，高级，`objfs.LinkDomainsField`），每行一个，手填域名 `kind=manual`。
+  - 所有对象存储驱动加「对外访问域名」配置项（`link_domains`，textarea，高级，`objfs.LinkDomainsField`），每行一个，手填域名 `kind=manual`。
   - CDN 与静态网站域名 `signable=false`，`note` 说明「只能生成公开地址；私有读的存储桶经 CDN 访问需要在 CDN 控制台开启回源鉴权」。
 - 公共读判断（`public: true|false|null`）：对象 ACL（COS `GET /<key>?acl`、OSS `GET /<key>?objectAcl`、S3 `GetObjectAcl`；`default` / 无对象 ACL 时继承桶）→ 桶 ACL → 桶策略（COS / OSS / AWS 只认「匿名主体 + GetObject + 无条件」的 Allow，有条件的算判断不了）；Azure 看容器公共访问级别（blob / container 为公共）。无权限查询时 `null`。COS 文档：经 CDN / 自定义域名访问时以桶权限为准，对象 ACL 只对默认域名有效——对象 ACL 与桶不一致时加 warning。
 

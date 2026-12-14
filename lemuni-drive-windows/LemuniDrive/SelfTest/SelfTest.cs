@@ -1149,7 +1149,7 @@ internal sealed class FakePublicLinks : IPublicLinkSource
         "public", null,
         "domains", Json.A(
             D("build-artifacts.s3.us-west-2.amazonaws.com", "default", true, true),
-            D("dl.example.com", "manual", false, false, "在存储设置「访问域名」里手填。S3 签名绑定主机，手填域名只能生成不带签名的地址。", "Entered in the storage's Access domains setting. S3 signatures are bound to the host, so a manual domain gives unsigned links only.")),
+            D("dl.example.com", "manual", false, false, "在存储设置「对外访问域名」里手填。S3 签名绑定主机，手填域名只能生成不带签名的地址。", "Entered in the storage's Link domains setting. S3 signatures are bound to the host, so a manual domain gives unsigned links only.")),
         "max_expires_seconds", 604800,
         "warnings", Json.A("密钥没有读取桶策略的权限（s3:GetBucketPolicy），无法判断是否公共读"),
         "warnings_en", Json.A("The key cannot read the bucket policy (s3:GetBucketPolicy); public access is unknown")));
