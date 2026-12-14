@@ -477,6 +477,9 @@ type DriverInfo struct {
 	// BucketRoot 表示账号型对象存储（cos_account / oss_account / s3_account）：根目录第一层是存储桶，
 	// 根目录下不能放文件；桶条目的 Extra 带 region、storage_class、created（docs/spec.md §6.2）。
 	BucketRoot bool `json:"bucket_root,omitempty"`
+	// Links 是这个驱动能给出的链接能力：LinkCapShare（原生分享）、LinkCapPublic（访问链接），见 publiclink.go。
+	// 界面据此决定文件菜单里有没有「分享…」「生成访问链接…」「导出访问链接…」。
+	Links []string `json:"links,omitempty"`
 }
 
 // Config 是一个存储实例的配置（已解密），值为 JSON 解出的 string / float64 / bool。

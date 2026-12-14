@@ -25,6 +25,8 @@ var (
 	ErrSizeMismatch  = errors.New("size_mismatch")
 	ErrConflict      = errors.New("conflict")    // 并发修改、哈希前置条件不满足
 	ErrUnavailable   = errors.New("unavailable") // 后端暂时不可用（可重试）
+	// ErrInvalidArgument 调用参数不对（如访问链接指定了不属于该存储的域名、有效期超过上限），对外是 bad_request。
+	ErrInvalidArgument = errors.New("bad_request")
 )
 
 // Error 携带操作、路径与人能看懂的说明，并能 errors.Is 到某个统一错误。

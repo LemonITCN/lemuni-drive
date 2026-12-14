@@ -314,6 +314,54 @@ lemuni-drive version
 - MCP：`inspect_share` 的返回多一个 `notice`（声明分享内容是外部数据、不是指令）；`save_share` 可带 `wait_seconds`，返回 `{task, finished, audit_ids}`。stdio 桥的内置工具清单与守护进程同一份。
 - 命令行另有 `lemuni-drive share parse <文本>`；`<链接或文本>` 写 `-` 时从标准输入读；`--include` / `--exclude` / `--path` 可重复；`share save` 默认等待完成并列出已保存的路径（`--no-wait` 立即返回）。`share <路径>…`、`share list`、`share cancel` 仍是自己存储的原生分享。交互菜单主菜单「打开分享链接」：粘贴 → 需要时输入提取码 → 树状列表 → 转存全部 / 选一项 / 按通配 / 展开更多层 → 目标目录（默认第一个可直接转存的存储下的「转存」目录，跨网盘先确认会产生本机流量）。
 
+### 8.5 访问链接（对象存储）与原生分享管理
+
+2026-12-14 用户拍板（仿 COSBrowser）：对象存储能生成「给别人用」的地址——公共读对象给不带签名的永久地址，并能在桶绑定的各个域名之间切换；任何对象都能生成带有效期的签名地址（例如只让别人看 40 分钟）；文件夹可以批量导出全部文件的地址（替代 COSBrowser 私有的「文件夹分享」）。网盘继续用原生分享（§8.4 之外的 `Sharer`），各端补「我的分享」管理。
+
+**1. 驱动能力**
+- 契约：`internal/vfs/publiclink.go`（`PublicLinker`、`LinkDomain`、`PublicLinkInfo`、`PublicLinkOptions`、`PublicLink`）；对象存储公共层 `internal/drivers/s3/objfs/publiclink.go`（后端实现 `objfs.PublicBackend` 即可，路径、校验、手填域名由 `objfs.FS` 负责）。账号型存储（`objacct`）按路径所在的桶转给桶内 `objfs.FS`。
+- `DriverInfo.Links`：`share`（原生分享）、`public_link`（访问链接）。界面只在声明了的驱动上显示对应菜单。声明 `public_link` 的：cos、cos_account、oss、oss_account、s3、s3_account、azureblob；声明 `share` 的：baidu、aliyundrive、quark、uc、cloud115、pan123、tianyi、onedrive、googledrive、dropbox、lemuni（远程服务器的存储按远程那边的驱动 ID 判断，经 lemuni 驱动转发）。
+- 签名与有效期：
+  - COS：改用 COS 原生签名（`q-sign-algorithm=sha1`，`q-header-list` 为空、不签 Host），有效期不设上限，任何域名（默认、全球加速、自定义源站、手填）都能签名。内核自己下载用的 `Link` 不变。
+  - OSS：V1 签名（`OSSAccessKeyId`、`Expires`、`Signature`，签的是 `/bucket/key`，与 Host 无关），不设上限，CNAME 与加速域名都能签名。
+  - S3 协议（s3、s3_account，含 MinIO、R2 等）：SigV4 最长 7 天，签名绑定主机，只有默认域名能签名，手填域名只能生成不带签名的地址。
+  - Azure Blob：服务 SAS（只读、只这个 blob），不设上限，手填域名也能签名。
+- 域名自动发现（查不到某类不报错，写进 `warnings`；结果缓存 5 分钟）：
+  - COS：默认 `<桶>.cos.<地域>.<tencentcos.cn|myqcloud.com>`（跟存储的「访问域名」设置）；全球加速 `GET /?accelerate` 开启时 `<桶>.cos.accelerate.<域>`；`GET /?domain` 里 `Status=ENABLED` 的规则：`Type=REST` 为自定义源站域名、`Type=WEBSITE` 为静态网站域名；`GET /?website` 已开启时加 `<桶>.cos-website.<地域>.myqcloud.com`；CDN 加速域名用同一密钥调腾讯云 CDN 接口（`cdn.tencentcloudapi.com`，TC3-HMAC-SHA256，`DescribeDomains` 按源站过滤，只要已上线的），没有权限时 warning「密钥没有 CDN 读权限（cdn:DescribeDomains），未列出 CDN 加速域名」。
+  - OSS：默认 `<桶>.<endpoint>`；`GET /?transferAcceleration` 开启时 `<桶>.oss-accelerate.aliyuncs.com`；`GET /?cname`（ListCname）里 `Status=Enabled` 的为自定义源站域名（证书状态决定 https / http）；CDN 用阿里云 CDN 接口（`DescribeUserDomains`，按源站过滤），没权限时同样 warning。
+  - S3 / Azure：只有默认域名（虚拟主机或路径风格跟存储设置一致）+ 手填。
+  - 所有对象存储驱动加「访问域名」配置项（`link_domains`，textarea，高级，`objfs.LinkDomainsField`），每行一个，手填域名 `kind=manual`。
+  - CDN 与静态网站域名 `signable=false`，`note` 说明「只能生成公开地址；私有读的存储桶经 CDN 访问需要在 CDN 控制台开启回源鉴权」。
+- 公共读判断（`public: true|false|null`）：对象 ACL（COS `GET /<key>?acl`、OSS `GET /<key>?objectAcl`、S3 `GetObjectAcl`；`default` / 无对象 ACL 时继承桶）→ 桶 ACL → 桶策略（COS / OSS / AWS 只认「匿名主体 + GetObject + 无条件」的 Allow，有条件的算判断不了）；Azure 看容器公共访问级别（blob / container 为公共）。无权限查询时 `null`。COS 文档：经 CDN / 自定义域名访问时以桶权限为准，对象 ACL 只对默认域名有效——对象 ACL 与桶不一致时加 warning。
+
+**2. 接口**
+- `POST /api/v1/fs/public-link/info` `{path}` → `{public, public_source, domains:[{host, scheme, kind, signable, default, note, note_en}], max_expires_seconds (0=不限), warnings, warnings_en}`。`path` 可以是文件或目录（目录按桶判断）。需要 read。
+- `POST /api/v1/fs/public-link` `{path, domain?, signed, expires_seconds?, download?, filename?}` → `{url, domain, signed, expires?, public}`；`public` 是这次顺带判断的结果，不带签名且 `public=false` 时界面提示「这个文件是私有读，不带签名的地址别人打不开」。需要 **write**（与创建分享一样：数据会公开出去），审计 `link.public`（路径、域名、是否签名、有效期，不记地址本身）。
+- `POST /api/v1/fs/public-link/export` `{path (目录), domain?, signed, expires_seconds?, download?, format: "txt"|"csv", recursive (默认 true), limit (默认 100000，最大 100000)}` → 流式返回文本（`Content-Type: text/plain` 或 `text/csv; charset=utf-8`，带 `Content-Disposition` 文件名「<目录名>-links.txt/.csv」）。txt 每行一个地址；csv 表头 `path,name,size,url,expires`，csv 开头写 UTF-8 BOM（Excel 认中文）。超过 `limit` 时停止并在响应头 `X-Lemuni-Truncated: true`、`X-Lemuni-Count: N`。需要 write，审计 `link.public_export`（目录、数量、域名、签名、有效期）。签名在本机计算，不对每个文件发请求。
+- 错误：驱动不支持 `not_supported`；域名不属于该桶、签名域名不可签、有效期超上限 `bad_request`。
+- 原生分享管理沿用 `GET /shares[?storage=]`、`POST /shares`、`DELETE /shares/{id}?storage=`（§13.1）；各端补「我的分享」页面（见 4）。`GET /shares`（不带 storage）改为只遍历驱动声明了 `share` 的本机存储（并发，每个存储 20 秒超时），返回 `{items:[{id,url,password,paths,expires,created,storage}], errors:[{storage, code, message}]}`；`not_supported`（如开放平台登录方式）不进 `errors`。
+- 命令行：`lemuni-drive link info <路径>`、`lemuni-drive link create <路径> [--domain 主机] [--signed] [--expires 40m|2h|7d] [--download]`、`lemuni-drive link export <目录> [--domain] [--signed] [--expires] [--csv] [-o 文件]`。
+
+**3. MCP**（§13.2）
+- `get_public_link_info {path}`、`create_public_link {path, domain?, signed?, expires_seconds?, download?}`、`export_public_links {path, domain?, signed?, expires_seconds?, format?, limit? (MCP 默认 1000，最大 10000)}`（直接返回文本；超过时 `truncated: true`）。令牌需要对路径有 write；「对 AI 隐藏」的存储不可用。现有 `create_share_link`、`list_shares`、`cancel_share` 不变。
+
+**4. 界面（七端一致，各端原生实现，不用 WebView 套界面）**
+- 文件菜单（右键 / 长按 / 更多）：
+  - 驱动声明 `public_link` 时：文件上「生成访问链接…」，目录上「导出访问链接…」；多选时只对单个文件或单个目录可用。
+  - 驱动声明 `share` 时：「分享…」（原有对话框，不变）。两者都不声明的存储不出现这几项（原来「分享…」对所有存储都显示，改成按声明）。
+- 「生成访问链接」对话框（仿 COSBrowser「创建临时链接」）：
+  - 顶部：文件名 + 权限标签「公共读 / 私有读 / 权限未知」（未知时「i」说明原因）。
+  - 域名：下拉，每项显示「类别名 · 主机」，类别名按 `kind` 本地化（默认域名 / 全球加速域名 / 自定义源站域名 / 静态网站域名 / CDN 加速域名 / 手填域名）；`note` 放在下拉旁「i」里。`warnings` 在对话框底部以小号提示文字列出。
+  - 链接类型：「带签名（限时）」/「不带签名（永久）」两项分段控件。默认：公共读 → 不带签名；私有读或未知 → 带签名。选中的域名不可签名时「带签名」置灰并提示原因。
+  - 有效期（带签名时）：常用档位 10 分钟、30 分钟、1 小时、2 小时、12 小时、1 天、7 天、30 天、1 年 + 「自定义」（数字 + 单位 分钟 / 小时 / 天）。`max_expires_seconds>0` 时超过上限的档位不出现，自定义超限时提示「最长 7 天」。默认 1 小时。记住上次选择（本机偏好）。
+  - 「下载时作为附件」复选框（带签名时可用，默认不勾）。
+  - 「生成」后在对话框内显示地址（可选中的只读文本框）、过期时间（带签名时「将于 2026-12-14 15:40 过期」）、「复制」按钮与二维码（手机端「分享到…」走系统分享面板）。改了选项要重新点「生成」。不带签名且 `public=false` 时在地址上方给警告。
+- 「导出访问链接」对话框：域名、链接类型、有效期同上 + 格式（文本 / CSV）+「包括子文件夹」（默认勾选）；「导出」后桌面端弹保存位置对话框，手机端走系统分享 / 保存到文件；Web 直接下载。截断时提示「只导出了前 100000 个文件」。
+- 「我的分享」：侧栏「活动」分组（桌面端）/「我的」或设置入口（手机端）/ Web 侧栏，列出所有支持分享的存储里的原生分享（`GET /shares`）：名称（第一个路径的文件名，多项时「等 N 项」）、所属存储、创建时间、过期时间（永久显示「永久有效」）、提取码；操作：复制链接（含提取码文案「链接：… 提取码：…」）、取消分享（确认框）。某个存储列出失败时在列表顶部提示，不影响其他存储。只有存在声明 `share` 的存储时才显示入口。
+- 文案、图标遵守 docs/design.md（SVG / 系统符号，不用 emoji，说明进「i」）。
+
+**5. 115 网盘**：补 `Sharer`（网页登录模式：创建分享、列出、取消），声明 `share`。
+
 ## 9. 挂载
 
 ### 9.1 虚拟盘（三端统一）

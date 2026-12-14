@@ -38,7 +38,8 @@ type Options struct {
 type FS struct {
 	b      Backend
 	o      Options
-	prefix string // 空，或以 / 结尾
+	prefix string           // 空，或以 / 结尾
+	manual []vfs.LinkDomain // 手填的访问域名（publiclink.go）
 }
 
 var (
@@ -49,6 +50,7 @@ var (
 	_ vfs.Hasher          = (*FS)(nil)
 	_ vfs.MultipartPutter = (*FS)(nil)
 	_ vfs.Tester          = (*FS)(nil)
+	_ vfs.PublicLinker    = (*FS)(nil)
 )
 
 // DefaultLinkExpiry 是预签名地址的默认有效期。

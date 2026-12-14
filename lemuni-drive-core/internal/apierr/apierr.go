@@ -238,6 +238,7 @@ var vfsCodes = []struct {
 	{vfs.ErrNotSupported, CodeNotSupported},
 	{vfs.ErrInvalidPath, CodeInvalidPath},
 	{vfs.ErrInvalidConfig, CodeInvalidConfig},
+	{vfs.ErrInvalidArgument, CodeBadRequest},
 	{vfs.ErrTooLarge, CodeTooLarge},
 	{vfs.ErrSizeMismatch, CodeSizeMismatch},
 	{vfs.ErrConflict, CodeConflict},
