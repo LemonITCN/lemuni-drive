@@ -15,7 +15,7 @@ import { useStorages } from '@/stores/storages'
 import { useUI } from '@/stores/ui'
 import { setLocale, t } from '@/i18n'
 import { setTheme, themePref } from '@/lib/theme'
-import { MAIN_NAV, SETTINGS_ROUTES } from '@/lib/settingsNav'
+import { SETTINGS_ROUTES, activityNav } from '@/lib/settingsNav'
 
 const session = useSession()
 const events = useEvents()
@@ -29,9 +29,9 @@ const updateAvailable = ref('')
 
 interface NavItem { name: string; icon: string; label: string; badge?: number }
 
-// 侧栏（docs/design.md §2）：上面是存储卡片（没有「全部文件」），下面「活动」分组：传输、回收站、定时任务；
-// 底部身份 + 齿轮（设置）。其余管理功能在「设置」页里分组。
-const nav = computed<NavItem[]>(() => MAIN_NAV.map((x) => ({ ...x, label: t(x.label), badge: x.name === 'transfers' ? transfers.activeCount : undefined })))
+// 侧栏（docs/design.md §2）：上面是存储卡片（没有「全部文件」），下面「活动」分组：传输、回收站、定时任务，
+// 有声明原生分享的存储时加「我的分享」；底部身份 + 齿轮（设置）。其余管理功能在「设置」页里分组。
+const nav = computed<NavItem[]>(() => activityNav(storages.shareEnabled).map((x) => ({ ...x, label: t(x.label), badge: x.name === 'transfers' ? transfers.activeCount : undefined })))
 const inSettings = computed(() => (SETTINGS_ROUTES as readonly string[]).includes(String(route.name || '')))
 
 const displayName = computed(() => session.user?.display_name || session.user?.username || (session.localOwner ? t('shell.localOwner') : ''))

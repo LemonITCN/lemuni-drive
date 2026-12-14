@@ -27,6 +27,8 @@ import PreviewDialog from '@/views/files/PreviewDialog.vue'
 import PlayerDialog from '@/views/files/PlayerDialog.vue'
 import LinkDialog from '@/views/files/LinkDialog.vue'
 import ShareDialog from '@/views/files/ShareDialog.vue'
+import PublicLinkDialog from '@/views/files/PublicLinkDialog.vue'
+import ExportLinksDialog from '@/views/files/ExportLinksDialog.vue'
 import PropertiesDialog from '@/views/files/PropertiesDialog.vue'
 import CardGrid from './CardGrid.vue'
 import ListTable from './ListTable.vue'
@@ -105,6 +107,9 @@ const linkOpen = ref(false)
 const linkEntry = ref<Entry | null>(null)
 const shareOpen = ref(false)
 const shareEntries = ref<Entry[]>([])
+/** 访问链接（对象存储，docs/spec.md §8.5）：文件「生成访问链接…」、目录「导出访问链接…」。 */
+const pubLink = ref<{ open: boolean; entry: Entry | null }>({ open: false, entry: null })
+const exportLinks = ref<{ open: boolean; entry: Entry | null }>({ open: false, entry: null })
 const propsOpen = ref(false)
 const propsEntry = ref<Entry | null>(null)
 const picker = ref({ open: false, mode: 'copy' as 'copy' | 'move', entries: [] as Entry[] })
@@ -201,10 +206,12 @@ async function load(refresh = false) {
     refreshing.value = false
   }
   slowTimer = setTimeout(() => (slow.value = true), 10000)
+  ensureRemoteDriver(dir)
   try {
     const r = await Api.list(dir, { limit: 200, refresh, signal: ctrl.signal })
     if (seq !== reqSeq) return
     entries.value = r.items
+    storages.noteEntries(r.items)
     cursor.value = r.next_cursor
     putCached(dir, r.items, r.next_cursor)
     selected.value = selected.value.filter((p) => r.items.some((e) => e.path === p))
@@ -226,6 +233,15 @@ async function load(refresh = false) {
       stopSlow()
     }
   }
+}
+
+// 远程服务器下的存储：菜单按远程那边的驱动决定（docs/spec.md §8.5），直接打开深层目录时列表里没有它的条目，补一次 stat。
+const remoteStatted = new Set<string>()
+function ensureRemoteDriver(dir: string) {
+  const p = storages.unknownRemote(dir)
+  if (!p || remoteStatted.has(p)) return
+  remoteStatted.add(p)
+  Api.stat(p).then((e) => storages.noteEntries([e])).catch(() => {})
 }
 
 function cancelLoad() {
@@ -611,6 +627,13 @@ function entryMenu(list: Entry[]): MenuItem[] {
   const anyDir = list.some((e) => e.is_dir)
   const canDel = list.every((e) => can(e.path, 'delete'))
   const canRename = one ? can(one.path, 'write') : false
+  // 分享与访问链接按驱动声明出现（§8.5）：多选时访问链接不出现；生成与导出要写权限（数据会公开出去）。
+  const caps = storages.linksFor(list[0].path)
+  const linkItems: MenuItem[] = [
+    ...(one && caps.publicLink && !one.is_dir ? [{ label: t('publicLink.menu'), icon: 'link', disabled: !can(one.path, 'write'), run: () => showPublicLink(one) }] : []),
+    ...(one && caps.publicLink && one.is_dir ? [{ label: t('publicLink.exportMenu'), icon: 'download', disabled: !can(one.path, 'write'), run: () => showExportLinks(one) }] : []),
+    ...(caps.share ? [{ label: t('files.share'), icon: 'share', run: () => showShare(list) }] : []),
+  ]
   return [
     ...(one && !one.is_dir && isMedia(one)
       ? [{ label: t('player.menu'), icon: 'play', run: () => open(one) }]
@@ -619,7 +642,7 @@ function entryMenu(list: Entry[]): MenuItem[] {
     ...(searchResults.value && one ? [{ label: t('files.showInFolder'), icon: 'folder', run: () => go(parentPath(one.path)) }] : []),
     { label: t('files.download'), icon: 'download', disabled: anyDir && list.length === 1, run: () => download(list) },
     ...(one && !one.is_dir ? [{ label: t('files.getLink'), icon: 'link', run: () => showLink(one) }] : []),
-    { label: t('files.share'), icon: 'share', run: () => showShare(list) },
+    ...linkItems,
     { separator: true },
     { label: t('browser.cut'), icon: 'move', hint: MOD + 'X', disabled: !canDel, run: () => copySel('cut', list) },
     { label: t('browser.copy'), icon: 'duplicate', hint: MOD + 'C', run: () => copySel('copy', list) },
@@ -654,6 +677,12 @@ function showLink(e: Entry) {
 function showShare(list: Entry[]) {
   shareEntries.value = list
   shareOpen.value = true
+}
+function showPublicLink(e: Entry) {
+  pubLink.value = { open: true, entry: e }
+}
+function showExportLinks(e: Entry) {
+  exportLinks.value = { open: true, entry: e }
 }
 function showProps(e: Entry) {
   propsEntry.value = e
@@ -1010,6 +1039,8 @@ defineExpose({ load, setView, cwd })
     <PlayerDialog v-if="player" :key="player.path" :entry="player" @close="player = null" />
     <LinkDialog v-model:open="linkOpen" :entry="linkEntry" />
     <ShareDialog v-model:open="shareOpen" :entries="shareEntries" />
+    <PublicLinkDialog v-model:open="pubLink.open" :entry="pubLink.entry" />
+    <ExportLinksDialog v-model:open="exportLinks.open" :entry="exportLinks.entry" />
     <PropertiesDialog v-model:open="propsOpen" :entry="propsEntry" />
     <DirPicker v-model:open="picker.open" :title="picker.mode === 'copy' ? $t('files.copyTo') : $t('files.moveTo')" :start="cwd" conflict
       :ok-text="picker.mode === 'copy' ? $t('files.copyHere') : $t('files.moveHere')" :disabled-paths="picker.mode === 'move' ? picker.entries.filter((e) => e.is_dir).map((e) => e.path) : []" @pick="onPickDir" />

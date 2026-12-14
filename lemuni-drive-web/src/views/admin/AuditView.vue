@@ -10,7 +10,7 @@ import { downloadURL } from '@/api/client'
 import type { AuditEntry } from '@/api/types'
 import { useToast } from '@/stores/toast'
 import { formatFullTime, formatSize } from '@/lib/format'
-import { errorText, t } from '@/i18n'
+import { errorText, i18n, t } from '@/i18n'
 
 const toast = useToast()
 const items = ref<AuditEntry[]>([])
@@ -18,6 +18,12 @@ const cursor = ref<string | undefined>()
 const loading = ref(false)
 const expanded = ref(0)
 const f = reactive({ q: '', user: '', source: '', result: '', from: '', to: '' })
+
+/** 有显示文案的动作（auditAction 词条）显示文案，其余照原样显示动作代码。 */
+function actionLabel(action: string) {
+  const key = 'auditAction.' + action.replace(/[^a-z0-9_]/gi, '_')
+  return action && i18n.global.te(key) ? t(key) : ''
+}
 
 function query() {
   return {
@@ -83,7 +89,8 @@ const sources = ['', 'local', 'web', 'client', 'mcp', 'job', 'system']
             <tr class="clickable" @click="expanded = expanded === a.id ? 0 : a.id">
               <td class="nowrap ld-muted">{{ formatFullTime(a.time) }}</td>
               <td>{{ a.user || '—' }}<span v-if="a.token_id" class="ld-badge">{{ $t('audit.token') }} #{{ a.token_id }}</span></td>
-              <td class="ld-mono">{{ a.action }}</td>
+              <td v-if="actionLabel(a.action)" :title="a.action">{{ actionLabel(a.action) }}</td>
+              <td v-else class="ld-mono">{{ a.action }}</td>
               <td class="hide-sm ld-mono ld-ellipsis path" :title="a.path">{{ a.path || '' }}<span v-if="a.size" class="ld-faint"> · {{ formatSize(a.size) }}</span></td>
               <td class="hide-md">{{ $t('source.' + a.source) }}</td>
               <td class="hide-md ld-mono ld-muted">{{ a.ip }}</td>
