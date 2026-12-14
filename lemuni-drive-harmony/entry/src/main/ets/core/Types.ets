@@ -90,6 +90,8 @@ export interface DriverInfo {
   hidden?: boolean;
   /** 存放账号显示名的配置键（from_auth 的非密钥字段），界面显示「已登录：<账号>」 */
   account_field?: string;
+  /** 链接能力（spec §8.5）：share 原生分享、public_link 访问链接；旧服务器没有这个字段 */
+  links?: string[];
 }
 
 export interface StorageInfo {
@@ -273,7 +275,56 @@ export interface Share {
   id?: string;
   url?: string;
   password?: string;
+  paths?: string[];
+  /** 永久有效时为空或零值时间（0001-01-01） */
   expires?: string;
+  created?: string;
+  /** 所属存储（GET /shares 的结果里有） */
+  storage?: string;
+}
+
+/** GET /shares 里某个存储列出失败的说明。 */
+export interface ShareListError {
+  storage?: string;
+  code?: string;
+  message?: string;
+}
+
+/** GET /shares（不带 storage）的结果。 */
+export interface ShareList {
+  items?: Share[];
+  errors?: ShareListError[];
+}
+
+/** 访问链接可用的域名（vfs.LinkDomain，spec §8.5）。 */
+export interface LinkDomain {
+  host: string;
+  scheme?: string;
+  /** default / accelerate / custom_origin / website / cdn / manual */
+  kind?: string;
+  signable?: boolean;
+  default?: boolean;
+  note?: string;
+  note_en?: string;
+}
+
+/** POST /fs/public-link/info 的返回。public 为 null 表示判断不了；max_expires_seconds 为 0 表示不限。 */
+export interface PublicLinkInfo {
+  public?: boolean | null;
+  public_source?: string;
+  domains?: LinkDomain[];
+  max_expires_seconds?: number;
+  warnings?: string[];
+  warnings_en?: string[];
+}
+
+/** POST /fs/public-link 的返回。 */
+export interface PublicLinkResult {
+  url?: string;
+  domain?: string;
+  signed?: boolean;
+  expires?: string;
+  public?: boolean | null;
 }
 
 export interface Quota {

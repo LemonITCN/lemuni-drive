@@ -496,6 +496,8 @@ export class Browser {
   /** 存储容量（侧栏容量条） */
   @Trace quotas: Record<string, Quota> = {};
   private cache: Map<string, CachedDir> = new Map();
+  /** 目录列表里见过的存储驱动（键：存储的统一路径，如 /服务器名/存储名）：远程服务器上的存储按它判断链接能力 */
+  storageDrivers: Map<string, string> = new Map();
   private ready: boolean = false;
   private saveTimer: number = -1;
   /** 自测：不保存、不访问内核 */
@@ -706,6 +708,11 @@ export class Browser {
   }
 
   cachePut(path: string, entries: Entry[], next: string): void {
+    entries.forEach((e: Entry) => {
+      if (e.kind === 'storage' && (e.driver ?? '').length > 0) {
+        this.storageDrivers.set(e.path, e.driver ?? '');
+      }
+    });
     this.cache.delete(path);
     this.cache.set(path, new CachedDir(entries, next));
     if (this.cache.size > CACHE_LIMIT) {

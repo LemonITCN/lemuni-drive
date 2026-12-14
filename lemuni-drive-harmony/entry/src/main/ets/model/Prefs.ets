@@ -31,6 +31,8 @@ export class Prefs {
   tabs: string = '';
   /** 列表视图显示的可选列与列宽（JSON） */
   columns: string = '';
+  /** 访问链接上次选的有效期（core/PublicLink.ets encodeExpiry 的格式） */
+  linkExpiry: string = '';
   /** 主密钥放在哪：asset（系统关键资产存储）/ file（数据目录里的 master.key）/ ''（还没启动过） */
   masterKeyMode: string = '';
 
@@ -53,6 +55,7 @@ export class Prefs {
       this.tabs = this.store.getSync('tabs', '') as string;
       this.columns = this.store.getSync('list_columns', '') as string;
       this.masterKeyMode = this.store.getSync('master_key_mode', '') as string;
+      this.linkExpiry = this.store.getSync('link_expiry', '') as string;
     } catch (e) {
       this.store = null;
     }
@@ -148,6 +151,11 @@ export class Prefs {
   setColumns(json: string): void {
     this.columns = json;
     this.put('list_columns', json);
+  }
+
+  setLinkExpiry(v: string): void {
+    this.linkExpiry = v;
+    this.put('link_expiry', v);
   }
 
   setMasterKeyMode(v: string): void {

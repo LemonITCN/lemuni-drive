@@ -10,6 +10,8 @@ import { IconBtn } from '../components/Controls';
 import { FilesView } from './files/FilesView';
 import { TransfersView } from './TransfersView';
 import { TrashView } from './TrashView';
+import { SharesView } from './SharesView';
+import { hasShareStorages } from '../core/PublicLink';
 import { StoragesView } from './storages/StoragesView';
 import { StorageRequestHost } from './storages/StorageRequests';
 import { ShareOpenHost } from './files/ShareOpenSheet';
@@ -25,7 +27,8 @@ import { MoreView, settingsItems, SettingsItem } from './MoreView';
 /**
  * 主界面（docs/desktop.md §6.1）：只用来「用」存储；「管」存储的功能都在设置里。
  * - 手机（宽度 < 600vp，含折叠屏折叠）：内容 + 底部标签栏（文件、传输、回收站、设置），设置首页列出各分类。
- * - 折叠屏展开 / 平板（≥ 600vp）：左侧栏（位置：全部文件、每个存储与远程服务器、添加存储；文件：传输、回收站；
+ * - 折叠屏展开 / 平板（≥ 600vp）：左侧栏（位置：全部文件、每个存储与远程服务器、添加存储；活动：传输、回收站、
+ *   我的分享（有声明了原生分享的存储时）；
  *   底部：当前身份与齿轮）+ 右侧内容。点齿轮进入设置，侧栏换成设置分类列表，左上角返回主界面。
  * 窗口尺寸变化（折叠、分屏、旋转）时自动切换。
  */
@@ -46,6 +49,8 @@ export struct Shell {
         TransfersView()
       } else if (app.section === PageId.TRASH) {
         TrashView()
+      } else if (app.section === PageId.SHARES) {
+        SharesView()
       } else if (app.section === PageId.STORAGES) {
         StoragesView()
       } else if (app.section === PageId.REMOTES) {
@@ -148,6 +153,12 @@ export struct Shell {
             icon: Icons.trash, label: t('nav.trash'),
             selected: app.section === PageId.TRASH, onTap: () => app.go(PageId.TRASH)
           })
+          if (hasShareStorages(app.drivers, app.storages)) {
+            SideItem({
+              icon: Icons.share, label: t('nav.shares'),
+              selected: app.section === PageId.SHARES, onTap: () => app.go(PageId.SHARES)
+            })
+          }
         }
       }
       .layoutWeight(1)
@@ -344,7 +355,8 @@ struct TabItem {
 
   private isSelected(): boolean {
     if (this.section === PageId.SETTINGS_HOME) {
-      return app.inSettings;
+      // 手机上「我的分享」从设置首页进入
+      return app.inSettings || app.section === PageId.SHARES;
     }
     return app.section === this.section;
   }

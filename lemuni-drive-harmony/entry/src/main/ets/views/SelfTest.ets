@@ -3,7 +3,9 @@ import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { api } from '../core/Api';
 import { i18nState } from '../core/I18n';
-import { DriverInfo, Entry, Quota, Remote, StorageInfo } from '../core/Types';
+import { DriverInfo, Entry, LinkDomain, PublicLinkInfo, Quota, Remote, Share, ShareListError, StorageInfo } from '../core/Types';
+import { ExportResult, PublicLinkState, sharesModel } from '../model/PublicLinks';
+import { filesUi } from './files/FileOps';
 import { app, PageId, sleep } from '../model/AppModel';
 import { browser, Pane, TabState } from '../model/Browser';
 import { theme, Type } from '../theme/Theme';
@@ -107,8 +109,8 @@ function storage(id: number, name: string, driver: string, status: string): Stor
   return s;
 }
 
-function driverInfo(id: string, name: string, en: string): DriverInfo {
-  const d: DriverInfo = { id: id, name: name, name_en: en };
+function driverInfo(id: string, name: string, en: string, links: string[]): DriverInfo {
+  const d: DriverInfo = { id: id, name: name, name_en: en, links: links };
   return d;
 }
 
@@ -128,9 +130,11 @@ function seedGlobals(): void {
   ];
   const r: Remote = { id: 1, name: '公司服务器', url: 'https://drive.example.com', status: 'ok' };
   app.remotes = [r];
-  app.drivers = [driverInfo('baidu', '百度网盘', 'Baidu Netdisk'), driverInfo('aliyundrive', '阿里云盘', 'Aliyun Drive'),
-    driverInfo('cos_account', '腾讯云账号', 'Tencent Cloud account'), driverInfo('s3', 'S3 兼容存储', 'S3 compatible'),
-    driverInfo('webdav', 'WebDAV', 'WebDAV')];
+  app.drivers = [driverInfo('baidu', '百度网盘', 'Baidu Netdisk', ['share']),
+    driverInfo('aliyundrive', '阿里云盘', 'Aliyun Drive', ['share']),
+    driverInfo('cos_account', '腾讯云账号', 'Tencent Cloud account', ['public_link']),
+    driverInfo('s3', 'S3 兼容存储', 'S3 compatible', ['public_link']), driverInfo('webdav', 'WebDAV', 'WebDAV', [])];
+  seedShares();
   const qs: Record<string, Quota> = {};
   qs['百度网盘'] = quota(1320000000000, 2199023255552);
   qs['NAS'] = quota(3600000000000, 4000000000000);
@@ -156,6 +160,64 @@ function oneTab(panes: Pane[], focus: number): void {
   browser.active = 1;
 }
 
+
+// ---------------- 访问链接与我的分享（固定数据，不联网） ----------------
+
+const BUCKET_DIR: string = '/腾讯云账号/lemuni-assets-1250000000/素材';
+
+function domain(host: string, kind: string, signable: boolean, def: boolean, note: string, noteEn: string): LinkDomain {
+  const d: LinkDomain = { host: host, scheme: 'https', kind: kind, signable: signable, default: def, note: note, note_en: noteEn };
+  return d;
+}
+
+function cosInfo(pub: boolean | null, max: number): PublicLinkInfo {
+  const info: PublicLinkInfo = {
+    public: pub,
+    public_source: pub === null ? '' : 'bucket_acl',
+    max_expires_seconds: max,
+    domains: [
+      domain('lemuni-assets-1250000000.cos.ap-guangzhou.myqcloud.com', 'default', true, true, '', ''),
+      domain('lemuni-assets-1250000000.cos.accelerate.myqcloud.com', 'accelerate', true, false, '', ''),
+      domain('static.example.com', 'custom_origin', true, false, '', ''),
+      domain('cdn.example.com', 'cdn', false, false, 'CDN 域名的鉴权密钥拿不到，只能生成不带签名的地址。',
+        'The CDN authentication key is not available, so only unsigned links can be created.'),
+    ],
+    warnings: ['经 CDN 或自定义域名访问时以存储桶权限为准。'],
+    warnings_en: ['Access through CDN or custom domains follows the bucket permission.'],
+  };
+  return info;
+}
+
+function linkState(name: string, exportMode: boolean, info: PublicLinkInfo): PublicLinkState {
+  const e = entry(BUCKET_DIR, name, exportMode, 1840000, 1);
+  const st = new PublicLinkState(e, exportMode);
+  st.autoStart = false;
+  st.applyInfo(info);
+  st.preset = '3600';
+  return st;
+}
+
+function shareRec(storage: string, paths: string[], pw: string, createdDays: number, expiresDays: number): Share {
+  const created = new Date(Date.UTC(2026, 11, 14, 2, 30) - createdDays * 86400000).toISOString();
+  const expires = expiresDays === 0 ? '0001-01-01T00:00:00Z' : new Date(Date.UTC(2026, 11, 14, 2, 30) + expiresDays * 86400000).toISOString();
+  const s: Share = {
+    id: storage + createdDays, url: 'https://pan.baidu.com/s/1Q' + createdDays + 'xYzAbC', password: pw, paths: paths,
+    created: created, expires: expires, storage: storage
+  };
+  return s;
+}
+
+function seedShares(): void {
+  sharesModel.seeded = true;
+  sharesModel.loaded = true;
+  sharesModel.items = [
+    shareRec('百度网盘', ['/百度网盘/项目资料/季度报告.pdf'], 'x7k2', 0, 7),
+    shareRec('百度网盘', ['/百度网盘/项目资料/设计稿', '/百度网盘/项目资料/预算.xlsx', '/百度网盘/项目资料/封面.png'], 'm3p9', 2, 0),
+    shareRec('百度网盘', ['/百度网盘/项目资料/演示视频.mp4'], '', 5, 30),
+  ];
+  const err: ShareListError = { storage: '阿里云盘', code: 'auth_expired', message: '登录已过期，请重新登录' };
+  sharesModel.errors = [err];
+}
 
 // ---------------- 打开分享链接（固定数据，不联网） ----------------
 
@@ -357,6 +419,65 @@ function scenes(): Scene[] {
       const info: DeleteInfo = { mode: 'off', days: 0, can_purge: true, items: [] };
       app.chooseDelete(deleteTitle(['a', 'b', 'c']), deletePlan(info));
     }),
+    wide('29-public-link-signed-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      const st = linkState('封面.png', false, cosInfo(false, 0));
+      st.download = true;
+      st.result = {
+        url: 'https://lemuni-assets-1250000000.cos.ap-guangzhou.myqcloud.com/%E7%B4%A0%E6%9D%90/%E5%B0%81%E9%9D%A2.png?q-sign-algorithm=sha1&q-ak=AKID***&q-sign-time=1765679400%3B1765683000&q-key-time=1765679400%3B1765683000&q-header-list=&q-url-param-list=&q-signature=***',
+        domain: 'lemuni-assets-1250000000.cos.ap-guangzhou.myqcloud.com', signed: true,
+        expires: new Date(Date.UTC(2026, 11, 14, 7, 40)).toISOString(), public: false
+      };
+      filesUi.publicLink = st;
+    }),
+    phone('30-public-link-unsigned-private-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      const st = linkState('封面.png', false, cosInfo(false, 0));
+      st.setDomain('cdn.example.com');
+      st.result = { url: 'https://cdn.example.com/%E7%B4%A0%E6%9D%90/%E5%B0%81%E9%9D%A2.png', domain: 'cdn.example.com', signed: false,
+        public: false };
+      filesUi.publicLink = st;
+    }),
+    phone('31-public-link-custom-limit-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      const info = cosInfo(null, 7 * 86400);
+      info.domains = [domain('assets.s3.us-east-1.amazonaws.com', 'default', true, true, '', '')];
+      info.warnings = [];
+      info.warnings_en = [];
+      const st = linkState('封面.png', false, info);
+      st.preset = 'custom';
+      st.amount = '10';
+      st.unit = 'd';
+      filesUi.publicLink = st;
+    }),
+    wide('32-export-links-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'list', 140)], 0);
+      const st = linkState('素材', true, cosInfo(true, 0));
+      st.format = 'csv';
+      const x = new ExportResult();
+      x.name = '素材-links.csv';
+      x.count = 100000;
+      x.truncated = true;
+      st.exported = x;
+      filesUi.publicLink = st;
+    }),
+    phone('33-export-links-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'list', 140)], 0);
+      filesUi.publicLink = linkState('素材', true, cosInfo(true, 0));
+    }),
+    wide('34-my-shares-tablet', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      app.section = PageId.SHARES;
+    }),
+    phone('35-my-shares-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      app.section = PageId.SHARES;
+      app.fromMore = true;
+    }),
+    phone('36-settings-home-phone', () => {
+      oneTab([seededPane(DIR, sampleEntries(), 'grid', 140)], 0);
+      app.section = PageId.SETTINGS_HOME;
+    }),
   ];
 }
 
@@ -434,7 +555,9 @@ export struct SelfTestPage {
             app.menu = null;
             app.toast = null;
             shareHost.cur = null;
+            filesUi.publicLink = null;
             app.section = PageId.FILES;
+            app.fromMore = false;
             theme.accent = 'lemon';
             theme.compact = false;
             theme.mode = modes[m];
