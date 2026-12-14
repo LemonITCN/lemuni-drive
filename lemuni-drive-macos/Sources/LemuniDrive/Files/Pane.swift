@@ -638,6 +638,7 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
     /// 显示一批条目（过滤隐藏文件；账号型存储的第一层标成存储桶）。
     private func applyEntries(_ all: [JSON], truncated more: Bool? = nil, keepScroll: Bool = false) {
         raw = all
+        AppState.shared.noteStorages(all)
         if let m = more { truncated = m }
         var list = Prefs.showHidden ? all : all.filter { !$0["name"].str.hasPrefix(".") }
         let bucket = isBucketList(list)
@@ -1074,6 +1075,28 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         ShareSheet(paths: list.map { $0["path"].str }).present(in: window)
     }
 
+    /// 文件：「生成访问链接」；目录：「导出访问链接」（spec §8.5）。
+    func publicLink(_ e: JSON) {
+        if e["is_dir"].bool { ExportLinksSheet(entry: e).present(in: window) } else { PublicLinkSheet(entry: e).present(in: window) }
+    }
+
+    /// 分享与访问链接菜单项（spec §8.5 第 4 条）：按驱动声明的链接能力出现；
+    /// 访问链接只对单个文件或单个目录可用。驱动表没有链接能力声明（旧版内核）时保持原来「分享…」总显示。
+    func linkMenuItems(_ files: [JSON]) -> [NSMenuItem] {
+        let st = AppState.shared
+        let caps = files.map { st.linkCaps(for: $0) }
+        var out: [NSMenuItem] = []
+        if files.count == 1, let e = files.first, caps.first??.contains(LinkCap.publicLink) == true {
+            let title = e["is_dir"].bool ? tr("plink.menu_export") : tr("plink.menu_create")
+            out.append(NSMenuItem(title, symbol: e["is_dir"].bool ? "list.bullet.rectangle" : "link") { [weak self] in self?.publicLink(e) })
+        }
+        let legacy = caps.contains { $0 == nil }
+        if legacy || caps.allSatisfy({ $0?.contains(LinkCap.share) == true }) {
+            out.append(NSMenuItem(tr("files.share"), symbol: "square.and.arrow.up") { [weak self] in self?.share(files) })
+        }
+        return out
+    }
+
     // MARK: 右键菜单
 
     func contextMenu(_ sel: [JSON]) -> NSMenu {
@@ -1159,7 +1182,7 @@ final class PaneController: NSViewController, NSCollectionViewDataSource, NSColl
         }
         m.addItem(.separator())
         m.addItem(NSMenuItem(tr("files.get_info"), symbol: "info.circle") { [weak self] in self?.showInfo() })
-        m.addItem(NSMenuItem(tr("files.share"), symbol: "square.and.arrow.up") { [weak self] in self?.share(files) })
+        for it in linkMenuItems(files) { m.addItem(it) }
         m.addItem(NSMenuItem(tr("files.copy_path"), symbol: "link") { [weak self] in self?.copyPath() })
         m.addItem(.separator())
         m.addItem(NSMenuItem(tr("files.delete"), symbol: "trash") { [weak self] in self?.delete(files) })

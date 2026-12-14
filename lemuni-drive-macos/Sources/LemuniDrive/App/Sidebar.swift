@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// 侧栏（design.md §2，宽 248）：
 ///   「存储」——每个存储一张小卡片：品牌色方块（两字以内缩写或驱动图标）、名称、容量条（有容量时）或「N 个存储桶」（账号型）、
 ///   状态徽标（需要重新登录 = warn）；末尾「添加存储」虚线按钮。每个远程服务器也是一张卡片。
-///   「活动」——传输（进行中数量徽标）、回收站、定时任务。
+///   「活动」——传输（进行中数量徽标）、我的分享（有声明原生分享的存储时）、回收站、定时任务。
 ///   底部：身份 + 齿轮（设置）。没有「全部文件」。
 final class SidebarController: NSViewController {
     /// 打开存储（统一路径，是否新标签）。
@@ -77,7 +77,7 @@ final class SidebarController: NSViewController {
     func reload(force: Bool = false) {
         guard isViewLoaded else { return }
         let st = AppState.shared
-        let sig = [st.rootEntries.map { $0.text() }.joined(), String(st.running.count + st.uploads.active.count), String(st.has("jobs")),
+        let sig = [st.rootEntries.map { $0.text() }.joined(), String(st.running.count + st.uploads.active.count), String(st.has("jobs")), String(st.hasShareStorage),
                    st.managing?.text() ?? "", st.info.text(), Prefs.density, L10n.lang].joined(separator: "|")
         if !force && sig == signature { return }
         signature = sig
@@ -102,6 +102,7 @@ final class SidebarController: NSViewController {
         views.append(section(tr("side.activity")))
         let n = st.running.count + st.uploads.active.count
         views.append(activity("transfers", tr("nav.transfers"), "arrow.up.arrow.down", badge: n))
+        if st.hasShareStorage { views.append(activity("shares", tr("nav.shares"), "link", badge: 0)) }
         views.append(activity("trash", tr("nav.trash"), "trash", badge: 0))
         if st.has("jobs") { views.append(activity("jobs", tr("nav.jobs"), "calendar.badge.clock", badge: 0)) }
         list.setViews(views, in: .top)

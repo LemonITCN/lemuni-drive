@@ -176,13 +176,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         case "transfers": p = TransfersPage()
         case "trash": p = TrashPage()
         case "jobs": p = JobsPage()
+        case "shares": p = MySharesPage()
         default: p = FilesPage()
         }
         pages[id] = p
         return p
     }
 
-    static let pageIDs: Set<String> = ["files", "transfers", "trash", "jobs"]
+    static let pageIDs: Set<String> = ["files", "transfers", "shares", "trash", "jobs"]
 
     /// 切到某页；文件页可以带路径。管理页（存储、挂载等）转到设置窗口。
     func show(_ id: String, path: String? = nil) {

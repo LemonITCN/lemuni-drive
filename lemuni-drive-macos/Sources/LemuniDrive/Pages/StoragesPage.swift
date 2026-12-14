@@ -237,6 +237,13 @@ final class DriverFormView: NSStackView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// 自测：展开高级选项。
+    func expandAdvanced() {
+        showAdvanced = true
+        advToggle.state = .on
+        refresh()
+    }
+
     private func make(_ f: JSON, accessory: NSView?, vertical: Bool = false) -> (NSView, NSView) {
         let key = f["key"].str
         let req = f["required"].bool && f["type"].str != "select" ? " *" : ""

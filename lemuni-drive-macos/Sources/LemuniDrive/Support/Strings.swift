@@ -126,6 +126,27 @@ enum Strings {
         "share.password_info": "使用存储的原生分享能力；不是所有存储都支持提取码与有效期。",
         "share.1d": "1 天", "share.7d": "7 天", "share.30d": "30 天", "share.never": "永久",
 
+        // 访问链接与我的分享（spec §8.5）
+        "plink.menu_create": "生成访问链接…", "plink.menu_export": "导出访问链接…",
+        "plink.title": "生成访问链接", "plink.export_title": "导出访问链接", "plink.generate": "生成", "plink.export": "导出…",
+        "plink.loading": "正在读取权限与域名…", "plink.public": "公共读", "plink.private": "私有读", "plink.unknown": "权限未知",
+        "plink.unknown_info": "没能判断这个文件是否公共读：密钥可能没有读取对象 ACL、存储桶 ACL 或存储桶策略的权限。默认生成带签名的地址，私有读也能打开。",
+        "plink.domain": "域名", "plink.kind": "链接类型", "plink.expires": "有效期", "plink.download": "下载时作为附件",
+        "plink.signed": "带签名（限时）", "plink.unsigned": "不带签名（永久）",
+        "plink.unsignable": "这个域名不能生成带签名的地址（CDN、静态网站域名拿不到签名所需的密钥，S3 协议的签名只对默认域名有效），只能生成不带签名的公开地址。",
+        "plink.domain.default": "默认域名", "plink.domain.accelerate": "全球加速域名", "plink.domain.custom_origin": "自定义源站域名",
+        "plink.domain.website": "静态网站域名", "plink.domain.cdn": "CDN 加速域名", "plink.domain.manual": "手填域名",
+        "plink.custom": "自定义…", "plink.unit.minutes": "分钟", "plink.unit.hours": "小时", "plink.unit.days": "天",
+        "plink.bad_expiry": "请输入有效期（正整数）", "plink.too_long": "有效期最长 {d}",
+        "plink.url": "访问地址", "plink.qr": "访问地址二维码", "plink.expires_at": "将于 {t} 过期", "plink.permanent": "永久有效",
+        "plink.private_warning": "这个文件是私有读，不带签名的地址别人打不开。",
+        "plink.format": "格式", "plink.format_txt": "文本", "plink.recursive": "包括子文件夹",
+        "plink.exported": "已导出 {n} 个地址", "plink.truncated": "只导出了前 {n} 个文件", "plink.reveal": "在访达中显示",
+        "nav.shares": "我的分享", "myshares.col_storage": "存储", "myshares.col_created": "创建时间", "myshares.col_expires": "过期时间",
+        "myshares.col_password": "提取码", "myshares.permanent": "永久有效", "myshares.copy": "复制链接", "myshares.open": "在浏览器中打开",
+        "myshares.cancel": "取消分享", "myshares.cancel_title": "取消分享「{name}」？", "myshares.cancel_detail": "取消后链接立即失效，已经拿到链接的人也打不开。",
+        "myshares.empty": "还没有分享", "myshares.errors": "以下存储没能列出分享：",
+
         // 选择目录
         "picker.path": "路径", "picker.invalid": "请选择一个目录", "picker.choose_folder": "选择目录",
 
@@ -440,6 +461,27 @@ enum Strings {
         "share.create": "Create Link", "share.expiry": "Expires", "share.password": "Password", "share.password_ph": "Leave empty for the default",
         "share.password_info": "Uses the storage's own sharing; not every storage supports passwords and expiry.",
         "share.1d": "1 day", "share.7d": "7 days", "share.30d": "30 days", "share.never": "Never",
+
+        // Public links and My Shares (spec §8.5)
+        "plink.menu_create": "Create Access Link…", "plink.menu_export": "Export Access Links…",
+        "plink.title": "Create Access Link", "plink.export_title": "Export Access Links", "plink.generate": "Create", "plink.export": "Export…",
+        "plink.loading": "Reading permissions and domains…", "plink.public": "Public read", "plink.private": "Private", "plink.unknown": "Permission unknown",
+        "plink.unknown_info": "Couldn't tell whether this file is publicly readable: the key may lack permission to read the object ACL, bucket ACL or bucket policy. A signed link is created by default, which works for private files too.",
+        "plink.domain": "Domain", "plink.kind": "Link type", "plink.expires": "Expires in", "plink.download": "Download as attachment",
+        "plink.signed": "Signed (expires)", "plink.unsigned": "Unsigned (permanent)",
+        "plink.unsignable": "This domain can't carry signed links (CDN and static website domains have no signing key, and S3 signatures only work on the default domain). Only unsigned public links are possible.",
+        "plink.domain.default": "Default domain", "plink.domain.accelerate": "Global acceleration", "plink.domain.custom_origin": "Custom origin domain",
+        "plink.domain.website": "Static website", "plink.domain.cdn": "CDN domain", "plink.domain.manual": "Custom domain",
+        "plink.custom": "Custom…", "plink.unit.minutes": "minutes", "plink.unit.hours": "hours", "plink.unit.days": "days",
+        "plink.bad_expiry": "Enter a validity period (a positive whole number)", "plink.too_long": "Links can last at most {d}",
+        "plink.url": "Link", "plink.qr": "QR code of the link", "plink.expires_at": "Expires {t}", "plink.permanent": "Never expires",
+        "plink.private_warning": "This file is private: others can't open an unsigned link.",
+        "plink.format": "Format", "plink.format_txt": "Text", "plink.recursive": "Include subfolders",
+        "plink.exported": "Exported {n} links", "plink.truncated": "Only the first {n} files were exported", "plink.reveal": "Show in Finder",
+        "nav.shares": "My Shares", "myshares.col_storage": "Storage", "myshares.col_created": "Created", "myshares.col_expires": "Expires",
+        "myshares.col_password": "Passcode", "myshares.permanent": "Never expires", "myshares.copy": "Copy Link", "myshares.open": "Open in Browser",
+        "myshares.cancel": "Cancel Share", "myshares.cancel_title": "Cancel sharing “{name}”?", "myshares.cancel_detail": "The link stops working right away, even for people who already have it.",
+        "myshares.empty": "No shares yet", "myshares.errors": "Couldn't list shares from these storages:",
 
         "picker.path": "Path", "picker.invalid": "Choose a folder", "picker.choose_folder": "Choose Folder",
 

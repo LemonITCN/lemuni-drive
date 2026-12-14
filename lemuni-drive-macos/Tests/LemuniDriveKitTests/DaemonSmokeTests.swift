@@ -52,6 +52,39 @@ final class DaemonSmokeTests: XCTestCase {
         XCTAssertEqual((p["step"].isNull ? p : p["step"])["kind"].str, "webview")
     }
 
+    /// 访问链接与我的分享（spec §8.5）：驱动表带链接能力；GET /shares 返回 {items, errors}；不支持访问链接的存储报 not_supported。
+    func testPublicLinkEndpoints() async throws {
+        let api = client!
+        let drivers = try await api.get("/drivers").items
+        XCTAssertTrue(LinkCap.declared(in: drivers))
+        XCTAssertEqual(LinkCap.caps(driver: "cos", drivers: drivers)?.contains(LinkCap.publicLink), true)
+        XCTAssertEqual(LinkCap.caps(driver: "baidu", drivers: drivers)?.contains(LinkCap.share), true)
+        XCTAssertEqual(LinkCap.caps(driver: "local", drivers: drivers), [])
+        let svc = LivePublicLinkService(client: api)
+        let shares = try await svc.shares()
+        XCTAssertTrue(shares["items"].isArray)
+        XCTAssertTrue(shares["errors"].isArray)
+        let root = dataDir + "/plink"
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: URL(fileURLWithPath: root + "/a.txt"))
+        _ = try await api.patch("/settings", ["local_allowed_roots": JSON([root])])
+        _ = try await api.post("/storages", ["name": "Plain", "driver": "local", "config": ["root": JSON(root)]])
+        do {
+            _ = try await svc.info(path: "/Plain/a.txt")
+            XCTFail("local 不支持访问链接")
+        } catch let e as APIError {
+            XCTAssertEqual(e.code, "not_supported")
+        }
+        let out = URL(fileURLWithPath: dataDir + "/links.txt")
+        do {
+            _ = try await svc.export(PublicLinkRequest(path: "/Plain", signed: false), format: .txt, recursive: true, to: out)
+            XCTFail("local 不支持导出访问链接")
+        } catch let e as APIError {
+            XCTAssertEqual(e.code, "not_supported")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: out.path), "失败时不留半个文件")
+        }
+    }
+
     func testUIEndpoints() async throws {
         let api = client!
         let core = ProcessInfo.processInfo.environment["LEMUNI_CORE"]!

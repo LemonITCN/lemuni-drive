@@ -26,6 +26,9 @@ enum Prefs {
     static var quitNoticeShown: Bool { get { d.bool(forKey: "quit_notice_shown") } set { d.set(newValue, forKey: "quit_notice_shown") } }
     static var fileView: String { get { d.string(forKey: "file_view") ?? "list" } set { d.set(newValue, forKey: "file_view") } }
     static var showStatusItem: Bool { get { d.object(forKey: "status_item") as? Bool ?? true } set { d.set(newValue, forKey: "status_item") } }
+    /// 访问链接上次选的有效期（秒）与是否自定义（spec §8.5「记住上次选择」）。
+    static var linkExpiry: Int64 { get { Int64(d.integer(forKey: "link_expiry")) } set { d.set(Int(newValue), forKey: "link_expiry") } }
+    static var linkExpiryCustom: Bool { get { d.bool(forKey: "link_expiry_custom") } set { d.set(newValue, forKey: "link_expiry_custom") } }
 }
 
 /// 一个观察者登记表：owner 释放后自动失效。
@@ -261,6 +264,56 @@ final class AppState {
 
     func refreshMounts() async {
         if let m = try? await local.get("/mounts") { mounts = m.items; changed.emit(()) }
+    }
+
+    // MARK: 链接能力（spec §8.5）
+
+    /// 远程服务器下的存储（"服务器名/存储名"）→ 远程那边的驱动 ID：列远程服务器目录或 stat 时记下。
+    private var remoteDrivers: [String: String] = [:]
+    private var remotePending: Set<String> = []
+
+    /// 记下一页条目里远程服务器下存储的驱动（列 /<服务器> 时条目带 driver）。
+    func noteStorages(_ list: [JSON]) {
+        for e in list where e["kind"].str == "storage" && e["storage"].str.contains("/") && !e["driver"].str.isEmpty {
+            remoteDrivers[e["storage"].str] = e["driver"].str
+        }
+    }
+
+    /// 统一路径所属存储名：本机存储为第一段；远程服务器下为「服务器名/存储名」。
+    func storageKey(forPath path: String) -> String {
+        let c = Paths.components(path)
+        guard let first = c.first else { return "" }
+        if rootEntries.contains(where: { $0["name"].str == first && $0["kind"].str == "remote" }), c.count >= 2 { return first + "/" + c[1] }
+        return first
+    }
+
+    /// 存储的驱动 ID；远程服务器下的存储不知道时去 stat 一次（结果到了下次打开菜单就有）。
+    func driverID(forStorage name: String) -> String? {
+        if let r = rootEntries.first(where: { $0["kind"].str == "storage" && $0["name"].str == name }) { return r["driver"].str }
+        if let d = remoteDrivers[name] { return d }
+        if name.contains("/"), !remotePending.contains(name) {
+            remotePending.insert(name)
+            let client = api
+            Task {
+                if let e = try? await client.get("/fs/stat", ["path": "/" + name]), !e["driver"].str.isEmpty { self.remoteDrivers[name] = e["driver"].str }
+                self.remotePending.remove(name)
+            }
+        }
+        return nil
+    }
+
+    /// 条目所属存储的链接能力；驱动表没有 links 声明（旧版内核）时为 nil（保持原来「分享…」总显示的行为）。
+    func linkCaps(for entry: JSON) -> Set<String>? {
+        guard LinkCap.declared(in: drivers) else { return nil }
+        let name = entry["storage"].string.flatMap { $0.isEmpty ? nil : $0 } ?? storageKey(forPath: entry["path"].str)
+        guard let d = driverID(forStorage: name) else { return [] }
+        return LinkCap.caps(driver: d, drivers: drivers) ?? []
+    }
+
+    /// 是否有声明了原生分享的本机存储（「我的分享」入口；GET /shares 只遍历本机存储）。
+    var hasShareStorage: Bool {
+        guard LinkCap.declared(in: drivers) else { return false }
+        return rootEntries.contains { $0["kind"].str == "storage" && (LinkCap.caps(driver: $0["driver"].str, drivers: drivers) ?? []).contains(LinkCap.share) }
     }
 
     /// 需要重新登录的存储数量（菜单栏状态行）。
