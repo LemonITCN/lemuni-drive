@@ -439,4 +439,80 @@
     <string name="player_unsupported">这个格式不能在线播放</string>
     <string name="player_transcoding">网盘正在转码这个文件，请稍后再试</string>
     <string name="player_use_original">改用原画</string>
+    <!-- 访问链接与我的分享（docs/spec.md §8.5） -->
+    <string name="links_create_menu">生成访问链接…</string>
+    <string name="links_export_menu">导出访问链接…</string>
+    <string name="links_create_title">生成访问链接</string>
+    <string name="links_export_title">导出访问链接</string>
+    <string name="links_public">公共读</string>
+    <string name="links_private">私有读</string>
+    <string name="links_unknown">权限未知</string>
+    <string name="links_unknown_info">没能判断别人不登录能不能读取：密钥可能没有查询存储桶或对象权限的权限，或者这种存储不支持判断。</string>
+    <string name="links_domain">域名</string>
+    <string name="links_kind_default">默认域名</string>
+    <string name="links_kind_accelerate">全球加速域名</string>
+    <string name="links_kind_custom_origin">自定义源站域名</string>
+    <string name="links_kind_website">静态网站域名</string>
+    <string name="links_kind_cdn">CDN 加速域名</string>
+    <string name="links_kind_manual">手填域名</string>
+    <string name="links_type">链接类型</string>
+    <string name="links_signed">带签名（限时）</string>
+    <string name="links_unsigned">不带签名（永久）</string>
+    <string name="links_not_signable">这个域名只能生成不带签名的地址</string>
+    <string name="links_expires">有效期</string>
+    <string name="links_custom">自定义</string>
+    <string name="links_custom_amount">时长</string>
+    <string name="links_unit_minutes">分钟</string>
+    <string name="links_unit_hours">小时</string>
+    <string name="links_unit_days">天</string>
+    <string name="links_max">最长 %1$s</string>
+    <string name="links_invalid_amount">请输入正整数</string>
+    <string name="links_download">下载时作为附件</string>
+    <string name="links_generate">生成</string>
+    <string name="links_url">地址</string>
+    <string name="links_expires_at">将于 %1$s 过期</string>
+    <string name="links_never_expires">永久有效</string>
+    <string name="links_private_warning">这个文件是私有读，不带签名的地址别人打不开。</string>
+    <string name="links_share_to">分享到…</string>
+    <string name="links_format">格式</string>
+    <string name="links_format_txt">文本</string>
+    <string name="links_format_csv">CSV</string>
+    <string name="links_recursive">包括子文件夹</string>
+    <string name="links_export">导出</string>
+    <string name="links_exporting">正在导出…</string>
+    <string name="links_exported_unknown">导出完成</string>
+    <string name="links_truncated">只导出了前 %1$d 个文件</string>
+    <string name="links_save_file">保存到文件</string>
+    <string name="links_save_failed">文件写入失败</string>
+    <plurals name="links_exported">
+        <item quantity="other">已导出 %1$d 个地址</item>
+    </plurals>
+    <plurals name="links_dur_minute">
+        <item quantity="other">%1$d 分钟</item>
+    </plurals>
+    <plurals name="links_dur_hour">
+        <item quantity="other">%1$d 小时</item>
+    </plurals>
+    <plurals name="links_dur_day">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <plurals name="links_dur_year">
+        <item quantity="other">%1$d 年</item>
+    </plurals>
+    <string name="nav_my_shares">我的分享</string>
+    <string name="myshares_empty">还没有分享</string>
+    <string name="myshares_name_more">%1$s 等 %2$d 项</string>
+    <string name="myshares_created">创建于 %1$s</string>
+    <string name="myshares_expires">%1$s 到期</string>
+    <string name="myshares_permanent">永久有效</string>
+    <string name="myshares_code">提取码 %1$s</string>
+    <string name="myshares_copy">复制链接</string>
+    <string name="myshares_copy_text">链接：%1$s 提取码：%2$s</string>
+    <string name="myshares_cancel">取消分享</string>
+    <string name="myshares_keep">保留</string>
+    <string name="myshares_cancel_title">取消分享「%1$s」？</string>
+    <string name="myshares_cancel_text">取消后链接立即失效，拿到链接的人再也打不开。</string>
+    <string name="myshares_canceled">已取消分享</string>
+    <string name="myshares_errors_title">部分存储没能列出分享</string>
+    <string name="myshares_error_line">%1$s：%2$s</string>
 </resources>

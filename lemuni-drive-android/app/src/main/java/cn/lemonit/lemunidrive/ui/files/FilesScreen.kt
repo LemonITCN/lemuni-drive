@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
@@ -156,6 +157,10 @@ import cn.lemonit.lemunidrive.ui.common.io
 import cn.lemonit.lemunidrive.ui.theme.Lemuni
 import cn.lemonit.lemunidrive.logic.ShareText
 import cn.lemonit.lemunidrive.ui.shares.ShareLinkInbox
+import cn.lemonit.lemunidrive.ui.links.ExportLinksDialog
+import cn.lemonit.lemunidrive.ui.links.PublicLinkDialog
+import cn.lemonit.lemunidrive.logic.LinkCaps
+import cn.lemonit.lemunidrive.logic.PublicLinkAction
 import cn.lemonit.lemunidrive.ui.shares.readClipboard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -359,6 +364,10 @@ fun FilesScreen(
 
             override fun openShareLink() = ShareLinkInbox.openBlank()
 
+            override fun publicLink(e: Entry, action: PublicLinkAction) {
+                dialog = FileDialog.PublicLink(e, action)
+            }
+
             fun runPaste(ops: List<Paste.Op>, cut: Boolean, dst: String, decisions: Map<Paste.Op, ConflictPolicy>) {
                 scope.act {
                     val (n, tasks) = ws.paste(ops, cut, dst) { op ->
@@ -421,6 +430,9 @@ fun FilesScreen(
     }
 
     // ---- 对话框 ----
+    val linkPrefs = remember { PrefsStore(ctx, "links") }
+    // 远程服务器下的存储：菜单打开时还不知道远程那边的驱动就去查一次（菜单随之刷新）
+    (dialog as? FileDialog.Menu)?.let { m -> LaunchedEffect(m) { ws.ensureRemoteDriver(m.entry.path) } }
     when (val d = dialog) {
         null -> {}
         is FileDialog.NewFolder -> TextInputDialog(
@@ -445,7 +457,8 @@ fun FilesScreen(
             }
         }
         is FileDialog.Menu -> ItemMenuSheet(
-            d.entry, onDismiss = { dialog = null },
+            d.entry, LinkCaps.publicLinkAction(d.entry, ws.linkCaps(d.entry.path)), onDismiss = { dialog = null },
+            onPublicLink = { a -> dialog = FileDialog.PublicLink(d.entry, a) },
             onOpen = { dialog = null; actions.open(d.pane, d.entry) },
             onPlay = { dialog = null; PlayerActivity.start(ctx, d.entry) },
             onDownload = { dialog = null; actions.download(listOf(d.entry)) },
@@ -459,6 +472,10 @@ fun FilesScreen(
         )
         is FileDialog.Conflicts -> ConflictDialog(d, onCancel = { dialog = null }) { actions.finishConflicts(d, it) }
         is FileDialog.CardSize -> CardSizeDialog(d.pane) { dialog = null }
+        is FileDialog.PublicLink -> when (d.action) {
+            PublicLinkAction.CREATE -> PublicLinkDialog(d.entry, linkPrefs, onDismiss = { dialog = null })
+            PublicLinkAction.EXPORT -> ExportLinksDialog(d.entry, linkPrefs, onDismiss = { dialog = null })
+        }
     }
     sharing?.let { s ->
         AlertDialog(
@@ -492,6 +509,8 @@ interface PaneActions {
     fun uploadInbox(p: BrowserPane)
     fun addStorage()
     fun openShareLink() {}
+    /** 生成访问链接 / 导出访问链接（驱动声明 public_link 时，单个文件或目录）。 */
+    fun publicLink(e: Entry, action: PublicLinkAction) {}
     fun finishConflicts(d: FileDialog.Conflicts, decisions: Map<Paste.Op, ConflictPolicy>) {}
 }
 
@@ -833,6 +852,10 @@ private fun SelectionActions(ws: Workspace, pane: BrowserPane, actions: PaneActi
             add(BarAction(R.string.files_share, Icons.Outlined.Share) { actions.share(sel, false) })
         }
         if (sel.size == 1) add(BarAction(R.string.files_rename, Icons.Outlined.Edit) { actions.rename(sel[0]) })
+        // 访问链接只对单个文件或单个目录可用
+        if (sel.size == 1) LinkCaps.publicLinkAction(sel[0], ws.linkCaps(sel[0].path))?.let { a ->
+            add(BarAction(if (a == PublicLinkAction.CREATE) R.string.links_create_menu else R.string.links_export_menu, Icons.Outlined.Link) { actions.publicLink(sel[0], a) })
+        }
         add(BarAction(R.string.common_delete, Icons.Outlined.Delete, danger = true) { actions.delete(paths) })
     }
     Surface(color = c.surface, shadowElevation = 8.dp, border = BorderStroke(1.dp, c.line)) {
@@ -954,6 +977,8 @@ sealed interface FileDialog {
     data class Menu(val pane: BrowserPane, val entry: Entry) : FileDialog
     data class Conflicts(val ops: List<Paste.Op>, val conflicts: List<Paste.Op>, val cut: Boolean, val dst: String) : FileDialog
     data class CardSize(val pane: BrowserPane) : FileDialog
+    /** 生成访问链接（文件）/ 导出访问链接（目录），docs/spec.md §8.5。 */
+    data class PublicLink(val entry: Entry, val action: PublicLinkAction) : FileDialog
 }
 
 data class MenuAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
@@ -975,7 +1000,9 @@ fun OverflowMenu(actions: List<MenuAction>) {
 @Composable
 private fun ItemMenuSheet(
     e: Entry,
+    linkAction: PublicLinkAction?,
     onDismiss: () -> Unit,
+    onPublicLink: (PublicLinkAction) -> Unit,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
     onDownload: () -> Unit,
@@ -1014,6 +1041,11 @@ private fun ItemMenuSheet(
             if (!e.isDir) {
                 row(R.string.files_download, Icons.Outlined.Download, f = onDownload)
                 row(R.string.files_share, Icons.Outlined.Share, f = onShare)
+            }
+            when (linkAction) {
+                PublicLinkAction.CREATE -> row(R.string.links_create_menu, Icons.Outlined.Link) { onPublicLink(linkAction) }
+                PublicLinkAction.EXPORT -> row(R.string.links_export_menu, Icons.Outlined.Link) { onPublicLink(linkAction) }
+                null -> {}
             }
             row(R.string.clip_copy, Icons.Outlined.ContentCopy, f = onCopy)
             row(R.string.clip_cut, Icons.Outlined.ContentCut, f = onCut)

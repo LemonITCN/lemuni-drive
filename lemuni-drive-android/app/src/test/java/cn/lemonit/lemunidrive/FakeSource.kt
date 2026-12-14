@@ -2,6 +2,7 @@ package cn.lemonit.lemunidrive
 
 import cn.lemonit.lemunidrive.core.DeleteInfo
 import cn.lemonit.lemunidrive.core.DeleteInfoItem
+import cn.lemonit.lemunidrive.core.DriverInfo
 import cn.lemonit.lemunidrive.core.Entry
 import cn.lemonit.lemunidrive.core.Page
 import cn.lemonit.lemunidrive.core.Quota
@@ -114,6 +115,19 @@ class FakeSource(zh: Boolean = true, empty: Boolean = false) : DirSource {
     override suspend fun deleteInfo(paths: List<String>): DeleteInfo =
         deleteInfo?.let { d -> d.copy(items = paths.map { DeleteInfoItem(it, d.mode, d.days, d.canPurge) }) }
             ?: throw IllegalStateException("delete-info failed")
+
+    /** 驱动表：链接能力与内核声明一致（docs/spec.md §8.5）。为 null 时模拟旧服务器（没有 links 字段）。 */
+    var driverLinks: Map<String, List<String>>? = mapOf(
+        "baidu" to listOf("share"), "aliyundrive" to listOf("share"), "onedrive" to listOf("share"),
+        "cos_account" to listOf("public_link"), "cos" to listOf("public_link"), "smb" to emptyList(), "lemuni" to listOf("share"),
+    )
+
+    override suspend fun drivers(): List<DriverInfo> {
+        val links = driverLinks
+        return listOf("baidu", "aliyundrive", "onedrive", "cos_account", "cos", "smb", "lemuni").map { id ->
+            DriverInfo(id, id, id, "", emptyList(), null, false, false, links = links?.get(id)?.takeIf { it.isNotEmpty() })
+        }
+    }
 
     override suspend fun transfer(move: Boolean, src: String, dst: String, conflict: String): Task? {
         transfers += Triple(src, dst, conflict)

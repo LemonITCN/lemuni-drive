@@ -440,4 +440,85 @@
     <string name="player_unsupported">This format cannot be played online</string>
     <string name="player_transcoding">The drive is still transcoding this file. Try again later.</string>
     <string name="player_use_original">Play original</string>
+    <!-- 访问链接与我的分享（docs/spec.md §8.5） -->
+    <string name="links_create_menu">Create access link…</string>
+    <string name="links_export_menu">Export access links…</string>
+    <string name="links_create_title">Create access link</string>
+    <string name="links_export_title">Export access links</string>
+    <string name="links_public">Public read</string>
+    <string name="links_private">Private</string>
+    <string name="links_unknown">Access unknown</string>
+    <string name="links_unknown_info">Couldn’t tell whether anyone can read this without signing in. The key may not be allowed to read the bucket or object permissions, or this storage can’t report them.</string>
+    <string name="links_domain">Domain</string>
+    <string name="links_kind_default">Default domain</string>
+    <string name="links_kind_accelerate">Acceleration domain</string>
+    <string name="links_kind_custom_origin">Custom origin domain</string>
+    <string name="links_kind_website">Static website domain</string>
+    <string name="links_kind_cdn">CDN domain</string>
+    <string name="links_kind_manual">Added domain</string>
+    <string name="links_type">Link type</string>
+    <string name="links_signed">Signed (expires)</string>
+    <string name="links_unsigned">Unsigned (permanent)</string>
+    <string name="links_not_signable">This domain only supports unsigned links</string>
+    <string name="links_expires">Valid for</string>
+    <string name="links_custom">Custom</string>
+    <string name="links_custom_amount">Duration</string>
+    <string name="links_unit_minutes">Minutes</string>
+    <string name="links_unit_hours">Hours</string>
+    <string name="links_unit_days">Days</string>
+    <string name="links_max">Up to %1$s</string>
+    <string name="links_invalid_amount">Enter a whole number</string>
+    <string name="links_download">Download as attachment</string>
+    <string name="links_generate">Generate</string>
+    <string name="links_url">Link</string>
+    <string name="links_expires_at">Expires %1$s</string>
+    <string name="links_never_expires">Never expires</string>
+    <string name="links_private_warning">This file is private. Others can’t open an unsigned link.</string>
+    <string name="links_share_to">Share to…</string>
+    <string name="links_format">Format</string>
+    <string name="links_format_txt">Text</string>
+    <string name="links_format_csv">CSV</string>
+    <string name="links_recursive">Include subfolders</string>
+    <string name="links_export">Export</string>
+    <string name="links_exporting">Exporting…</string>
+    <string name="links_exported_unknown">Export finished</string>
+    <string name="links_truncated">Only the first %1$d files were exported</string>
+    <string name="links_save_file">Save to file</string>
+    <string name="links_save_failed">Couldn’t write the file</string>
+    <plurals name="links_exported">
+        <item quantity="one">%1$d link exported</item>
+        <item quantity="other">%1$d links exported</item>
+    </plurals>
+    <plurals name="links_dur_minute">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="links_dur_hour">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <plurals name="links_dur_day">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="links_dur_year">
+        <item quantity="one">%1$d year</item>
+        <item quantity="other">%1$d years</item>
+    </plurals>
+    <string name="nav_my_shares">My shares</string>
+    <string name="myshares_empty">No shares yet</string>
+    <string name="myshares_name_more">%1$s and %2$d more</string>
+    <string name="myshares_created">Created %1$s</string>
+    <string name="myshares_expires">Expires %1$s</string>
+    <string name="myshares_permanent">Never expires</string>
+    <string name="myshares_code">Code %1$s</string>
+    <string name="myshares_copy">Copy link</string>
+    <string name="myshares_copy_text">Link: %1$s Code: %2$s</string>
+    <string name="myshares_cancel">Cancel share</string>
+    <string name="myshares_keep">Keep</string>
+    <string name="myshares_cancel_title">Cancel the share “%1$s”?</string>
+    <string name="myshares_cancel_text">The link stops working right away. Anyone who has it can no longer open it.</string>
+    <string name="myshares_canceled">Share canceled</string>
+    <string name="myshares_errors_title">Some storages couldn’t list their shares</string>
+    <string name="myshares_error_line">%1$s: %2$s</string>
 </resources>
