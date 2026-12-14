@@ -584,6 +584,40 @@ impl Client {
     }
 }
 
+impl Client {
+    /// POST JSON，把成功的响应体流式写进本机文件（导出访问链接）：先写 `<名字>.lemuni-part`，完成后改名；
+    /// 失败时删除半截文件并返回接口错误。返回响应头（调用方读 X-Lemuni-Truncated 等）。
+    pub fn post_to_file(&self, path: &str, body: Value, to: &Path, timeout: Duration, cancel: Option<&Cancel>) -> Result<Head> {
+        let part = to.with_file_name(format!("{}.lemuni-part", to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+        let mut f = File::create(&part).map_err(|e| Error::Channel(e.to_string()))?;
+        let mut err_body = Vec::new();
+        let t = self.target(path, &[]);
+        let res = self.stream("POST", &t, &[("Accept", "*/*".into())], Body::Json(body), timeout, cancel, None, &mut |h, c| {
+            if h.ok() {
+                f.write_all(c)?;
+            } else {
+                err_body.extend_from_slice(c);
+            }
+            Ok(true)
+        });
+        drop(f);
+        match res {
+            Ok(h) if h.ok() => {
+                std::fs::rename(&part, to).map_err(|e| Error::Channel(e.to_string()))?;
+                Ok(h)
+            }
+            Ok(h) => {
+                let _ = std::fs::remove_file(&part);
+                decode(&h, &err_body).map(|_| h)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Err(e)
+            }
+        }
+    }
+}
+
 /// 2xx 返回 JSON，否则返回接口错误。
 pub fn decode(head: &Head, data: &[u8]) -> Result<Value> {
     let j = if data.is_empty() { Value::Null } else { serde_json::from_slice::<Value>(data).unwrap_or(Value::Null) };
@@ -757,6 +791,29 @@ pub(crate) mod tests {
         let reqs = h.join().unwrap();
         assert!(reqs[0].starts_with("PUT /api/v1/fs/content?conflict=error&path=/s/a.bin HTTP/1.1"));
         assert!(reqs[0].contains("Content-Length: 300000"));
+    }
+
+    #[test]
+    fn post_to_file_export() {
+        let dir = std::env::temp_dir().join(format!("lmkx{}", rand_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nX-Lemuni-Count: 2\r\nX-Lemuni-Truncated: true\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nhttp:a\r\n7\r\n\nhttp:b\r\n0\r\n\r\n".to_vec();
+        let bad = resp("400 Bad Request", r#"{"error":{"code":"bad_request","message":"too long"}}"#);
+        let (sock, h) = fake_server(vec![ok, bad]);
+        let c = Client::new(&sock, "t");
+        let out = dir.join("photos-links.txt");
+        let head = c.post_to_file("/fs/public-link/export", json!({"path": "/COS/photos", "format": "txt"}), &out, Duration::from_secs(5), None).unwrap();
+        assert_eq!(head.header("x-lemuni-count"), Some("2"));
+        assert_eq!(head.header("X-Lemuni-Truncated"), Some("true"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "http:a\nhttp:b");
+        let out2 = dir.join("x.csv");
+        let e = c.post_to_file("/fs/public-link/export", json!({}), &out2, Duration::from_secs(5), None).unwrap_err();
+        assert_eq!(e.text(), "too long");
+        assert!(!out2.exists());
+        assert!(!dir.join("x.csv.lemuni-part").exists());
+        let reqs = h.join().unwrap();
+        assert!(reqs[0].starts_with("POST /api/v1/fs/public-link/export HTTP/1.1"));
+        assert!(reqs[0].ends_with(r#"{"format":"txt","path":"/COS/photos"}"#) || reqs[0].ends_with(r#"{"path":"/COS/photos","format":"txt"}"#));
     }
 
     #[test]

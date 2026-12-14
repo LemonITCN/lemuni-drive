@@ -111,6 +111,10 @@ pub fn missing() -> Value {
     serde_json::json!({"zh-CN": a, "en": b})
 }
 
+/// 单元测试里切换语言的测试要串行（语言是进程全局的）。
+#[cfg(test)]
+pub(crate) static TEST_LANG: Mutex<()> = Mutex::new(());
+
 /// 运行时用到但表里没有的键。
 pub fn unknown() -> Vec<String> {
     UNKNOWN.lock().map(|u| u.iter().cloned().collect()).unwrap_or_default()
@@ -134,6 +138,7 @@ mod tests {
 
     #[test]
     fn args_replace() {
+        let _g = TEST_LANG.lock().unwrap_or_else(|e| e.into_inner());
         set_lang("zh-CN");
         assert_eq!(tr_args("files.count", &[("n", "3".into())]), "3 项");
         set_lang("en");

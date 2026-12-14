@@ -23,6 +23,16 @@ pub struct AuditPage {
     more: gtk::Button,
 }
 
+/// 动作列：有本地化名称的动作显示名称（访问链接，spec §8.5），其余显示动作 ID。
+fn action_text(a: &Value) -> String {
+    let act = a.s("action");
+    match act.as_str() {
+        "link.public" => tr("audit.act_link_public"),
+        "link.public_export" => tr("audit.act_link_public_export"),
+        _ => act,
+    }
+}
+
 fn ok_of(a: &Value) -> bool {
     a.b("ok") || a.s("result") == "ok"
 }
@@ -33,7 +43,7 @@ impl AuditPage {
             Col::text("time", &tr("audit.col_time"), 150, |a| fmt::date(&if a.s("time").is_empty() { a.s("at") } else { a.s("time") })).secondary(),
             Col::text("user", &tr("audit.col_user"), 110, |a| if a.s("user").is_empty() { a.s("username") } else { a.s("user") }),
             Col::text("source", &tr("audit.col_source"), 80, |a| a.s("source")).secondary(),
-            Col::text("action", &tr("audit.col_action"), 140, |a| a.s("action")).mono(),
+            Col::text("action", &tr("audit.col_action"), 140, action_text).mono(),
             Col::text("path", &tr("audit.col_path"), 0, |a| if a.s("path2").is_empty() { a.s("path") } else { format!("{}  →  {}", a.s("path"), a.s("path2")) }).secondary().expand(),
             Col::text("result", &tr("audit.col_result"), 80, |a| if ok_of(a) { tr("audit.ok") } else { tr("audit.failed") }).tint(|a| (!ok_of(a)).then_some("error")),
             Col::text("ip", "IP", 120, |a| a.s("ip")).secondary().mono(),

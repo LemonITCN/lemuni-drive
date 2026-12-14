@@ -418,6 +418,11 @@ columnview.lmd-list > listview > row > cell {{ padding: 0 10px; }}
 /* 打开分享链接（spec §8.4） */
 .lmd-share-head {{ background: {surface2}; border-radius: 12px; padding: 12px; }}
 .lmd-share-tree {{ background: {surface}; border: 1px solid {line}; border-radius: 12px; }}
+
+/* 访问链接与我的分享（spec §8.5） */
+.lmd-badge.muted {{ background: {surface2}; color: {fg2}; }}
+.lmd-note-warn {{ background: {warn_soft}; color: {warn}; border-radius: 8px; padding: 8px 10px; }}
+.lmd-qr {{ background: #FFFFFF; border-radius: 8px; padding: 6px; border: 1px solid {line}; }}
 .lmd-share-tree list {{ background: transparent; }}
 .lmd-share-tree row {{ padding: {row_pad}px 8px; border-radius: 0; }}
 .lmd-share-tree row:hover {{ background: {surface2}; }}

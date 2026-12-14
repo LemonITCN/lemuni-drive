@@ -12,6 +12,7 @@ pub mod mounts;
 pub mod pane;
 pub mod remotes;
 pub mod settings;
+pub mod shares;
 pub mod storages;
 pub mod tokens;
 pub mod transfers;

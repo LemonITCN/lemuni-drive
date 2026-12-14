@@ -1021,6 +1021,8 @@ impl Pane {
             self.show_root();
             return;
         }
+        // 远程服务器下的目录：预先取服务器根目录（右键菜单按远程存储的驱动决定访问链接 / 分享入口）
+        crate::publink::prefetch_remote(&p);
         let cached = if q.is_empty() { cache_get(&p) } else { None };
         let had_cache = cached.is_some();
         if let Some((items, trunc)) = cached {
@@ -1887,10 +1889,23 @@ impl Pane {
         m.push(ui::mi(&tr("files.get_info"), "document-properties-symbolic", move || {
             super::files::info_sheet(e.clone());
         }));
-        let ps: Vec<String> = files.iter().map(|e| e.s("path")).collect();
-        m.push(ui::mi(&tr("files.share"), "emblem-shared-symbolic", move || {
-            super::files::share_sheet(ps.clone());
-        }));
+        // 访问链接与分享按驱动声明的链接能力出现（spec §8.5）：查不到驱动时保持原来「分享…」总显示
+        let caps: Vec<Option<lemuni_kit::publink::Caps>> = files.iter().map(|e| crate::publink::caps_for(&e.s("path"))).collect();
+        if let [Some(c)] = caps.as_slice() {
+            if c.public_link {
+                let e = files[0].clone();
+                let dir = e.b("is_dir");
+                m.push(ui::mi(&tr(if dir { "publink.menu_export" } else { "publink.menu_create" }), "insert-link-symbolic", move || {
+                    crate::publink::LinkDialog::open(&e.s("path"), dir);
+                }));
+            }
+        }
+        if caps.iter().all(|c| c.is_none_or(|c| c.share)) {
+            let ps: Vec<String> = files.iter().map(|e| e.s("path")).collect();
+            m.push(ui::mi(&tr("files.share"), "emblem-shared-symbolic", move || {
+                super::files::share_sheet(ps.clone());
+            }));
+        }
         let a = me.clone();
         m.push(ui::mi(&tr("files.copy_path"), "edit-copy-symbolic", move || {
             if let Some(p) = a() {
