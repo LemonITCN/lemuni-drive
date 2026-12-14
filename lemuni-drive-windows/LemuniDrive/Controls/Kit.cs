@@ -341,6 +341,18 @@ internal sealed class Segmented : Border
         set { this.value = value; Render(); }
     }
 
+    /// <summary>某一项可不可选（不可选时置灰，tip 说明原因）</summary>
+    public void SetEnabled(string v, bool enabled, string? tip = null)
+    {
+        foreach (var (iv, b) in items)
+        {
+            if (iv != v) continue;
+            b.IsEnabled = enabled;
+            b.ToolTip = enabled || string.IsNullOrEmpty(tip) ? null : tip;
+            ToolTipService.SetShowOnDisabled(b, true);
+        }
+    }
+
     private void Render()
     {
         foreach (var (v, b) in items)

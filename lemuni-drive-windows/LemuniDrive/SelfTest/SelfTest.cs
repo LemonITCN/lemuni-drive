@@ -299,6 +299,7 @@ internal static class SelfTest
         Page("dialog-share", () => ExpectDialog("dialog-share", () => ShareDialog.Open(new List<string> { "/Workspace/Documents/Q4 Report.md" })));
         Page("dialog-picker", () => ExpectDialog("dialog-picker", () => RemotePicker.Pick(L.T("files.copy_to"), "/Workspace", L.T("files.copy"))));
         SharePages();
+        LinkPages(w);
         foreach (var id in new[] { "transfers", "trash", "jobs" })
         {
             var pid = id;
@@ -309,6 +310,7 @@ internal static class SelfTest
                 w.Navigate("files", "/Workspace");
             });
         }
+        MySharesPages(w);
         // 设置窗口（docs/desktop.md §6.1）：每个分类一张
         SettingsWindow.Instance = null;
         var sw = new SettingsWindow();
@@ -703,6 +705,127 @@ internal static class SelfTest
     }
 
     /// <summary>
+    /// 访问链接（docs/spec.md §8.5 第 4 条）：生成对话框的私有读默认（带签名、1 小时）、生成结果（地址、过期时间、二维码）、私有读选不带签名的警告、
+    /// 公共读默认（不带签名）、权限未知 + S3 上限 7 天 + 手填域名不能签名、自定义有效期超限；导出对话框与截断提示。接口用固定数据（FakePublicLinks）。
+    /// 另核对菜单入口规则：按驱动声明的 links 出现，远程服务器的存储按它的驱动查，旧内核只给「分享…」。
+    /// </summary>
+    private static void LinkPages(MainWindow w)
+    {
+        var saved = PublicLinkDialog.Source;
+        var zh = L.IsZh;
+        var file = Json.O("name", zh ? "发布说明.pdf" : "Release Notes.pdf", "path", zh ? "/TencentCloud/release-cdn/文档/发布说明.pdf" : "/TencentCloud/release-cdn/docs/Release Notes.pdf", "is_dir", false, "size", 482_133);
+        var dir = Json.O("name", zh ? "安装包" : "installers", "path", "/TencentCloud/release-cdn/" + (zh ? "安装包" : "installers"), "is_dir", true);
+        var s3file = Json.O("name", "build-1207.zip", "path", "/BuildArtifacts/nightly/build-1207.zip", "is_dir", false, "size", 73_400_320);
+        void Create(string name, FakePublicLinks fake, JObj entry, Action<PublicLinkDialog>? after = null)
+        {
+            PublicLinkDialog.Source = fake;
+            PublicLinkDialog.AfterLoad = after;
+            try { Page(name, () => ExpectDialog(name, () => PublicLinkDialog.Open(entry))); }
+            finally
+            {
+                PublicLinkDialog.Source = saved;
+                PublicLinkDialog.AfterLoad = null;
+            }
+        }
+        void Export(string name, FakePublicLinks fake, JObj entry, Action<ExportLinksDialog>? after = null)
+        {
+            PublicLinkDialog.Source = fake;
+            ExportLinksDialog.AfterLoad = after;
+            try { Page(name, () => ExpectDialog(name, () => ExportLinksDialog.Open(entry))); }
+            finally
+            {
+                PublicLinkDialog.Source = saved;
+                ExportLinksDialog.AfterLoad = null;
+            }
+        }
+        Prefs.LinkExpiry = "";
+        Create("dialog-link-create", FakePublicLinks.Cos(false), file);
+        Create("dialog-link-result", FakePublicLinks.Cos(false), file, d =>
+        {
+            d.Form!.SetExpiryForTest("custom", "40", "m");
+            d.Generate();
+        });
+        Create("dialog-link-private-unsigned", FakePublicLinks.Cos(false), file, d =>
+        {
+            d.Form!.SetSignedForTest(false);
+            d.Generate();
+        });
+        Create("dialog-link-public", FakePublicLinks.Cos(true), file, d =>
+        {
+            d.Form!.SetDomainForTest("cdn.example.com");
+            d.Generate();
+        });
+        Create("dialog-link-s3-manual", FakePublicLinks.S3(), s3file, d => d.Form!.SetDomainForTest("dl.example.com"));
+        Create("dialog-link-s3-too-long", FakePublicLinks.S3(), s3file, d =>
+        {
+            d.Form!.SetExpiryForTest("custom", "10", "d");
+            d.Generate();
+        });
+        Prefs.LinkExpiry = "";
+        Export("dialog-link-export", FakePublicLinks.Cos(false), dir, d => d.SetFormatForTest("csv"));
+        Export("dialog-link-export-truncated", FakePublicLinks.Cos(true), dir, d => d.ShowDoneForTest(100000, true, IOPath.Combine(IOPath.GetTempPath(), LinkLogic.ExportFileName(dir.Str("path"), "txt"))));
+
+        // 菜单入口规则（与 FilesPane.Menu 同一套判断）
+        Page("link-menu-rules", () =>
+        {
+            var drivers = AppState.Drivers;
+            LinkCaps.Note("/", AppState.RootEntries);
+            LinkCaps.Note("/HomeServer", new List<JObj> { Json.O("name", "Pan", "path", "/HomeServer/Pan", "kind", "storage", "driver", "baidu") });
+            var problems = new List<string>();
+            void Expect(string path, bool share, bool pub)
+            {
+                var got = LinkCaps.For(path, drivers);
+                if (got.Share != share || got.Public != pub) problems.Add($"{path}：分享 {got.Share} 访问链接 {got.Public}，应为 {share} / {pub}");
+            }
+            if (LinkCaps.Declared(drivers))
+            {
+                Expect("/TencentCloud/release-cdn/a.pdf", false, true);
+                Expect("/BuildArtifacts/x.zip", false, true);
+                Expect("/Workspace/README.md", false, false);
+                Expect("/HomeServer/Pan/a.mp4", true, false);
+            }
+            else problems.Add("驱动表里没有 links 字段（内核太旧？）");
+            if (problems.Count > 0) throw new InvalidOperationException(string.Join("；", problems));
+            // 三份右键菜单并排：对象存储的文件（生成访问链接）、对象存储的目录（导出访问链接）、远程服务器上的网盘文件（分享…）
+            var pane = w.CurrentPane!;
+            FrameworkElement Menu(JObj e)
+            {
+                var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 4), Width = 250 };
+                foreach (var spec in pane.MenuForTest(new List<JObj> { e }))
+                    if (spec != null && K.MenuItemOf(spec) is UIElement item) panel.Children.Add(item);
+                return K.Top(K.Box(panel, TK.Elevated, 8, TK.Border, new Thickness(0), new Thickness(1)));
+            }
+            var pan = Json.O("name", "a.mp4", "path", "/HomeServer/Pan/a.mp4", "is_dir", false);
+            ShotRaw("link-menu-rules", K.Pad(K.Row(16, Menu(file), Menu(dir), Menu(pan)), 16), 830, 0);
+        });
+    }
+
+    /// <summary>我的分享（docs/spec.md §8.5 第 4 条）：列表 + 某个存储列出失败的提示；侧栏「活动」里的入口（有声明 share 的存储时）</summary>
+    private static void MySharesPages(MainWindow w)
+    {
+        var saved = MySharesPage.Source;
+        var sample = Json.O("name", "BaiduNetdisk", "path", "/BaiduNetdisk", "is_dir", true, "kind", "storage", "driver", "baidu", "status", "ok");
+        AppState.RootEntries.Add(sample);
+        AppState.Changed.Notify();
+        try
+        {
+            MySharesPage.Source = new FakeMyShares(true);
+            Page("shares", () =>
+            {
+                w.Navigate("shares");
+                ShotMain("shares");
+                w.Navigate("files", "/Workspace");
+            });
+        }
+        finally
+        {
+            MySharesPage.Source = saved;
+            AppState.RootEntries.Remove(sample);
+            AppState.Changed.Notify();
+        }
+    }
+
+    /// <summary>
     /// 删除确认框（docs/spec.md §8.3）：自带回收站、模拟回收站（i 的说明展开）、多个存储方式不同（点名存储）、回收站已关闭。
     /// /fs/delete-info 的返回用固定数据（CI 上没有真实网盘）。
     /// </summary>
@@ -999,4 +1122,85 @@ internal sealed class FakeShares : IShareSource
     }
 
     public Task<JObj> Save(JObj body) => Task.FromResult(Json.O("task", Json.O("id", "selftest-share", "state", "queued", "spec", Json.O("kind", "share_save", "dst", body.Str("target")))));
+}
+
+/// <summary>自测用的访问链接接口：腾讯云 COS（多个域名、CDN 不能签名、不限有效期）或 S3（最长 7 天、手填域名不能签名、权限未知）</summary>
+internal sealed class FakePublicLinks : IPublicLinkSource
+{
+    private readonly JObj info;
+
+    private FakePublicLinks(JObj info) { this.info = info; }
+
+    private static JObj D(string host, string kind, bool signable, bool def = false, string note = "", string noteEn = "") =>
+        Json.O("host", host, "scheme", "https", "kind", kind, "signable", signable, "default", def, "note", note, "note_en", noteEn);
+
+    public static FakePublicLinks Cos(bool isPublic) => new(Json.O(
+        "public", isPublic, "public_source", "bucket_acl",
+        "domains", Json.A(
+            D("release-cdn-1250000000.cos.ap-shanghai.myqcloud.com", "default", true, true),
+            D("release-cdn-1250000000.cos.accelerate.myqcloud.com", "accelerate", true, false, "全球加速按流量另外计费。", "Global acceleration is billed separately by traffic."),
+            D("assets.example.com", "custom_origin", true),
+            D("cdn.example.com", "cdn", false, false, "CDN 鉴权密钥拿不到，只能生成不带签名的地址；经 CDN 访问时以桶权限为准。", "The CDN auth key is not available, so only unsigned links; access through the CDN follows the bucket permission.")),
+        "max_expires_seconds", 0,
+        "warnings", Json.A("未开启静态网站，未列出静态网站域名"),
+        "warnings_en", Json.A("Static website hosting is off; no website domain listed")));
+
+    public static FakePublicLinks S3() => new(Json.O(
+        "public", null,
+        "domains", Json.A(
+            D("build-artifacts.s3.us-west-2.amazonaws.com", "default", true, true),
+            D("dl.example.com", "manual", false, false, "在存储设置「访问域名」里手填。S3 签名绑定主机，手填域名只能生成不带签名的地址。", "Entered in the storage's Access domains setting. S3 signatures are bound to the host, so a manual domain gives unsigned links only.")),
+        "max_expires_seconds", 604800,
+        "warnings", Json.A("密钥没有读取桶策略的权限（s3:GetBucketPolicy），无法判断是否公共读"),
+        "warnings_en", Json.A("The key cannot read the bucket policy (s3:GetBucketPolicy); public access is unknown")));
+
+    public Task<JObj> Info(string path) => Task.FromResult(info);
+
+    public Task<JObj> Create(JObj body)
+    {
+        var host = body.Str("domain");
+        if (host.Length == 0) host = info.ArrOrEmpty("domains").Objs().First().Str("host");
+        var key = string.Join("/", UPath.Segments(body.Str("path")).Skip(2).Select(Api.Encode));
+        var url = "https://" + host + "/" + key;
+        var r = Json.O("domain", host, "signed", body.Bool("signed"), "public", info["public"]);
+        if (body.Bool("signed"))
+        {
+            var exp = DateTime.UtcNow.AddSeconds(body.Long("expires_seconds"));
+            var start = 1765700000L;
+            url += $"?q-sign-algorithm=sha1&q-ak=AKIDselftestEXAMPLE&q-sign-time={start};{start + body.Long("expires_seconds")}&q-key-time={start};{start + body.Long("expires_seconds")}&q-header-list=&q-url-param-list=&q-signature=3f6c2a9d8e1b4c7a5f0e9d2c1b8a7f6e5d4c3b2a";
+            r["expires"] = Fmt.Rfc3339(exp);
+        }
+        r["url"] = url;
+        return Task.FromResult(r);
+    }
+}
+
+/// <summary>自测用的「我的分享」：几条固定分享（含永久有效、多项、没有提取码），可带一条列出失败</summary>
+internal sealed class FakeMyShares : IMySharesSource
+{
+    private readonly bool withError;
+
+    public FakeMyShares(bool withError) { this.withError = withError; }
+
+    public Task<JObj> List()
+    {
+        var zh = L.IsZh;
+        string N(string z, string e) => zh ? z : e;
+        var items = Json.A(
+            Json.O("id", "s1", "storage", "BaiduNetdisk", "url", "https://pan.baidu.com/s/1Lm3XyZ8QwErTy7uIoP9aS", "password", "8k2m",
+                "paths", Json.A("/BaiduNetdisk/" + N("项目资料/2026 年度报告.pdf", "Projects/Annual Report 2026.pdf")), "created", "2026-12-12T08:30:00Z", "expires", "2026-12-19T08:30:00Z"),
+            Json.O("id", "s2", "storage", "BaiduNetdisk", "url", "https://pan.baidu.com/s/1Qw8eRt5YuI2oPaS3dF4gH", "password", "x7p4",
+                "paths", Json.A("/BaiduNetdisk/" + N("照片/海边", "Photos/Seaside"), "/BaiduNetdisk/" + N("照片/山谷", "Photos/Valley"), "/BaiduNetdisk/" + N("照片/城市", "Photos/City")),
+                "created", "2026-12-10T14:05:00Z", "expires", "0001-01-01T00:00:00Z"),
+            Json.O("id", "s3", "storage", "AliyunDrive", "url", "https://www.alipan.com/s/7QwErTy9UiOp", "password", "",
+                "paths", Json.A("/AliyunDrive/" + N("视频教程", "Video Lessons")), "created", "2026-12-01T03:00:00Z", "expires", "2026-12-31T03:00:00Z"),
+            Json.O("id", "s4", "storage", "OneDrive", "url", "https://1drv.ms/f/s!AmExampleSelfTestShare", "password", "",
+                "paths", Json.A("/OneDrive/Design/brand-kit.zip"), "created", "2026-11-28T09:12:00Z"));
+        var errors = withError
+            ? Json.A(Json.O("storage", "Quark", "code", "auth_expired", "message", N("登录已过期，请重新登录这个存储", "Sign-in expired; sign in to this storage again")))
+            : new JArr();
+        return Task.FromResult(Json.O("items", items, "errors", errors));
+    }
+
+    public Task Cancel(string storage, string id) => Task.CompletedTask;
 }

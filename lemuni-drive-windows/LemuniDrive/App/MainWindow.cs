@@ -396,6 +396,7 @@ internal sealed class MainWindow : Window
         {
             "trash" => new TrashPage(),
             "jobs" => new JobsPage(),
+            "shares" => new MySharesPage(),
             _ => new TransfersPage(),
         };
         pages[id] = p;
@@ -514,6 +515,9 @@ internal sealed class MainWindow : Window
         side.Children.Add(NavRow(L.T("nav.transfers"), "transfers", pageId == "transfers", () => Navigate("transfers"), n > 0 ? n.ToString() : ""));
         side.Children.Add(NavRow(L.T("nav.trash"), "trash", pageId == "trash", () => Navigate("trash")));
         if (AppState.Has("jobs")) side.Children.Add(NavRow(L.T("nav.jobs"), "jobs", pageId == "jobs", () => Navigate("jobs")));
+        // 我的分享（docs/spec.md §8.5 第 4 条）：只有存在驱动声明了 share 的存储时才显示
+        if (LinkCaps.AnyShareStorage(AppState.RootEntries, AppState.Drivers) || pageId == "shares")
+            side.Children.Add(NavRow(L.T("myshares.title"), "share", pageId == "shares", () => Navigate("shares")));
 
         var who = AppState.IsManaging
             ? AppState.Info.ObjOrEmpty("user").Str("display_name", AppState.Info.ObjOrEmpty("user").Str("username"))
@@ -684,7 +688,11 @@ internal sealed class MainWindow : Window
             expanded.Add(path);
             Ui.Run(async () =>
             {
-                try { remoteChildren[path] = await AppState.Api.Items("/fs/list", Api.Q("path", path, "limit", "200")); }
+                try
+                {
+                    remoteChildren[path] = await AppState.Api.Items("/fs/list", Api.Q("path", path, "limit", "200"));
+                    LinkCaps.Note(path, remoteChildren[path]);
+                }
                 catch (Exception e) { Log.Error($"展开远程服务器 {path} 失败：{e.Message}"); remoteChildren[path] = new List<JObj>(); }
                 RenderSide();
             });

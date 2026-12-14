@@ -71,6 +71,7 @@ internal static class Program
         ShareTests();
         DeleteTests();
         PlayTests();
+        LinkTests();
         Console.WriteLine($"通过 {passed}，失败 {failed}");
         return failed == 0 ? 0 : 1;
     }
@@ -574,4 +575,106 @@ internal static class Program
         Eq(PlayLogic.Choose(rm2, false), (string?)null, "转码流也播不了");
         Check(PlayLogic.Parse(Json.O(), "a.mp3", null).IsAudio, "音频");
     }
+
+    private static void LinkTests()
+    {
+        // 菜单入口：按驱动声明的 links；远程服务器的存储按它的驱动；旧内核（没有 links 字段）只给分享
+        var drivers = new List<JObj>
+        {
+            Json.O("id", "cos", "links", Json.A("public_link")),
+            Json.O("id", "cos_account", "links", Json.A("public_link")),
+            Json.O("id", "baidu", "links", Json.A("share")),
+            Json.O("id", "lemuni", "links", Json.A("share")),
+            Json.O("id", "local"),
+        };
+        LinkCaps.StorageDrivers.Clear();
+        LinkCaps.Note("/", new List<JObj>
+        {
+            Json.O("name", "Cos", "path", "/Cos", "kind", "storage", "driver", "cos"),
+            Json.O("name", "Tc", "kind", "storage", "driver", "cos_account"),
+            Json.O("name", "Disk", "path", "/Disk", "kind", "storage", "driver", "local"),
+            Json.O("name", "Home", "path", "/Home", "kind", "remote", "driver", "lemuni"),
+            Json.O("name", "readme.md", "path", "/readme.md"),
+        });
+        LinkCaps.Note("/Home", new List<JObj> { Json.O("name", "Pan", "kind", "storage", "driver", "baidu"), Json.O("name", "Oss", "path", "/Home/Oss", "kind", "storage", "driver", "cos") });
+        Eq(LinkCaps.For("/Cos/a/b.txt", drivers), (false, true), "对象存储：访问链接");
+        Eq(LinkCaps.For("/Cos", drivers), (false, true), "存储根目录本身");
+        Eq(LinkCaps.For("/Cosmos/a.txt", drivers), (false, false), "前缀不能只按字符串匹配");
+        Eq(LinkCaps.For("/Tc/bucket/a.txt", drivers), (false, true), "账号型存储（条目没有 path 时按目录拼）");
+        Eq(LinkCaps.For("/Disk/a.txt", drivers), (false, false), "local 都没有");
+        Eq(LinkCaps.For("/Home/Pan/a.mp4", drivers), (true, false), "远程服务器的网盘按它的驱动：分享");
+        Eq(LinkCaps.For("/Home/Oss/a.png", drivers), (false, true), "远程服务器的对象存储：访问链接");
+        Eq(LinkCaps.For("/Home/Unknown/a.png", drivers), (false, false), "远程服务器上没见过的存储：都不给");
+        var old = new List<JObj> { Json.O("id", "cos"), Json.O("id", "baidu") };
+        Eq(LinkCaps.For("/Cos/a.txt", old), (true, false), "旧内核：只有分享（原来的行为）");
+        Eq(LinkCaps.For("/Disk/a.txt", old), (true, false), "旧内核：分享总显示");
+        Check(LinkCaps.AnyShareStorage(new List<JObj> { Json.O("kind", "storage", "driver", "baidu", "status", "ok") }, drivers), "有网盘存储时显示「我的分享」");
+        Check(!LinkCaps.AnyShareStorage(new List<JObj> { Json.O("kind", "storage", "driver", "baidu", "status", "disabled"), Json.O("kind", "storage", "driver", "cos") }, drivers), "停用的网盘、对象存储不算");
+        Check(!LinkCaps.AnyShareStorage(new List<JObj> { Json.O("kind", "remote", "driver", "lemuni") }, drivers), "远程服务器不进 GET /shares，不算");
+        Check(!LinkCaps.AnyShareStorage(new List<JObj> { Json.O("kind", "storage", "driver", "baidu") }, old), "旧内核不显示");
+        LinkCaps.StorageDrivers.Clear();
+
+        // 有效期档位、自定义、上限
+        Eq(LinkLogic.AllowedPresets(0).Count, 9, "不限时全部档位");
+        Eq(string.Join(",", LinkLogic.AllowedPresets(604800)), "600,1800,3600,7200,43200,86400,604800", "S3 最长 7 天");
+        Check(LinkLogic.Presets.All(s => LinkLogic.PresetKey(s).Length > 0), "每个档位都有文案");
+        Eq(LinkLogic.CustomSeconds("40", "m"), 2400L, "自定义 40 分钟");
+        Eq(LinkLogic.CustomSeconds(" 3 ", "d"), 259200L, "自定义 3 天");
+        Eq(LinkLogic.CustomSeconds("0", "h"), 0L, "0 不行");
+        Eq(LinkLogic.CustomSeconds("-2", "h"), 0L, "负数不行");
+        Eq(LinkLogic.CustomSeconds("1.5", "h"), 0L, "小数不行");
+        Eq(LinkLogic.CustomSeconds("99999999999999999", "d"), 0L, "太大不行");
+        Eq(LinkLogic.Validate(8 * 86400, 604800), "too_long", "超上限");
+        Eq(LinkLogic.Validate(7 * 86400, 604800), (string?)null, "等于上限可以");
+        Eq(LinkLogic.Validate(400 * 86400, 0), (string?)null, "不限");
+        Eq(LinkLogic.Validate(0, 0), "invalid", "0 秒");
+        Eq(LinkLogic.Human(604800), (7L, "d"), "7 天");
+        Eq(LinkLogic.Human(43200), (12L, "h"), "12 小时");
+        Eq(LinkLogic.Human(5400), (90L, "m"), "90 分钟");
+
+        // 记住上次选择
+        var c = LinkLogic.Initial("", 0);
+        Check(!c.Custom && c.Preset == 3600, "默认 1 小时");
+        Eq(LinkLogic.Initial("86400", 0).Preset, 86400L, "记住的档位");
+        Eq(LinkLogic.Initial("31536000", 604800).Preset, 3600L, "记住的档位超上限时回到 1 小时");
+        Eq(LinkLogic.Initial("3600", 1800).Preset, 1800L, "1 小时也超限时取允许的最长档位");
+        var cc = LinkLogic.Initial("c:40:m", 0);
+        Check(cc.Custom && cc.Number == "40" && cc.Unit == "m" && cc.Seconds == 2400, "记住的自定义");
+        Eq(new LinkLogic.Choice(0, "2", "h").ToString(), "c:2:h", "自定义写回偏好");
+        Eq(LinkLogic.Choice.Parse("garbage").Preset, 3600L, "坏值按 1 小时");
+        Eq(LinkLogic.Choice.Parse("c:5:x").Unit, "m", "坏单位按分钟");
+
+        // 默认链接类型与默认域名
+        Check(!LinkLogic.DefaultSigned(true, true), "公共读：不带签名");
+        Check(LinkLogic.DefaultSigned(false, true), "私有读：带签名");
+        Check(LinkLogic.DefaultSigned(null, true), "未知：带签名");
+        Check(!LinkLogic.DefaultSigned(false, false), "默认域名不能签名：只能不带签名");
+        Eq(LinkLogic.PublicOf(Json.O("public", null)), (bool?)null, "public 为 null");
+        Eq(LinkLogic.PublicOf(Json.O("public", false)), (bool?)false, "public 为 false");
+        var info = Json.O("domains", Json.A(Json.O("host", "a", "kind", "default"), Json.O("host", "b", "kind", "cdn", "default", true)));
+        Eq(LinkLogic.DefaultDomain(info)?.Str("host"), "b", "default 标记的域名");
+        Eq(LinkLogic.DefaultDomain(Json.O("domains", Json.A(Json.O("host", "a"))))?.Str("host"), "a", "没有标记时第一个");
+        Eq(LinkLogic.DefaultDomain(new JObj()), (JObj?)null, "没有域名");
+        Check(new[] { "default", "accelerate", "custom_origin", "website", "cdn", "manual" }.All(k => LinkLogic.KindKey(k).Length > 0), "六种域名类别都有文案");
+
+        // 导出
+        var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["x-lemuni-truncated"] = "true", ["X-Lemuni-Count"] = "100000" };
+        Eq(LinkLogic.ExportHeaders(k => h.TryGetValue(k, out var v) ? v : ""), (true, 100000L), "截断与数量");
+        Eq(LinkLogic.ExportHeaders(_ => ""), (false, -1L), "没有响应头");
+        Eq(LinkLogic.ExportFileName("/Cos/bucket/安装包", "csv"), "安装包-links.csv", "导出文件名");
+        Eq(LinkLogic.ExportFileName("/Cos/a:b", "txt"), "a_b-links.txt", "文件名里的非法字符");
+
+        // 我的分享
+        var one = Json.O("id", "1", "url", "https://pan.example.com/s/1", "password", "8k2m", "paths", Json.A("/Pan/docs/a.pdf"), "expires", "0001-01-01T00:00:00Z", "created", "2026-12-10T00:00:00Z");
+        var many = Json.O("id", "2", "url", "https://pan.example.com/s/2", "paths", Json.A("/Pan/x", "/Pan/y"), "expires", "2027-01-01T00:00:00Z", "created", "2026-12-12T00:00:00Z");
+        Eq(MyShares.Name(one), "a.pdf", "单项名称");
+        Eq(MyShares.Name(many), "myshares.name_more", "多项「等 N 项」");
+        Check(MyShares.Permanent(one), "零值时间是永久有效");
+        Check(MyShares.Permanent(Json.O("id", "3")), "没有过期时间是永久有效");
+        Check(!MyShares.Permanent(many), "有过期时间");
+        Eq(MyShares.CopyText(one), "myshares.copy_text_pw", "带提取码的复制文字");
+        Eq(MyShares.CopyText(many), "myshares.copy_text", "没有提取码");
+        Eq(string.Join(",", MyShares.Sorted(new[] { one, many, Json.O("id", "4", "paths", Json.A("/P/z")) }).Select(x => x.Str("id"))), "2,1,4", "按创建时间倒序");
+    }
 }
+

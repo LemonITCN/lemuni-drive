@@ -570,7 +570,14 @@ internal sealed class AuditPage : Page
             Column.Text(L.T("audit.col_time"), r => Fmt.Date(r["at"]), 140, r => Fmt.Time(r["at"]) ?? DateTime.MinValue, TK.Text2),
             Column.Text(L.T("audit.col_user"), r => r.Str("username").Length > 0 ? r.Str("username") : L.T("side.local_owner"), 110),
             Column.Text(L.T("audit.col_source"), r => r.Str("source"), 70, null, TK.Text2),
-            Column.Text(L.T("audit.col_action"), r => r.Str("action"), 150, null, TK.Text, mono: true),
+            new Column
+            {
+                // 有显示文案的动作（audit.action.<动作>，如访问链接 link.public）显示文案，其余照旧显示动作代码
+                Header = L.T("audit.col_action"), Width = 150, SortKey = r => r.Str("action"),
+                Cell = r => L.Has("audit.action." + r.Str("action"))
+                    ? K.Tip(K.Text(L.T("audit.action." + r.Str("action")), 12, TK.Text), r.Str("action"))
+                    : K.Text(r.Str("action"), 12, TK.Text, mono: true),
+            },
             Column.Text(L.T("audit.col_path"), r => r.Str("path") + (r.Str("path2").Length > 0 ? " → " + r.Str("path2") : ""), 0, null, TK.Text2),
             new Column { Header = L.T("audit.col_result"), Width = 80, Cell = r => K.Left(r.Bool("ok") ? K.Badge(L.T("audit.ok"), TK.Success, TK.SuccessSoft) : K.Badge(L.T("audit.failed"), TK.Danger, TK.DangerSoft)) },
         });

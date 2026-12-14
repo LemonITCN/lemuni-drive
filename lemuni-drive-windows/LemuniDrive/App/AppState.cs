@@ -106,6 +106,9 @@ internal static class Prefs
         SaveSoon();
     }
 
+    /// <summary>「生成 / 导出访问链接」上次选的有效期（docs/spec.md §8.5：秒数，或自定义 "c:数字:单位"）</summary>
+    public static string LinkExpiry { get => data.Str("link_expiry"); set => Set("link_expiry", value); }
+
     /// <summary>标签页与分屏（关闭重开后恢复）</summary>
     public static JObj? Session { get => data.Obj("session"); set { data["session"] = value; SaveSoon(); } }
 
@@ -177,6 +180,7 @@ internal static class AppState
     public static void Manage(JObj? remote)
     {
         Managing = remote;
+        LinkCaps.StorageDrivers.Clear();
         Changed.Notify();
     }
 
@@ -313,6 +317,7 @@ internal static class AppState
         try
         {
             RootEntries = await Api.Items("/fs/list", Api.Q("path", "/"));
+            LinkCaps.Note("/", RootEntries);
             Changed.Notify();
             Ui.Run(() => RefreshCaps());
         }
