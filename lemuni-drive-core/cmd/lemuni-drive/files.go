@@ -42,7 +42,8 @@ const filesHelp = `文件操作。路径是统一命名空间路径（/<存储>/
   lemuni-drive mkdir <路径>…
   lemuni-drive find [路径] [--name 通配] [--regex 正则] [--type file|dir] [--min-size 10MB] [--max-size …]
                     [--after 2026-01-01] [--before …] [--depth N] [--limit N] [--json]
-  lemuni-drive link <路径> [--expires 1h] [--download]          直链 / 预签名地址
+  lemuni-drive link <路径> [--expires 1h] [--download]          直链 / 预签名地址（内核自己下载用，短时）
+  lemuni-drive link info|create|export <路径> …                访问链接（给别人用的地址，lemuni-drive link --help）
   lemuni-drive share <路径>… [--expires 7d] [--password 提取码]  原生分享
   lemuni-drive share list [--storage 名称] | share cancel <ID> --storage 名称
   lemuni-drive quota <路径>
@@ -166,6 +167,13 @@ func parseWhen(s string) (*time.Time, error) {
 }
 
 func cmdFiles(name string, args []string) int {
+	if name == "link" && (isPublicLinkSub(args) || (len(args) > 0 && (args[0] == "--help" || args[0] == "-h"))) {
+		if !isPublicLinkSub(args) {
+			fmt.Fprint(stdout, filesHelp+"\n"+linkHelp)
+			return 0
+		}
+		return cmdPublicLink(args)
+	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	data := dataFlag(fs)
 	asJSON := fs.Bool("json", false, "以 JSON 输出")
@@ -580,11 +588,25 @@ func (f *fileCmd) share(pos []string, expires, password, storage string) error {
 		if storage != "" {
 			q.Set("storage", storage)
 		}
-		var pg cliclient.Page[map[string]any]
+		var pg struct {
+			Items []map[string]any `json:"items"`
+			// Errors 是不带 --storage 时某些存储列不出来的说明（其他存储照常列出）
+			Errors []struct {
+				Storage string `json:"storage"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
 		if err := c.Call(ctx, http.MethodGet, "/shares", q, nil, &pg); err != nil {
 			return err
 		}
+		for _, e := range pg.Errors {
+			fmt.Fprintf(stderr, "存储 %s 的分享列不出来：%s\n", e.Storage, e.Message)
+		}
 		if f.json {
+			if pg.Items == nil {
+				pg.Items = []map[string]any{}
+			}
 			return printJSON(pg.Items)
 		}
 		rows := [][]string{{"ID", "存储", "地址", "提取码", "路径"}}

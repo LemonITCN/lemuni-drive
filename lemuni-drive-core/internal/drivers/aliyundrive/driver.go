@@ -79,6 +79,7 @@ func (driver) Info() vfs.DriverInfo {
 	webOnly := map[string]any{"login_mode": []string{modeWeb, modeWebLogin, modeToken}}
 	openOnly := map[string]any{"login_mode": modeOpen}
 	return vfs.DriverInfo{
+		Links:   []string{vfs.LinkCapShare}, // 原生分享（docs/spec.md §8.5）
 		ID:      "aliyundrive",
 		Name:    "阿里云盘",
 		NameEN:  "Aliyun Drive",

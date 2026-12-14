@@ -4,7 +4,7 @@ package cloud115
 //
 // 115 开放平台没有分享相关接口，浏览与转存走网页版接口（webapi.115.com 的 share/snap、share/receive），
 // 需要网页版登录 Cookie（UID / CID / SEID / KID）。本驱动的登录方式都是开放平台授权，
-// 所以另设一个可选的「网页 Cookie」字段（web_cookie），只用于分享浏览与转存；填写时会核对它与本存储是同一个 115 账号。
+// 所以另设一个可选的「网页 Cookie」字段（web_cookie），只用于分享（这里的浏览与转存，以及 myshare.go 的我的分享）；填写时会核对它与本存储是同一个 115 账号。
 //
 // 115 每次请求都带分享码与访问码，没有单独的分享令牌，不存在令牌过期的问题。
 // 只用账号自身权益：遇到验证码、风控、转存上限直接返回对应错误，不重试绕过。
@@ -203,6 +203,12 @@ func classifyShare(errno int64, msg string, anon bool) error {
 }
 
 func (w *webClient) do(ctx context.Context, method, u string, form url.Values, idempotent bool) (webEnvelope, error) {
+	env, _, err := w.doRaw(ctx, method, u, form, idempotent)
+	return env, err
+}
+
+// doRaw 同 do，另外返回整个响应体（有的接口数据在顶层，不在 data 里）。
+func (w *webClient) doRaw(ctx context.Context, method, u string, form url.Values, idempotent bool) (webEnvelope, []byte, error) {
 	body := ""
 	if method == http.MethodPost {
 		body = form.Encode()
@@ -232,19 +238,19 @@ func (w *webClient) do(ctx context.Context, method, u string, form url.Values, i
 		return r, nil
 	})
 	if err != nil {
-		return webEnvelope{}, err
+		return webEnvelope{}, nil, err
 	}
 	var env webEnvelope
 	if json.Unmarshal(resp.Body, &env) != nil {
 		if resp.Status == http.StatusForbidden {
-			return webEnvelope{}, classifyShare(911, "安全验证", w.cookie == "")
+			return webEnvelope{}, nil, classifyShare(911, "安全验证", w.cookie == "")
 		}
-		return webEnvelope{}, vfs.Errorf("share", "", vfs.ErrUnavailable, "%s返回了无法识别的内容（HTTP %d）", name, resp.Status)
+		return webEnvelope{}, nil, vfs.Errorf("share", "", vfs.ErrUnavailable, "%s返回了无法识别的内容（HTTP %d）", name, resp.Status)
 	}
 	if !env.State {
-		return env, classifyShare(env.errno(), env.text(), w.cookie == "")
+		return env, resp.Body, classifyShare(env.errno(), env.text(), w.cookie == "")
 	}
-	return env, nil
+	return env, resp.Body, nil
 }
 
 // ---------- 分享内容 ----------
@@ -403,8 +409,19 @@ func openAnonymous(ctx context.Context, ref vfs.ShareRef, deps vfs.Deps) (vfs.Sh
 // ---------- 存储实例：以本账号打开与转存 ----------
 
 // storage 是 115 存储实例：netdisk 框架的存储加上分享浏览与转存。
+// 创建 / 列出 / 取消自己的分享由 backend 实现 netdisk.ShareBackend（myshare.go），与这里共用同一个网页账号。
 type storage struct {
 	*netdisk.CopyStorage
+	acct *webAcct
+}
+
+var (
+	_ vfs.ShareOpener = (*storage)(nil)
+	_ vfs.ShareSaver  = (*storage)(nil)
+)
+
+// webAcct 是本存储的网页版账号（网页 Cookie），存储与 backend 共用：核对一次账号后缓存结果。
+type webAcct struct {
 	hc     *http.Client
 	cookie string // 网页 Cookie（可为空）
 	userID string // 本存储的 115 账号 ID（开放平台登录时写入）
@@ -414,22 +431,22 @@ type storage struct {
 	webUID  string // 网页 Cookie 对应的账号 ID
 }
 
-var (
-	_ vfs.ShareOpener = (*storage)(nil)
-	_ vfs.ShareSaver  = (*storage)(nil)
+// 没填网页 Cookie 时各功能的说明。
+const (
+	noCookieShareOpen = "115 开放平台授权不能打开或转存分享：请在本存储的高级设置里填写「网页 Cookie」（网页版登录后复制的 Cookie），或改用网页登录的 115 存储"
+	noCookieMyShare   = "115 开放平台授权不能创建或管理分享：请在本存储的高级设置里填写「网页 Cookie」（网页版登录后复制的 Cookie）"
 )
 
-// webAccount 返回网页版客户端，第一次使用时核对网页 Cookie 与本存储是同一个账号。
-func (s *storage) webAccount(ctx context.Context) (*webClient, string, error) {
-	if s.cookie == "" {
-		return nil, "", vfs.Errorf("share", "", vfs.ErrNotSupported,
-			"115 开放平台授权不能打开或转存分享：请在本存储的高级设置里填写「网页 Cookie」（网页版登录后复制的 Cookie），或改用网页登录的 115 存储")
+// get 返回网页版客户端，第一次使用时核对网页 Cookie 与本存储是同一个账号。没填 Cookie 时返回 ErrNotSupported（说明文字为 missing）。
+func (a *webAcct) get(ctx context.Context, missing string) (*webClient, string, error) {
+	if a == nil || a.cookie == "" {
+		return nil, "", vfs.Errorf("share", "", vfs.ErrNotSupported, "%s", missing)
 	}
-	w := &webClient{hc: s.hc, cookie: s.cookie}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.checked {
-		return w, s.webUID, nil
+	w := &webClient{hc: a.hc, cookie: a.cookie}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.checked {
+		return w, a.webUID, nil
 	}
 	env, err := w.do(ctx, http.MethodGet, currentShareEndpoints().My+"/", url.Values{"ct": {"ajax"}, "ac": {"nav"}}, true)
 	if err != nil {
@@ -446,11 +463,16 @@ func (s *storage) webAccount(ctx context.Context) (*webClient, string, error) {
 	if uid == "" {
 		return nil, "", vfs.Errorf("share", "", vfs.ErrAuthExpired, "%s：网页 Cookie 已失效，请在存储设置里重新填写", name)
 	}
-	if s.userID != "" && uid != s.userID {
+	if a.userID != "" && uid != a.userID {
 		return nil, "", vfs.Errorf("share", "", vfs.ErrInvalidConfig, "%s：填写的网页 Cookie 与本存储登录的不是同一个 115 账号", name)
 	}
-	s.checked, s.webUID = true, uid
+	a.checked, a.webUID = true, uid
 	return w, uid, nil
+}
+
+// webAccount 返回打开 / 转存分享用的网页版客户端。
+func (s *storage) webAccount(ctx context.Context) (*webClient, string, error) {
+	return s.acct.get(ctx, noCookieShareOpen)
 }
 
 func (s *storage) OpenShare(ctx context.Context, ref vfs.ShareRef) (vfs.ShareSession, error) {

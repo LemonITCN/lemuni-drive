@@ -71,6 +71,7 @@ func (driver) Info() vfs.DriverInfo {
 	appFields := map[string]any{"login_mode": []string{modeOpenAPI, modeOAuth}}
 	oauthOnly := map[string]any{"login_mode": modeOAuth}
 	return vfs.DriverInfo{
+		Links:   []string{vfs.LinkCapShare}, // 原生分享（docs/spec.md §8.5）
 		ID:      "pan123",
 		Name:    "123 云盘",
 		NameEN:  "123Pan",

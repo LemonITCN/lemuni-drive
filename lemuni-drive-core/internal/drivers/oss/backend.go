@@ -41,6 +41,10 @@ type backend struct {
 	scheme, host string // host 是请求的 Host（虚拟主机风格时含 bucket）
 	storageClass string
 	client       *http.Client
+
+	// 访问链接（publiclink.go）：域名缓存、权限判断的附带提示、CDN 接口地址（测试时替换）。
+	link    linkState
+	cdnBase string
 }
 
 // ---------------- 请求 ----------------

@@ -9,9 +9,6 @@ package cosaccount
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha1"
-	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -19,9 +16,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -56,6 +50,8 @@ type Config struct {
 	Account      string
 	// Domain 是域名后缀：默认 tencentcos.cn，可在高级选项改回 myqcloud.com（见 cos.Domain）。
 	Domain string
+	// LinkDomains 是手填的访问域名（每个存储桶生成访问链接时都可选）。
+	LinkDomains []vfs.LinkDomain
 }
 
 // ParseConfig 校验并解析配置（不连网）。
@@ -64,6 +60,10 @@ func ParseConfig(c vfs.Config) (Config, error) {
 		CreateRegion: c.String("create_region"), Account: c.String("account"), Domain: cos.Domain(c)}
 	if out.SecretID == "" || out.SecretKey == "" {
 		return Config{}, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "请填写 SecretId 和 SecretKey")
+	}
+	var err error
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.Raw("link_domains")); err != nil {
+		return Config{}, err
 	}
 	if out.Create {
 		if out.CreateRegion == "" {
@@ -83,6 +83,7 @@ func init() { vfs.Register(driver{}) }
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: driverID, Name: "腾讯云账号（全部存储桶）", NameEN: "Tencent Cloud account (all buckets)", Group: "object",
 		Network: true, Icon: "cos", AccountField: "account", BucketRoot: true,
+		Links: []string{vfs.LinkCapPublic},
 		Fields: []vfs.Field{
 			{Key: "secret_id", Label: "SecretId", LabelEN: "SecretId", Type: "text", Required: true,
 				Help: "腾讯云控制台 → 访问管理 → API 密钥管理里的 SecretId。主账号密钥能看到全部存储桶；子账号密钥需要有「列出存储桶」（cos:GetService）权限，" +
@@ -111,6 +112,7 @@ func (driver) Info() vfs.DriverInfo {
 			{Key: "account", Label: "账号", LabelEN: "Account", Type: "text", FromAuth: true,
 				Help:   "列出存储桶时腾讯云返回的主账号 ID（UIN），自动填写，只用于界面显示。",
 				HelpEN: "Root account ID (UIN) returned when listing buckets; filled in automatically and only used for display."},
+			objfs.LinkDomainsField(true),
 		}}
 }
 
@@ -150,65 +152,6 @@ func newService(c Config, deps vfs.Deps) (*service, error) {
 	}
 	return &service{c: c, rt: rt, now: time.Now, hc: &http.Client{Transport: rt, Timeout: 60 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
-}
-
-// cosEncode 按 COS 签名规则做 URL 编码：除 A-Z a-z 0-9 - _ . ~ 以外全部 %XX（大写十六进制）。
-func cosEncode(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '~' {
-			b.WriteByte(c)
-			continue
-		}
-		b.WriteString("%" + strings.ToUpper(hex.EncodeToString([]byte{c})))
-	}
-	return b.String()
-}
-
-// canonical 把键值对按 COS 规则排成「键列表」与「键=值&…」。
-func canonical(kv map[string]string) (list, joined string) {
-	type pair struct{ k, v string }
-	ps := make([]pair, 0, len(kv))
-	for k, v := range kv {
-		ps = append(ps, pair{strings.ToLower(cosEncode(k)), cosEncode(v)})
-	}
-	sort.Slice(ps, func(i, j int) bool { return ps[i].k < ps[j].k })
-	keys, items := make([]string, len(ps)), make([]string, len(ps))
-	for i, p := range ps {
-		keys[i], items[i] = p.k, p.k+"="+p.v
-	}
-	return strings.Join(keys, ";"), strings.Join(items, "&")
-}
-
-func hmacSHA1Hex(key, data string) string {
-	m := hmac.New(sha1.New, []byte(key))
-	m.Write([]byte(data))
-	return hex.EncodeToString(m.Sum(nil))
-}
-
-// Sign 计算 COS 原生签名的 Authorization 头（腾讯云文档 436/7778）：SignKey = HMAC-SHA1(SecretKey, KeyTime)，
-// HttpString = 小写方法\n路径\n参数\n头部\n，StringToSign = sha1\nKeyTime\nSHA1(HttpString)\n，
-// Signature = HMAC-SHA1(SignKey 的十六进制串, StringToSign)。
-func Sign(secretID, secretKey, method, path string, query url.Values, headers map[string]string, start time.Time, ttl time.Duration) string {
-	keyTime := strconv.FormatInt(start.Unix(), 10) + ";" + strconv.FormatInt(start.Add(ttl).Unix(), 10)
-	qm := map[string]string{}
-	for k, vs := range query {
-		v := ""
-		if len(vs) > 0 {
-			v = vs[0]
-		}
-		qm[k] = v
-	}
-	paramList, params := canonical(qm)
-	headerList, hdrs := canonical(headers)
-	httpString := strings.ToLower(method) + "\n" + path + "\n" + params + "\n" + hdrs + "\n"
-	sum := sha1.Sum([]byte(httpString))
-	stringToSign := "sha1\n" + keyTime + "\n" + hex.EncodeToString(sum[:]) + "\n"
-	signKey := hmacSHA1Hex(secretKey, keyTime)
-	sig := hmacSHA1Hex(signKey, stringToSign)
-	return "q-sign-algorithm=sha1&q-ak=" + secretID + "&q-sign-time=" + keyTime + "&q-key-time=" + keyTime +
-		"&q-header-list=" + headerList + "&q-url-param-list=" + paramList + "&q-signature=" + sig
 }
 
 type serviceResult struct {
@@ -293,7 +236,7 @@ func (s *service) servicePage(ctx context.Context, marker string) (*serviceResul
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", Sign(s.c.SecretID, s.c.SecretKey, http.MethodGet, "/", q, map[string]string{"host": host},
+		req.Header.Set("Authorization", cos.Sign(s.c.SecretID, s.c.SecretKey, http.MethodGet, "/", q, map[string]string{"host": host},
 			s.now().Add(-time.Minute), signTTL))
 		resp, err = s.hc.Do(req)
 		if err != nil {
@@ -375,9 +318,14 @@ func (s *service) OpenBucket(ctx context.Context, b objacct.Bucket) (*objfs.FS, 
 	if err != nil {
 		return nil, err
 	}
+	// 访问链接用 COS 原生签名、自动发现这个存储桶绑定的域名（cos.Backend）。
+	lb := cos.NewLinkBackend(be, cos.LinkOptions{Bucket: b.Name, Region: b.Region, SecretID: s.c.SecretID, SecretKey: s.c.SecretKey,
+		Domain: s.c.Domain, Transport: s.rt})
 	o := s3.FSOptions("腾讯云 COS", "")
 	o.MaxObjectSize = 48800 << 30
-	return objfs.New(be, o), nil
+	fs := objfs.New(lb, o)
+	fs.SetLinkDomains(s.c.LinkDomains)
+	return fs, nil
 }
 
 // CreateBucket 见 objacct.Service：在 create_region 新建存储桶（名称必须带 APPID）。

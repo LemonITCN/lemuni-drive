@@ -338,12 +338,13 @@ lemuni-drive version
 - `POST /api/v1/fs/public-link/info` `{path}` → `{public, public_source, domains:[{host, scheme, kind, signable, default, note, note_en}], max_expires_seconds (0=不限), warnings, warnings_en}`。`path` 可以是文件或目录（目录按桶判断）。需要 read。
 - `POST /api/v1/fs/public-link` `{path, domain?, signed, expires_seconds?, download?, filename?}` → `{url, domain, signed, expires?, public}`；`public` 是这次顺带判断的结果，不带签名且 `public=false` 时界面提示「这个文件是私有读，不带签名的地址别人打不开」。需要 **write**（与创建分享一样：数据会公开出去），审计 `link.public`（路径、域名、是否签名、有效期，不记地址本身）。
 - `POST /api/v1/fs/public-link/export` `{path (目录), domain?, signed, expires_seconds?, download?, format: "txt"|"csv", recursive (默认 true), limit (默认 100000，最大 100000)}` → 流式返回文本（`Content-Type: text/plain` 或 `text/csv; charset=utf-8`，带 `Content-Disposition` 文件名「<目录名>-links.txt/.csv」）。txt 每行一个地址；csv 表头 `path,name,size,url,expires`，csv 开头写 UTF-8 BOM（Excel 认中文）。超过 `limit` 时停止并在响应头 `X-Lemuni-Truncated: true`、`X-Lemuni-Count: N`。需要 write，审计 `link.public_export`（目录、数量、域名、签名、有效期）。签名在本机计算，不对每个文件发请求。
-- 错误：驱动不支持 `not_supported`；域名不属于该桶、签名域名不可签、有效期超上限 `bad_request`。
+- 错误：驱动不支持 `not_supported`；域名不属于该桶、签名域名不可签、有效期超上限 `bad_request`。导出时参数错误在写出任何内容之前以 JSON 报错；已经开始写出后出错只能中断连接（客户端收到不完整的内容）。
+- 实现：引擎 `Engine.PublicLinkInfo` / `PublicLink` / `ExportPublicLinks`（`internal/engine/publiclink.go`）。导出先列完文件（网络请求都在这一步，得到数量与是否截断），再逐个在本机生成地址：驱动实现可选接口 `vfs.PublicLinkExporter`（`PublicLinkBatch(ctx, dir)` 只查一次域名，返回逐个文件生成地址的函数；`objfs.FS` 已实现，账号型存储按 `dir` 所在的桶转给桶内 `objfs.FS`）时不对每个文件发请求，否则退回逐个调用 `PublicLink`。列完之后被删掉的文件跳过，所以 `X-Lemuni-Count` 偶尔会比实际行数多。远程服务器（lemuni 驱动）转发 `/fs/public-link/info` 与 `/fs/public-link`，导出时逐个转发。
 - 原生分享管理沿用 `GET /shares[?storage=]`、`POST /shares`、`DELETE /shares/{id}?storage=`（§13.1）；各端补「我的分享」页面（见 4）。`GET /shares`（不带 storage）改为只遍历驱动声明了 `share` 的本机存储（并发，每个存储 20 秒超时），返回 `{items:[{id,url,password,paths,expires,created,storage}], errors:[{storage, code, message}]}`；`not_supported`（如开放平台登录方式）不进 `errors`。
-- 命令行：`lemuni-drive link info <路径>`、`lemuni-drive link create <路径> [--domain 主机] [--signed] [--expires 40m|2h|7d] [--download]`、`lemuni-drive link export <目录> [--domain] [--signed] [--expires] [--csv] [-o 文件]`。
+- 命令行：`lemuni-drive link info <路径>`、`lemuni-drive link create <路径> [--domain 主机] [--signed] [--expires 40m|2h|7d] [--download]`、`lemuni-drive link export <目录> [--domain] [--signed] [--expires] [--download] [--csv] [--no-recursive] [--limit N] [-o 文件]`（都支持 `--json`；`--signed` 不给 `--expires` 时 1 小时；`--expires` 必须配 `--signed`）。`link <路径>` 仍是内核自己用的短时直链。交互菜单：文件操作里「生成访问链接」、目录列表里「[导出这个文件夹的访问链接]」（驱动声明 `public_link` 时出现）。
 
 **3. MCP**（§13.2）
-- `get_public_link_info {path}`、`create_public_link {path, domain?, signed?, expires_seconds?, download?}`、`export_public_links {path, domain?, signed?, expires_seconds?, format?, limit? (MCP 默认 1000，最大 10000)}`（直接返回文本；超过时 `truncated: true`）。令牌需要对路径有 write；「对 AI 隐藏」的存储不可用。现有 `create_share_link`、`list_shares`、`cancel_share` 不变。
+- `get_public_link_info {path}`、`create_public_link {path, domain?, signed?, expires_seconds?, download?}`、`export_public_links {path, domain?, signed?, expires_seconds?, download?, format?, recursive?, limit? (MCP 默认 1000，最大 10000)}`（直接返回文本：`{path, format, count, truncated, text}`，csv 不带 BOM；超过时 `truncated: true`）。生成与导出需要对路径有 write，查看选项（`get_public_link_info`）只要 read；「对 AI 隐藏」的存储不可用。现有 `create_share_link`、`list_shares`、`cancel_share` 不变。
 
 **4. 界面（七端一致，各端原生实现，不用 WebView 套界面）**
 - 文件菜单（右键 / 长按 / 更多）：
@@ -500,6 +501,9 @@ lemuni-drive version
 文件：
 `list_dir`（分页、排序、过滤）、`stat`、`tree`、`find`（名称通配 / 正则、类型、大小、时间范围；驱动支持时走服务端搜索）、`read_file`（文本，按行或字节区间；二进制返回 base64，上限 10 MiB）、`write_file`（文本或 base64，创建 / 覆盖，可要求原文件不存在或与给定哈希一致）、`edit_file`（文本精确替换 old → new，必须唯一匹配，可 replace_all）、`append_file`、`mkdir`、`rename`、`move`、`copy`、`delete`（进回收站）、`hash_file`、`get_download_link`（直链 / 预签名，带有效期）、`create_share_link`（驱动原生分享）、`list_shares`、`cancel_share`
 
+访问链接（§8.5）：
+`get_public_link_info`、`create_public_link`、`export_public_links`
+
 本机文件桥（守护进程所在机器，需令牌授予 host 路径）：
 `host_list_dir`、`upload_from_host`（文件或目录，递归，可过滤）、`download_to_host`、`upload_from_url`
 
@@ -606,10 +610,11 @@ lemuni-drive version
 | POST | /api/v1/fs/mkdir、/fs/rename、/fs/move、/fs/copy、/fs/delete、/fs/delete-info、/fs/edit、/fs/append | delete-info 见 §8.3 |
 | GET | /api/v1/fs/hash?path=&algo= | |
 | POST | /api/v1/fs/link | 直链 / 预签名 |
+| POST | /api/v1/fs/public-link/info、/fs/public-link、/fs/public-link/export | 访问链接：选项 / 生成 / 批量导出（§8.5） |
 | POST | /api/v1/fs/play | 在线播放地址（§15.6） |
 | GET | /api/v1/fs/thumb?path=&size=small\|large | 缩略图（§15.6） |
 | GET | /play/{令牌}/… | 播放地址本身（令牌即授权，不需要登录；§15.6） |
-| GET/POST/DELETE | /api/v1/shares[/{id}] | 原生分享 |
+| GET/POST/DELETE | /api/v1/shares[/{id}] | 原生分享（不带 storage 的 GET 返回 `{items, errors}`，§8.5） |
 | GET | /api/v1/quota?path= | |
 | POST | /api/v1/uploads、PUT /uploads/{id}、POST /uploads/{id}/complete、DELETE /uploads/{id} | 断点续传上传 |
 | POST | /api/v1/shares/parse、/shares/inspect、/shares/save | 分享链接解析 / 浏览 / 转存（§8.4） |

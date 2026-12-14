@@ -51,8 +51,11 @@ type fake struct {
 	blockLists  int
 	copies      int
 	pendingCopy bool // 下一次复制先返回 pending
-	failBlocks  int
-	srv         *httptest.Server
+	// publicAccess 是容器的公共访问级别（Get Container Properties 的 x-ms-blob-public-access）；propsDenied 时返回 403。
+	publicAccess string
+	propsDenied  bool
+	failBlocks   int
+	srv          *httptest.Server
 }
 
 func newFake(t *testing.T, base string) *fake {
@@ -174,6 +177,15 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case blob == "" && r.Method == http.MethodGet && q.Get("restype") == "container" && q.Get("comp") == "list":
 		f.list(w, q)
+	case blob == "" && r.Method == http.MethodHead && q.Get("restype") == "container" && q.Get("comp") == "":
+		if f.propsDenied {
+			f.fail(w, 403, "AuthorizationPermissionMismatch")
+			return
+		}
+		if f.publicAccess != "" {
+			w.Header().Set("x-ms-blob-public-access", f.publicAccess)
+		}
+		w.WriteHeader(200)
 	case r.Method == http.MethodPut && q.Get("comp") == "block":
 		if f.failBlocks > 0 {
 			f.failBlocks--

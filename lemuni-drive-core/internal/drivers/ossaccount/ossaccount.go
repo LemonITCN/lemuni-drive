@@ -29,6 +29,7 @@ type Config struct {
 	Create          bool
 	CreateRegion    string
 	Account         string
+	LinkDomains     []vfs.LinkDomain
 }
 
 // ParseConfig 校验并解析配置（不连网）。
@@ -37,6 +38,10 @@ func ParseConfig(c vfs.Config) (Config, error) {
 		Create: c.Bool("allow_create_bucket", false), CreateRegion: c.String("create_region"), Account: c.String("account")}
 	if out.AccessKeyID == "" || out.AccessKeySecret == "" {
 		return Config{}, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "请填写 AccessKey ID 和 AccessKey Secret")
+	}
+	var err error
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.String("link_domains")); err != nil {
+		return Config{}, err
 	}
 	if len(out.CreateRegion) > 4 && out.CreateRegion[:4] == "oss-" {
 		out.CreateRegion = out.CreateRegion[4:]
@@ -59,6 +64,7 @@ func init() { vfs.Register(driver{}) }
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: driverID, Name: "阿里云账号（全部 Bucket）", NameEN: "Alibaba Cloud account (all buckets)", Group: "object",
 		Network: true, Icon: "oss", AccountField: "account", BucketRoot: true,
+		Links: []string{vfs.LinkCapPublic},
 		Fields: []vfs.Field{
 			{Key: "access_key_id", Label: "AccessKey ID", LabelEN: "AccessKey ID", Type: "text", Required: true,
 				Help: "阿里云控制台 → RAM 访问控制 → 用户 → 创建 AccessKey。RAM 用户需要「列出 Bucket」（oss:ListBuckets）权限，" +
@@ -83,6 +89,7 @@ func (driver) Info() vfs.DriverInfo {
 			{Key: "account", Label: "账号", LabelEN: "Account", Type: "text", FromAuth: true,
 				Help:   "列出 Bucket 时阿里云返回的账号 ID（UID），自动填写，只用于界面显示。",
 				HelpEN: "Account ID (UID) returned when listing buckets; filled in automatically and only used for display."},
+			objfs.LinkDomainsField(true),
 		}}
 }
 
@@ -98,7 +105,8 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	if deps.HTTPClient == nil {
 		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "内部错误：引擎没有提供 HTTP 客户端")
 	}
-	svc := &service{c: c, acct: &oss.Account{AccessKeyID: c.AccessKeyID, AccessKeySecret: c.AccessKeySecret, Client: deps.HTTPClient}}
+	svc := &service{c: c, acct: &oss.Account{AccessKeyID: c.AccessKeyID, AccessKeySecret: c.AccessKeySecret, Client: deps.HTTPClient,
+		LinkDomains: c.LinkDomains}}
 	return objacct.New(svc, objacct.Options{Label: label, AllowCreateBucket: c.Create, AccountKey: "account", Account: c.Account,
 		SaveConfig: deps.SaveConfig, Log: deps.Log}), nil
 }

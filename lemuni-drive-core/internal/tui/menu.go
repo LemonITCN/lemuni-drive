@@ -42,6 +42,10 @@ type Menu struct {
 	c   *cliclient.Client
 	h   Hooks
 	ctx context.Context
+
+	// storageDrivers 是浏览时见过的存储条目（统一路径 → 驱动 ID），driverLinks 是驱动的链接能力（menu_publiclink.go）。
+	storageDrivers map[string]string
+	driverLinks    map[string][]string
 }
 
 // RunMenu 运行交互式菜单，直到用户退出。
@@ -422,7 +426,7 @@ func parentPath(p string) string {
 func (m *Menu) browse(dir string) error {
 	u := m.u
 	var list []engine.Entry
-	const fixed = 3
+	const baseFixed = 3
 	for {
 		var truncated bool
 		var err error
@@ -443,7 +447,15 @@ func (m *Menu) browse(dir string) error {
 			}
 			return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
 		})
+		m.noteStorages(dir, list)
 		items := []Item{{Label: m.t("[上传到这里]", "[Upload here]")}, {Label: m.t("[新建文件夹]", "[New folder]")}, {Label: "..", Disabled: dir == "/"}}
+		fixed := baseFixed
+		exportAt := -1
+		if dir != "/" && m.linkCap(dir, vfs.LinkCapPublic) {
+			exportAt = fixed
+			items = append(items, Item{Label: m.t("[导出这个文件夹的访问链接]", "[Export access links of this folder]")})
+			fixed++
+		}
 		for _, e := range list {
 			if e.IsDir {
 				h := ""
@@ -485,6 +497,13 @@ func (m *Menu) browse(dir string) error {
 			}
 		case i == 2:
 			dir = parentPath(dir)
+		case i == exportAt:
+			if err := m.done(m.exportLinks(dir)); err != nil {
+				return err
+			}
+			if err := m.pause(); err != nil {
+				return err
+			}
 		default:
 			e := list[i-fixed]
 			p := joinPath(dir, e.Name)
@@ -537,11 +556,18 @@ func (m *Menu) fileActions(p string, e engine.Entry) error {
 	u := m.u
 	items := []Item{{Label: m.t("下载到本机", "Download")}, {Label: m.t("复制路径", "Copy path")}, {Label: m.t("详情", "Details")},
 		{Label: m.t("改名", "Rename")}, {Label: m.t("删除（进回收站）", "Delete (to trash)")}}
+	if m.linkCap(p, vfs.LinkCapPublic) {
+		items = append(items, Item{Label: m.t("生成访问链接", "Create access link")})
+	}
 	i, err := u.Select(p, items, 0)
 	if err != nil {
 		return err
 	}
 	switch i {
+	case 5:
+		if err := m.publicLink(p); err != nil {
+			return err
+		}
 	case 0:
 		def := e.Name
 		if wd, err := os.Getwd(); err == nil {

@@ -97,6 +97,8 @@ type sfake struct {
 	receives                [][]string
 	snaps                   int
 	users                   map[string]string // Cookie 里的 UID → 账号 ID
+	// extra 先于内置接口处理请求（返回 true 表示已处理），myshare_test.go 用它模拟「我的分享」接口。
+	extra func(w http.ResponseWriter, r *http.Request) bool
 }
 
 func newShareFake(t *testing.T, recv *fake) *sfake {
@@ -179,6 +181,9 @@ func (f *sfake) handle(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	_ = r.ParseForm()
 	v := r.Form.Get
+	if f.extra != nil && f.extra(w, r) {
+		return
+	}
 	switch r.URL.Path {
 	case "/my/":
 		if u := f.uid(r); u != "" {

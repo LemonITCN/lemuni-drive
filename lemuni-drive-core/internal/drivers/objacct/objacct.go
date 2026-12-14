@@ -92,6 +92,9 @@ var (
 	_ vfs.MultipartPutter = (*FS)(nil)
 	_ vfs.Trasher         = (*FS)(nil)
 	_ vfs.Tester          = (*FS)(nil)
+	_ vfs.PublicLinker    = (*FS)(nil)
+
+	_ objfs.PublicLinkBatcher = (*FS)(nil)
 )
 
 // New 创建 FS（不连网）。
@@ -680,3 +683,78 @@ func (f *FS) Purge(ctx context.Context, ref string) error {
 
 // NativeTrash 见 vfs.NativeTrashChecker：账号型存储的回收站是桶内 /.lemuni-trash，不是对象存储自带的。
 func (f *FS) NativeTrash(context.Context, string) bool { return false }
+
+// ---------------- 访问链接 ----------------
+//
+// 按路径所在的存储桶转给桶内 objfs.FS（docs/spec.md §8.5）。根目录（存储桶列表）不能生成；存储桶本身按桶判断权限，
+// 不能生成单个地址（是目录）。桶内实现不支持访问链接时原样返回 ErrNotSupported。
+
+func (f *FS) noRoot(p string) error {
+	return vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "请选择存储桶里的文件")
+}
+
+// PublicLinkTarget 返回路径所在存储桶的单桶实现与桶内路径（引擎或测试需要直接操作桶内实现时用）。
+// 根目录报 ErrInvalidArgument，存储桶不存在报 ErrNotExist，桶内的回收站目录报 ErrNotExist。
+func (f *FS) PublicLinkTarget(ctx context.Context, p string) (*objfs.FS, string, error) {
+	name, inner := split(p)
+	if name == "" {
+		return nil, "", f.noRoot(p)
+	}
+	if vfs.IsInternal(inner) {
+		return nil, "", vfs.Errorf("public_link", p, vfs.ErrNotExist, "路径不存在")
+	}
+	x, err := f.fs(ctx, "public_link", p, name)
+	if err != nil {
+		return nil, "", err
+	}
+	return x, inner, nil
+}
+
+// PublicLinkInfo 见 vfs.PublicLinker。
+func (f *FS) PublicLinkInfo(ctx context.Context, p string) (vfs.PublicLinkInfo, error) {
+	x, inner, err := f.PublicLinkTarget(ctx, p)
+	if err != nil {
+		return vfs.PublicLinkInfo{}, err
+	}
+	name, _ := split(p)
+	info, err := x.PublicLinkInfo(ctx, inner)
+	return info, innerErr(name, err)
+}
+
+// PublicLink 见 vfs.PublicLinker。
+func (f *FS) PublicLink(ctx context.Context, p string, opt vfs.PublicLinkOptions) (vfs.PublicLink, error) {
+	x, inner, err := f.PublicLinkTarget(ctx, p)
+	if err != nil {
+		return vfs.PublicLink{}, err
+	}
+	name, _ := split(p)
+	l, err := x.PublicLink(ctx, inner, opt)
+	return l, innerErr(name, err)
+}
+
+// PublicLinkBatch 见 objfs.PublicLinkBatcher：dir 必须是某个存储桶或其中的目录，返回的函数只接受同一个存储桶里的文件。
+func (f *FS) PublicLinkBatch(ctx context.Context, dir string, opt vfs.PublicLinkOptions) (vfs.PublicLinkFunc, error) {
+	name, _ := split(dir)
+	if name == "" {
+		return nil, vfs.Errorf("public_link", dir, vfs.ErrInvalidArgument, "请选择存储桶或其中的文件夹")
+	}
+	x, inner, err := f.PublicLinkTarget(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	gen, err := x.PublicLinkBatch(ctx, inner, opt)
+	if err != nil {
+		return nil, innerErr(name, err)
+	}
+	return func(ctx context.Context, p string) (vfs.PublicLink, error) {
+		b, in := split(p)
+		if b != name {
+			return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "不在存储桶「%s」里", name)
+		}
+		if in == "/" {
+			return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrIsDir, "是目录")
+		}
+		l, err := gen(ctx, in)
+		return l, innerErr(name, err)
+	}, nil
+}

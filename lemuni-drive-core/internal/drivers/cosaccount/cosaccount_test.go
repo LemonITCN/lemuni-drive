@@ -19,7 +19,9 @@ import (
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/cos"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/objacct"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/s3/objfs"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs/vfstest"
 )
@@ -75,7 +77,7 @@ func (f *fakeCOS) service(w http.ResponseWriter, r *http.Request) {
 	kt := strings.Split(auth.Get("q-key-time"), ";")
 	start, _ := strconv.ParseInt(kt[0], 10, 64)
 	end, _ := strconv.ParseInt(kt[len(kt)-1], 10, 64)
-	want := Sign(testID, testKey, r.Method, r.URL.Path, r.URL.Query(), map[string]string{"host": r.Host}, time.Unix(start, 0), time.Duration(end-start)*time.Second)
+	want := cos.Sign(testID, testKey, r.Method, r.URL.Path, r.URL.Query(), map[string]string{"host": r.Host}, time.Unix(start, 0), time.Duration(end-start)*time.Second)
 	if bad || auth.Get("q-ak") != testID || r.Header.Get("Authorization") != want || auth.Get("q-header-list") != "host" ||
 		time.Now().Unix() < start || time.Now().Unix() > end {
 		w.WriteHeader(http.StatusForbidden)
@@ -240,18 +242,61 @@ func TestSignatureErrors(t *testing.T) {
 // 签名格式：只签 host，参数键小写排序，值按 COS 规则编码。
 func TestSignFormat(t *testing.T) {
 	q := url.Values{"Marker": {"a b/c"}, "max-keys": {"10"}}
-	got := Sign("AKID", "KEY", "GET", "/", q, map[string]string{"Host": "service.cos.myqcloud.com"}, time.Unix(1700000000, 0), time.Hour)
+	got := cos.Sign("AKID", "KEY", "GET", "/", q, map[string]string{"Host": "service.cos.myqcloud.com"}, time.Unix(1700000000, 0), time.Hour)
 	for _, want := range []string{"q-sign-algorithm=sha1", "q-ak=AKID", "q-sign-time=1700000000;1700003600", "q-key-time=1700000000;1700003600",
 		"q-header-list=host", "q-url-param-list=marker;max-keys"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("签名缺少 %s：%s", want, got)
 		}
 	}
-	if cosEncode("a b/c~") != "a%20b%2Fc~" {
-		t.Errorf("编码：%s", cosEncode("a b/c~"))
+	if cos.Encode("a b/c~") != "a%20b%2Fc~" {
+		t.Errorf("编码：%s", cos.Encode("a b/c~"))
 	}
-	if Sign("AKID", "KEY", "GET", "/", q, map[string]string{"host": "x"}, time.Unix(1700000000, 0), time.Hour) ==
-		Sign("AKID", "KEY2", "GET", "/", q, map[string]string{"host": "x"}, time.Unix(1700000000, 0), time.Hour) {
+	if cos.Sign("AKID", "KEY", "GET", "/", q, map[string]string{"host": "x"}, time.Unix(1700000000, 0), time.Hour) ==
+		cos.Sign("AKID", "KEY2", "GET", "/", q, map[string]string{"host": "x"}, time.Unix(1700000000, 0), time.Hour) {
 		t.Error("不同密钥签名应不同")
+	}
+}
+
+// 每个存储桶的 objfs.FS 都带访问链接能力（COS 原生签名、按桶所在地域的默认域名）与手填域名。
+func TestBucketPublicLink(t *testing.T) {
+	_, deps := newFake(t)
+	info := driver{}.Info()
+	if len(info.Links) != 1 || info.Links[0] != vfs.LinkCapPublic {
+		t.Fatalf("Links %v", info.Links)
+	}
+	c, err := ParseConfig(vfs.Config{"secret_id": testID, "secret_key": testKey, "link_domains": "files.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseConfig(vfs.Config{"secret_id": testID, "secret_key": testKey, "link_domains": "files.example.com/x"}); err == nil {
+		t.Fatal("带路径的访问域名应报错")
+	}
+	svc, err := newService(c, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	fs, err := svc.OpenBucket(ctx, objacct.Bucket{Name: "beta-1250000000", Region: "ap-shanghai"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fs.Backend().(objfs.PublicBackend); !ok {
+		t.Fatal("存储桶后端应实现 objfs.PublicBackend")
+	}
+	if _, err := fs.Put(ctx, "/a.txt", strings.NewReader("hi"), vfs.PutOptions{Size: 2}); err != nil {
+		t.Fatal(err)
+	}
+	li, err := fs.PublicLinkInfo(ctx, "/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(li.Domains) < 2 || li.Domains[0].Host != "beta-1250000000.cos.ap-shanghai.tencentcos.cn" || !li.Domains[0].Default ||
+		li.Domains[len(li.Domains)-1].Host != "files.example.com" || !li.Domains[len(li.Domains)-1].Signable || li.MaxExpires != 0 {
+		t.Fatalf("域名 %+v", li.Domains)
+	}
+	l, err := fs.PublicLink(ctx, "/a.txt", vfs.PublicLinkOptions{Domain: "files.example.com", Signed: true, Expires: 40 * time.Minute})
+	if err != nil || !strings.HasPrefix(l.URL, "https://files.example.com/a.txt?q-sign-algorithm=sha1&q-ak="+testID+"&") {
+		t.Fatalf("%+v %v", l, err)
 	}
 }

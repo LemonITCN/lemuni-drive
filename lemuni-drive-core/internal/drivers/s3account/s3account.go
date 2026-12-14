@@ -50,6 +50,8 @@ type Config struct {
 	PathStyle bool
 	Create    bool
 	Account   string
+	// LinkDomains 是手填的访问域名（link_domains），对所有存储桶通用，地址拼成 /<桶>/<键>。
+	LinkDomains []vfs.LinkDomain
 }
 
 // ParseConfig 校验并解析配置（不连网）。
@@ -100,6 +102,9 @@ func ParseConfig(c vfs.Config) (Config, error) {
 	default:
 		return bad("寻址方式「%s」不正确", c.String("path_style"))
 	}
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.String("link_domains")); err != nil {
+		return Config{}, err
+	}
 	return out, nil
 }
 
@@ -124,6 +129,11 @@ func Fields() []vfs.Field {
 				"R2、MinIO 等单一端点的服务商所有存储桶都用这个地域。"
 			f.HelpEN = "Region used to sign the bucket listing; empty means the provider default. For regional providers such as Amazon S3 each bucket's region is detected " +
 				"and its regional endpoint is used; single-endpoint providers such as R2 or MinIO use this region for all buckets."
+		case "link_domains":
+			f.Help = "生成访问链接时可选的域名，每行一个，例如 files.example.com。适用于自己配置了 CDN 或反向代理指向整个服务地址的情况，" +
+				"对所有存储桶通用，地址拼成 https://域名/桶名/对象。S3 协议的签名与域名绑定，这些域名上只能生成不带签名的公开地址。"
+			f.HelpEN = "Extra domains offered when creating access links, one per line, e.g. files.example.com, for your own CDN or reverse proxy in front of the whole endpoint. " +
+				"They apply to all buckets as https://domain/bucket/key. S3 signatures are bound to the host, so only unsigned public links can use these domains."
 		}
 		out = append(out, f)
 	}
@@ -139,7 +149,7 @@ func Fields() []vfs.Field {
 
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: driverID, Name: "S3 兼容账号（全部存储桶）", NameEN: "S3 Compatible account (all buckets)", Group: "object",
-		Network: true, Icon: "s3", Fields: Fields(), AccountField: "account", BucketRoot: true}
+		Network: true, Icon: "s3", Fields: Fields(), AccountField: "account", BucketRoot: true, Links: []string{vfs.LinkCapPublic}}
 }
 
 func (driver) Features(cfg vfs.Config) vfs.Features {
@@ -384,7 +394,11 @@ func (s *service) OpenBucket(ctx context.Context, b objacct.Bucket) (*objfs.FS, 
 	if err != nil {
 		return nil, err
 	}
-	return objfs.New(be, s3.FSOptions("S3", "")), nil
+	lb := s3.WithPublicLinks(be)
+	lb.ManualBucketPath = true
+	fs := objfs.New(lb, s3.FSOptions("S3", ""))
+	fs.SetLinkDomains(s.c.LinkDomains)
+	return fs, nil
 }
 
 // CreateBucket 见 objacct.Service：在配置的地域新建存储桶。

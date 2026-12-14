@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -109,6 +110,7 @@ type fakeOSS struct {
 	mu       sync.Mutex
 	badSigs  int
 	presigns int
+	v1       int // V1 签名的访问链接请求
 	fail503  int // 接下来这么多个请求返回 503（测试重试）
 	failed   int
 }
@@ -181,6 +183,14 @@ func (f *fakeOSS) expectSig(method, key string, q url.Values, hdr http.Header, t
 
 func (f *fakeOSS) checkSig(r *http.Request, key string) bool {
 	q := r.URL.Query()
+	if q.Has("OSSAccessKeyId") {
+		exp, err := strconv.ParseInt(q.Get("Expires"), 10, 64)
+		if err != nil || exp < time.Now().Unix() || q.Get("OSSAccessKeyId") != f.ak || r.Method != http.MethodGet {
+			return false
+		}
+		f.v1++
+		return q.Get("Signature") == testV1Sig(f.sk, f.bucket, key, q.Get("Expires"), q.Get("response-content-disposition"))
+	}
 	if q.Get("x-oss-signature-version") != "" {
 		cred := strings.Split(q.Get("x-oss-credential"), "/")
 		if len(cred) != 5 || cred[0] != f.ak || q.Get("x-oss-signature-version") != "OSS4-HMAC-SHA256" {
@@ -236,7 +246,7 @@ func (f *fakeOSS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r2.URL.RawPath = "/" + f.bucket + r.URL.EscapedPath()
 	q := r.URL.Query()
 	for k := range q {
-		if strings.HasPrefix(k, "x-oss-") || k == "encoding-type" {
+		if strings.HasPrefix(k, "x-oss-") || k == "encoding-type" || k == "OSSAccessKeyId" || k == "Expires" || k == "Signature" {
 			q.Del(k)
 		}
 	}

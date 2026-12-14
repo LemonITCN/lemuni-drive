@@ -74,6 +74,7 @@ var (
 
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{
+		Links:   []string{vfs.LinkCapShare}, // 原生分享（docs/spec.md §8.5）
 		ID:      "tianyi",
 		Name:    "天翼云盘",
 		NameEN:  "Tianyi Cloud (189)",

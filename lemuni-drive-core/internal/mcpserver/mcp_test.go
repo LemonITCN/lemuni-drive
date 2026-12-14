@@ -302,6 +302,7 @@ var specTools = []string{
 	"start_storage_login", "poll_storage_login", "get_quota", "system_info",
 	"list_dir", "stat", "tree", "find", "read_file", "write_file", "edit_file", "append_file", "mkdir", "rename", "move", "copy",
 	"delete", "hash_file", "get_download_link", "create_share_link", "list_shares", "cancel_share",
+	"get_public_link_info", "create_public_link", "export_public_links",
 	"host_list_dir", "upload_from_host", "download_to_host", "upload_from_url",
 	"transfer", "list_tasks", "get_task", "wait_task", "cancel_task", "retry_task",
 	"parse_share_text", "inspect_share", "save_share",

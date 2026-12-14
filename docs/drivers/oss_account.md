@@ -21,6 +21,10 @@
 - 进入 Bucket：Host = `<Bucket>.<ExtranetEndpoint>`（内网时 `IntranetEndpoint`）；返回的域名不是 `oss-*.aliyuncs.com` 形式时不信任，改按 `Region` 拼 `oss-<Region>[-internal].aliyuncs.com`。签名地域取 Bucket 的 `Region`。
 - 新建 Bucket（可选）：PutBucket（`PUT /` 发到 `<Bucket>.oss-<地域>.aliyuncs.com`）。**没有用真实账号验证过**（默认关闭）。
 
+## 访问链接
+
+`DriverInfo.Links = [public_link]`，配置项 `link_domains`（高级，每个存储桶都可选这些手填域名）。每个存储桶的 objfs.FS 由 oss 驱动的后端提供访问链接（签名、域名发现、公共读判断见 [oss.md](oss.md)「访问链接」），按路径所在的桶转发由 objacct 负责。对象 ACL 与存储桶不一致、阻止公共访问的提示要等 objfs 支持后端的 `PublicWarnings`（单桶 oss 驱动已有）。
+
 ## 已知限制
 
 - 2025-03-20 之后开通的阿里云账号，在中国内地地域用默认公网域名读写 Bucket 数据会被拒（`PublicEndpointForbidden`，oss.md）。账号型存储没有逐个 Bucket 绑定自定义域名的地方：这类 Bucket 进入后会显示该错误说明；请对它单独用 `oss` 驱动添加并填写自定义域名，或在同地域 ECS 上打开「内网访问」。列 Bucket 本身（服务域名）不受影响。

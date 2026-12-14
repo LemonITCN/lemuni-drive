@@ -35,6 +35,7 @@ type Config struct {
 	Scheme          string
 	Host            string // 请求的 Host
 	StorageClass    string
+	LinkDomains     []vfs.LinkDomain // 手填的访问域名（link_domains）
 }
 
 // ParseConfig 校验并解析配置（不连网）。端点优先级：自定义域名 > 自定义端点 > 按地域生成（内网开关）。
@@ -58,6 +59,9 @@ func ParseConfig(c vfs.Config) (Config, error) {
 	}
 	var err error
 	if out.Prefix, err = objfs.CleanPrefix(c.String("prefix")); err != nil {
+		return Config{}, err
+	}
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.String("link_domains")); err != nil {
 		return Config{}, err
 	}
 	if d := c.String("custom_domain"); d != "" {
@@ -109,6 +113,7 @@ func init() { vfs.Register(driver{}) }
 
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: "oss", Name: "阿里云 OSS", NameEN: "Alibaba Cloud OSS", Group: "object", Network: true, Icon: "oss",
+		Links: []string{vfs.LinkCapPublic},
 		Fields: []vfs.Field{
 			{Key: "region", Label: "地域", LabelEN: "Region", Type: "text", Required: true, Endpoint: true, Placeholder: "cn-hangzhou",
 				Help:   "Bucket 所在地域的 ID（不带 oss- 前缀），在 OSS 控制台 Bucket 概览里查看，如 cn-hangzhou、cn-shanghai、cn-beijing、cn-shenzhen、cn-hongkong。",
@@ -149,6 +154,7 @@ func (driver) Info() vfs.DriverInfo {
 					"归档 / 冷归档 / 深度冷归档：越往后越便宜，但读取前都要先「解冻」（分钟到数十小时不等），不适合挂载浏览。",
 				HelpEN: "Storage class for new uploads. Bucket default keeps the bucket setting. Standard: frequent access. Infrequent access: kept 30+ days, retrieval fees. " +
 					"Archive, cold archive and deep cold archive are progressively cheaper but must be restored before reading."},
+			objfs.LinkDomainsField(true),
 		}}
 }
 
@@ -164,12 +170,20 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	if deps.HTTPClient == nil {
 		return nil, vfs.Errorf("config", "", vfs.ErrInvalidConfig, "内部错误：引擎没有提供 HTTP 客户端")
 	}
-	return open(c, deps.HTTPClient, time.Now), nil
+	return &linkFS{FS: open(c, deps.HTTPClient, time.Now), prefix: c.Prefix}, nil
 }
 
 func open(c Config, client *http.Client, now func() time.Time) *objfs.FS {
 	b := &backend{s: signer{ak: c.AccessKeyID, sk: c.AccessKeySecret, region: c.Region, bucket: c.Bucket, now: now},
 		scheme: c.Scheme, host: c.Host, storageClass: c.StorageClass, client: client}
-	return objfs.New(b, objfs.Options{Label: label, Prefix: c.Prefix, PartSize: 16 << 20, MinPartSize: 100 << 10, MaxParts: 10000,
+	fs := objfs.New(b, objfs.Options{Label: label, Prefix: c.Prefix, PartSize: 16 << 20, MinPartSize: 100 << 10, MaxParts: 10000,
 		MaxObjectSize: 48800 << 30, MaxLinkExpiry: 7 * 24 * time.Hour})
+	fs.SetLinkDomains(c.LinkDomains)
+	return fs
+}
+
+// linkFS 在 objfs.FS 上补访问链接的附带提示（对象 ACL 与存储桶不一致、阻止公共访问），其余方法原样转发。
+type linkFS struct {
+	*objfs.FS
+	prefix string
 }

@@ -47,6 +47,8 @@ type Config struct {
 	BasePath  string // 端点里的路径（已解码，不带结尾 /），Azurite 等路径风格端点用
 	BaseEsc   string
 	Tier      string
+	// LinkDomains 是手填的访问域名（link_domains）。
+	LinkDomains []vfs.LinkDomain
 }
 
 // ParseConfig 校验并解析配置（不连网）。
@@ -85,6 +87,9 @@ func ParseConfig(c vfs.Config) (Config, error) {
 	}
 	var err error
 	if out.Prefix, err = objfs.CleanPrefix(c.String("prefix")); err != nil {
+		return Config{}, err
+	}
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.String("link_domains")); err != nil {
 		return Config{}, err
 	}
 	cloud := c.String("cloud")
@@ -161,7 +166,8 @@ func (driver) Info() vfs.DriverInfo {
 					"冷：至少存 30 天、偶尔读取；寒：至少存 90 天、很少读取；存档：最便宜，但文件要先「解除冻结」（数小时）才能读取，不适合挂载浏览。",
 				HelpEN: "Access tier for new uploads. Account default keeps the account setting (usually Hot). Hot: frequent access. Cool: kept 30+ days, occasional reads. " +
 					"Cold: kept 90+ days, rare reads. Archive: cheapest, but blobs must be rehydrated (hours) before reading."},
-		}}
+			objfs.LinkDomainsField(true),
+		}, Links: []string{vfs.LinkCapPublic}}
 }
 
 func (driver) Features(cfg vfs.Config) vfs.Features {
@@ -182,6 +188,8 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 
 func open(c Config, client *http.Client, now func() time.Time) *objfs.FS {
 	b := &backend{c: c, client: client, now: now, markers: map[string]string{}}
-	return objfs.New(b, objfs.Options{Label: label, Prefix: c.Prefix, PartSize: 16 << 20, MinPartSize: 1 << 20, MaxParts: maxBlocks,
+	fs := objfs.New(b, objfs.Options{Label: label, Prefix: c.Prefix, PartSize: 16 << 20, MinPartSize: 1 << 20, MaxParts: maxBlocks,
 		MaxObjectSize: maxBlocks * maxBlockSize, MaxLinkExpiry: 7 * 24 * time.Hour})
+	fs.SetLinkDomains(c.LinkDomains)
+	return fs
 }

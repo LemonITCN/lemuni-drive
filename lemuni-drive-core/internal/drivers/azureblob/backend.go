@@ -816,11 +816,19 @@ func (b *backend) Presign(ctx context.Context, key string, expires time.Duration
 	if len(b.c.Key) == 0 {
 		return "", &vfs.Error{Op: label, Kind: vfs.ErrNotSupported, Message: "使用 SAS 令牌认证时不能生成直链，请改用访问密钥"}
 	}
+	p, esc := b.resource(key)
+	u := &url.URL{Scheme: b.c.Scheme, Host: b.c.Host, Path: p, RawPath: esc, RawQuery: encodeQuery(b.sasQuery(key, expires, disposition, b.c.Scheme == "https"))}
+	return u.String(), nil
+}
+
+// sasQuery 是 key 的服务 SAS 参数：只读（sp=r）、只这个 blob（sr=b）。httpsOnly 时带 spr=https。
+// 签名与访问用的主机无关，所以 CDN / 自定义域名上也能用。
+func (b *backend) sasQuery(key string, expires time.Duration, disposition string, httpsOnly bool) url.Values {
 	now := b.now().UTC()
 	st := now.Add(-5 * time.Minute).Format("2006-01-02T15:04:05Z") // 容忍时钟偏差
 	se := now.Add(expires).Format("2006-01-02T15:04:05Z")
 	spr := ""
-	if b.c.Scheme == "https" {
+	if httpsOnly {
 		spr = "https"
 	}
 	canon := "/blob/" + b.c.Account + "/" + b.c.Container + "/" + key
@@ -834,7 +842,5 @@ func (b *backend) Presign(ctx context.Context, key string, expires time.Duration
 	if disposition != "" {
 		q.Set("rscd", disposition)
 	}
-	p, esc := b.resource(key)
-	u := &url.URL{Scheme: b.c.Scheme, Host: b.c.Host, Path: p, RawPath: esc, RawQuery: encodeQuery(q)}
-	return u.String(), nil
+	return q
 }

@@ -117,7 +117,7 @@ func TestRapidUploadSecondCheck(t *testing.T) {
 		t.Errorf("Link = %+v %v", lk, err)
 	}
 	if _, err := s.(vfs.Sharer).CreateShare(ctx, []string{"/x"}, vfs.ShareOptions{}); !errors.Is(err, vfs.ErrNotSupported) {
-		t.Errorf("开放平台没有分享接口，应为 ErrNotSupported：%v", err)
+		t.Errorf("没填网页 Cookie 时不能创建分享，应为 ErrNotSupported：%v", err)
 	}
 	if _, err := s.(vfs.Trasher).Trash(ctx, "/x"); !errors.Is(err, vfs.ErrNotSupported) {
 		t.Errorf("原生回收站未实现，应为 ErrNotSupported（引擎改用自己的回收站）：%v", err)

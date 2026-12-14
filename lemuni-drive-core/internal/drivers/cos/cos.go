@@ -33,6 +33,11 @@ type Config struct {
 	Endpoint     string // host[:port]，不含存储桶
 	Secure       bool
 	StorageClass string
+	// Domain 是默认域名后缀（tencentcos.cn / myqcloud.com）；CustomEndpoint 表示 Endpoint 是用户填的自定义端点。
+	Domain         string
+	CustomEndpoint bool
+	// LinkDomains 是手填的访问域名（生成访问链接时可选）。
+	LinkDomains []vfs.LinkDomain
 }
 
 // ParseConfig 校验并解析配置（不连网）。
@@ -58,11 +63,16 @@ func ParseConfig(c vfs.Config) (Config, error) {
 	if out.StorageClass != "" && !classRe.MatchString(out.StorageClass) {
 		return bad("存储类型「%s」不正确", out.StorageClass)
 	}
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.Raw("link_domains")); err != nil {
+		return Config{}, err
+	}
+	out.Domain = Domain(c)
 	switch ep := c.String("endpoint"); {
 	case ep != "":
 		if out.Endpoint, out.Secure, err = s3.ParseEndpoint(ep); err != nil {
 			return Config{}, err
 		}
+		out.CustomEndpoint = true
 	case c.Bool("accelerate", false):
 		out.Endpoint = "cos.accelerate." + Domain(c)
 	default:
@@ -87,6 +97,7 @@ func init() { vfs.Register(driver{}) }
 
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: "cos", Name: "腾讯云 COS", NameEN: "Tencent Cloud COS", Group: "object", Network: true, Icon: "cos",
+		Links: []string{vfs.LinkCapPublic},
 		Fields: []vfs.Field{
 			{Key: "region", Label: "地域", LabelEN: "Region", Type: "text", Required: true, Endpoint: true, Placeholder: "ap-guangzhou",
 				Help:   "存储桶所在地域的代码，在 COS 控制台 → 存储桶列表的「所属地域」或存储桶概览里查看，如 ap-beijing、ap-shanghai、ap-guangzhou、ap-hongkong。",
@@ -130,6 +141,7 @@ func (driver) Info() vfs.DriverInfo {
 					"智能分层：按访问频率自动转换；归档 / 深度归档：最便宜，但读取前要先「恢复」（数分钟到数十小时），不适合挂载浏览。",
 				HelpEN: "Storage class for new uploads. Bucket default keeps the bucket setting (usually Standard). Standard: frequent access. Standard IA: kept 30+ days, retrieval fees. " +
 					"Intelligent tiering: moves between tiers automatically. Archive / Deep archive: cheapest, but objects must be restored before reading."},
+			objfs.LinkDomainsField(true),
 		}}
 }
 
@@ -145,7 +157,7 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	return open(c, deps)
 }
 
-func open(c Config, deps vfs.Deps) (*objfs.FS, error) {
+func open(c Config, deps vfs.Deps) (*storage, error) {
 	rt, err := s3.TransportFrom(deps)
 	if err != nil {
 		return nil, err
@@ -156,8 +168,26 @@ func open(c Config, deps vfs.Deps) (*objfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
+	lo := LinkOptions{Bucket: c.Bucket, Region: c.Region, SecretID: c.SecretID, SecretKey: c.SecretKey, Domain: c.Domain, Transport: rt}
+	if c.CustomEndpoint {
+		lo.Endpoint, lo.Secure = c.Endpoint, c.Secure
+	}
+	be := NewLinkBackend(b, lo)
 	o := s3.FSOptions("腾讯云 COS", c.Prefix)
 	o.MaxObjectSize = 48800 << 30
-	// COS 预签名最长有效期以控制台说明为准，这里与 S3 一致取 7 天。
-	return objfs.New(b, o), nil
+	// 内核自己下载用的 Link 仍是 SigV4 预签名（最长 7 天，与 S3 一致）；给别人用的访问链接走 COS 原生签名（publiclink.go）。
+	fs := objfs.New(be, o)
+	fs.SetLinkDomains(c.LinkDomains)
+	prefix := ""
+	if c.Prefix != "" {
+		prefix = c.Prefix + "/"
+	}
+	return &storage{FS: fs, be: be, prefix: prefix}, nil
+}
+
+// storage 在 objfs.FS 之上补充 COS 特有的权限提示（对象 ACL 与存储桶权限不一致时）。
+type storage struct {
+	*objfs.FS
+	be     *Backend
+	prefix string // 空，或以 / 结尾
 }

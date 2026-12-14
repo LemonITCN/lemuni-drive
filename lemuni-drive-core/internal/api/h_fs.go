@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -11,8 +12,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/apierr"
@@ -623,40 +626,94 @@ type shareView struct {
 	Storage string `json:"storage"`
 }
 
+// shareListError 是 GET /shares（不带 storage）里某个存储列出失败的说明。
+type shareListError struct {
+	Storage string `json:"storage"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// shareListTimeout 是 GET /shares 遍历时每个存储的超时（测试里会改短）。
+var shareListTimeout = 20 * time.Second
+
+// hShares：GET /shares[?storage=]。带 storage 时只列这个存储（失败即报错）；不带时并发遍历驱动声明了原生分享
+// （DriverInfo.Links 含 share）的本机存储，每个 20 秒超时，返回 {items, errors}；not_supported 不算错误。
 func (s *Server) hShares(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p := principal(r)
-	storage := r.URL.Query().Get("storage")
-	var names []string
-	if storage != "" {
-		names = []string{storage}
-	} else {
-		list, err := s.eng.Storages().List(ctx, p)
+	if storage := r.URL.Query().Get("storage"); storage != "" {
+		shares, err := s.eng.ListShares(ctx, p, storage)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		for _, st := range list {
-			if st.Remote == 0 {
-				names = append(names, st.Name)
-			}
+		out := make([]shareView, 0, len(shares))
+		for _, sh := range shares {
+			out = append(out, shareView{Share: sh, Storage: storage})
+		}
+		ok(w, items(out, ""))
+		return
+	}
+	list, err := s.eng.Storages().List(ctx, p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var names []string
+	for _, st := range list {
+		if st.Remote == 0 && !st.Disabled && driverHasLink(st.Driver, vfs.LinkCapShare) {
+			names = append(names, st.Name)
 		}
 	}
-	var out []shareView
-	for _, n := range names {
-		shares, err := s.eng.ListShares(ctx, p, n)
-		if err != nil {
-			if storage == "" {
-				continue // 不支持分享或暂时不可用的存储跳过
+	type result struct {
+		shares []vfs.Share
+		err    error
+	}
+	results := make([]result, len(names))
+	var wg sync.WaitGroup
+	for i, n := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, cancel := context.WithTimeout(ctx, shareListTimeout)
+			defer cancel()
+			sh, err := s.eng.ListShares(c, p, n)
+			if err != nil && c.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+				err = apierr.New(apierr.CodeUnavailable, "列出分享超时，网盘响应太慢")
 			}
-			s.fail(w, r, err)
-			return
+			results[i] = result{sh, err}
+		}()
+	}
+	wg.Wait()
+	out := []shareView{}
+	errs := []shareListError{}
+	for i, n := range names {
+		res := results[i]
+		if res.err != nil {
+			e := apierr.From(res.err)
+			if e.Code == apierr.CodeNotSupported {
+				continue // 声明了分享但这种登录方式不支持（如百度开放平台模式）
+			}
+			if e.Internal() {
+				s.log.Warn("列出分享失败", "storage", n, "err", errString(res.err))
+			}
+			errs = append(errs, shareListError{Storage: n, Code: e.Code, Message: e.Message})
+			continue
 		}
-		for _, sh := range shares {
+		for _, sh := range res.shares {
 			out = append(out, shareView{Share: sh, Storage: n})
 		}
 	}
-	ok(w, items(out, ""))
+	ok(w, map[string]any{"items": out, "errors": errs})
+}
+
+// driverHasLink 判断驱动是否声明了链接能力 c（vfs.LinkCapShare / vfs.LinkCapPublic）。
+func driverHasLink(driver, c string) bool {
+	d, found := vfs.Lookup(driver)
+	if !found {
+		return false
+	}
+	return slices.Contains(d.Info().Links, c)
 }
 
 func (s *Server) hShareCreate(w http.ResponseWriter, r *http.Request) {

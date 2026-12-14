@@ -64,25 +64,28 @@ const (
 	ActFSLink         = "fs.link"
 	ActFSShare        = "fs.share"
 	ActFSShareCancel  = "fs.share_cancel"
-	ActTaskCreate     = "task.create"
-	ActShareInspect   = "share.inspect" // 打开别人的分享链接浏览（不记提取码）
-	ActShareSave      = "share.save"    // 转存别人分享的文件（不记提取码）
-	ActJobCreate      = "job.create"
-	ActJobEdit        = "job.edit"
-	ActJobRemove      = "job.remove"
-	ActJobRun         = "job.run"
-	ActMount          = "mount.add"
-	ActUnmount        = "mount.remove"
-	ActMountFree      = "mount.free"
-	ActRemoteAdd      = "remote.add"
-	ActRemoteRemove   = "remote.remove"
-	ActServerOn       = "server.on"
-	ActServerOff      = "server.off"
-	ActServerSetup    = "server.setup"
-	ActSettings       = "settings.change"
-	ActUpdate         = "update.apply"
-	ActHostRead       = "host.read"
-	ActHostWrite      = "host.write"
+	// 访问链接（spec §8.5）：记路径、域名、是否签名、有效期，不记地址本身。
+	ActLinkPublic       = "link.public"
+	ActLinkPublicExport = "link.public_export"
+	ActTaskCreate       = "task.create"
+	ActShareInspect     = "share.inspect" // 打开别人的分享链接浏览（不记提取码）
+	ActShareSave        = "share.save"    // 转存别人分享的文件（不记提取码）
+	ActJobCreate        = "job.create"
+	ActJobEdit          = "job.edit"
+	ActJobRemove        = "job.remove"
+	ActJobRun           = "job.run"
+	ActMount            = "mount.add"
+	ActUnmount          = "mount.remove"
+	ActMountFree        = "mount.free"
+	ActRemoteAdd        = "remote.add"
+	ActRemoteRemove     = "remote.remove"
+	ActServerOn         = "server.on"
+	ActServerOff        = "server.off"
+	ActServerSetup      = "server.setup"
+	ActSettings         = "settings.change"
+	ActUpdate           = "update.apply"
+	ActHostRead         = "host.read"
+	ActHostWrite        = "host.write"
 )
 
 // Entry 是一条审计记录。

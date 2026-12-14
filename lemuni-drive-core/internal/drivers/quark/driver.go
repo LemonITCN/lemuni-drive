@@ -147,6 +147,7 @@ func (d Driver) Info() vfs.DriverInfo {
 	}
 	info := vfs.DriverInfo{
 		ID: v.ID, Name: v.Name, NameEN: v.NameEN, Group: "netdisk", Network: true, Icon: v.Icon,
+		Links: []string{vfs.LinkCapShare}, // 原生分享（docs/spec.md §8.5）
 		Auth: &vfs.AuthInfo{Modes: d.modes(), ModeField: "login_mode", WebViewModes: []string{ModeLogin},
 			ModeActions: modeActions(d.modes())},
 		Fields: fields,

@@ -45,6 +45,7 @@ func (driver) Info() vfs.DriverInfo {
 	open := map[string]any{"login_mode": modeOpenAPI}
 	return vfs.DriverInfo{
 		ID: driverID, Name: "百度网盘", NameEN: "Baidu Netdisk", Group: "netdisk", Network: true, Icon: "baidu",
+		Links: []string{vfs.LinkCapShare}, // 原生分享（docs/spec.md §8.5）
 		Auth: &vfs.AuthInfo{Modes: []string{modeWeb, modeWebLogin, modeCookie, modeOpenAPI}, ModeField: "login_mode",
 			WebViewModes: []string{modeWebLogin},
 			ModeActions: map[string]string{modeWeb: vfs.ModeActionQRCode, modeWebLogin: vfs.ModeActionWebView,

@@ -17,11 +17,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/objacct"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/oss"
+	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/s3/objfs"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/vfs/vfstest"
 )
@@ -328,5 +331,45 @@ func TestBadKey(t *testing.T) {
 	}
 	if _, err := ParseConfig(vfs.Config{"access_key_id": "x"}); !errors.Is(err, vfs.ErrInvalidConfig) {
 		t.Fatalf("缺 Secret：%v", err)
+	}
+}
+
+// 每个存储桶的 objfs.FS 都能生成访问链接，手填的访问域名对每个存储桶生效。
+func TestBucketPublicLink(t *testing.T) {
+	ctx := context.Background()
+	_, deps := newFake(t)
+	info := driver{}.Info()
+	if len(info.Links) != 1 || info.Links[0] != vfs.LinkCapPublic {
+		t.Fatalf("Links %v", info.Links)
+	}
+	c, err := ParseConfig(vfs.Config{"access_key_id": testAK, "access_key_secret": testSK, "link_domains": "files.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseConfig(vfs.Config{"access_key_id": testAK, "access_key_secret": testSK, "link_domains": "a.com/x"}); !errors.Is(err, vfs.ErrInvalidConfig) {
+		t.Fatalf("访问域名带路径应报错：%v", err)
+	}
+	svc := &service{c: c, acct: &oss.Account{AccessKeyID: c.AccessKeyID, AccessKeySecret: c.AccessKeySecret, Client: deps.HTTPClient, LinkDomains: c.LinkDomains}}
+	fs, err := svc.OpenBucket(ctx, objacct.Bucket{Name: "notes-hz", Region: "cn-hangzhou"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fs.Backend().(objfs.PublicBackend); !ok {
+		t.Fatal("存储桶后端应实现 objfs.PublicBackend")
+	}
+	if _, err := fs.Put(ctx, "/a.txt", strings.NewReader("x"), vfs.PutOptions{Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	li, err := fs.PublicLinkInfo(ctx, "/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if li.Domains[0].Host != "notes-hz.oss-cn-hangzhou.aliyuncs.com" || !li.Domains[0].Default || li.Domains[len(li.Domains)-1].Host != "files.example.com" ||
+		!li.Domains[len(li.Domains)-1].Signable {
+		t.Fatalf("域名 %+v", li.Domains)
+	}
+	lk, err := fs.PublicLink(ctx, "/a.txt", vfs.PublicLinkOptions{Domain: "files.example.com", Signed: true, Expires: time.Hour})
+	if err != nil || !strings.HasPrefix(lk.URL, "https://files.example.com/a.txt?OSSAccessKeyId="+testAK+"&Expires=") {
+		t.Fatalf("签名地址 %+v %v", lk, err)
 	}
 }

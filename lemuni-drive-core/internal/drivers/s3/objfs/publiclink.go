@@ -30,6 +30,17 @@ type PublicBackend interface {
 	ManualSignable() bool
 }
 
+// ManualDomainNoter 是 PublicBackend 的可选扩展：手填域名不能签名（ManualSignable 为 false）时给界面看的说明。
+// 没实现时用 S3 的说明（签名与域名绑定）。Azure 用 SAS 令牌认证时不能签名，说明不同。
+type ManualDomainNoter interface {
+	ManualDomainNote() (zh, en string)
+}
+
+// PublicLinkBatcher 就是 vfs.PublicLinkExporter（批量导出访问链接，docs/spec.md §8.5），objfs.FS 与 objacct.FS 实现。
+type PublicLinkBatcher = vfs.PublicLinkExporter
+
+var _ PublicLinkBatcher = (*FS)(nil)
+
 // ParseLinkDomains 解析存储设置里手填的「访问域名」（textarea，每行或逗号分隔一个；可以带 http:// 或 https://，
 // 不带时按 https）。只接受主机名[:端口]，带路径、查询、用户信息的报 ErrInvalidConfig。
 func ParseLinkDomains(s string) ([]vfs.LinkDomain, error) {
@@ -102,16 +113,25 @@ func (f *FS) PublicLinkInfo(ctx context.Context, p string) (vfs.PublicLinkInfo, 
 		// 判断不了权限不影响生成地址
 		pub, src = nil, ""
 	}
+	// 后端在判断权限时顺带发现的问题（对象 ACL 与存储桶不一致、阻止公共访问等），单桶与账号型存储都经这里追加
+	if pw, ok := pb.(PublicWarner); ok {
+		zh, en := pw.PublicWarnings(key)
+		warn = appendNew(warn, zh...)
+		warnEN = appendNew(warnEN, en...)
+	}
 	return vfs.PublicLinkInfo{Public: pub, PublicSource: src, Domains: domains, MaxExpires: pb.MaxPublicExpiry(),
 		Warnings: warn, WarningsEN: warnEN}, nil
 }
 
 // domains 是后端查到的域名加上手填域名（手填的与查到的重复时以查到的为准）。
 func (f *FS) domains(ctx context.Context, pb PublicBackend) ([]vfs.LinkDomain, []string, []string, error) {
-	ds, warn, warnEN, err := pb.LinkDomains(ctx)
+	got, warn, warnEN, err := pb.LinkDomains(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// 复制一份再追加手填域名：后端可能返回自己缓存的切片，直接 append 会改到缓存（并发时还是数据竞争）
+	ds := make([]vfs.LinkDomain, len(got), len(got)+len(f.manual))
+	copy(ds, got)
 	seen := map[string]bool{}
 	for _, d := range ds {
 		seen[strings.ToLower(d.Host)] = true
@@ -122,8 +142,12 @@ func (f *FS) domains(ctx context.Context, pb PublicBackend) ([]vfs.LinkDomain, [
 		}
 		d.Signable = pb.ManualSignable()
 		if !d.Signable {
-			d.Note = "S3 协议的签名与域名绑定，这个域名只能生成不带签名的地址"
-			d.NoteEN = "S3 signatures are bound to the host; only unsigned links on this domain"
+			if n, ok := pb.(ManualDomainNoter); ok {
+				d.Note, d.NoteEN = n.ManualDomainNote()
+			} else {
+				d.Note = "S3 协议的签名与域名绑定，这个域名只能生成不带签名的地址"
+				d.NoteEN = "S3 signatures are bound to the host; only unsigned links on this domain"
+			}
 		}
 		ds = append(ds, d)
 	}
@@ -165,10 +189,32 @@ func (f *FS) PublicLinkNoCheck(ctx context.Context, domains []vfs.LinkDomain, p 
 	return f.publicLinkFor(ctx, pb, domains, p, f.fileKey(p), opt)
 }
 
-func (f *FS) publicLinkFor(ctx context.Context, pb PublicBackend, domains []vfs.LinkDomain, p, key string, opt vfs.PublicLinkOptions) (vfs.PublicLink, error) {
+// PublicLinkBatch 见 PublicLinkBatcher。
+func (f *FS) PublicLinkBatch(ctx context.Context, dir string, opt vfs.PublicLinkOptions) (vfs.PublicLinkFunc, error) {
+	pb, ok := f.b.(PublicBackend)
+	if !ok {
+		return nil, vfs.Errorf("public_link", dir, vfs.ErrNotSupported, "%s 不支持生成访问链接", f.o.Label)
+	}
+	domains, _, _, err := f.domains(ctx, pb)
+	if err != nil {
+		return nil, f.fsErr("public_link", dir, err)
+	}
+	if _, err := checkLinkOptions(pb, domains, dir, opt); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, p string) (vfs.PublicLink, error) {
+		if p == "/" || p == "" {
+			return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrIsDir, "是目录")
+		}
+		return f.publicLinkFor(ctx, pb, domains, p, f.fileKey(p), opt)
+	}, nil
+}
+
+// checkLinkOptions 选出 opt 指定的域名并校验签名选项（能否签名、有效期上下限）。
+func checkLinkOptions(pb PublicBackend, domains []vfs.LinkDomain, p string, opt vfs.PublicLinkOptions) (*vfs.LinkDomain, error) {
 	var d *vfs.LinkDomain
 	for i := range domains {
-		if (opt.Domain == "" && domains[i].Default) || strings.EqualFold(domains[i].Host, opt.Domain) {
+		if (opt.Domain == "" && domains[i].Default) || (opt.Domain != "" && strings.EqualFold(domains[i].Host, opt.Domain)) {
 			d = &domains[i]
 			break
 		}
@@ -177,20 +223,31 @@ func (f *FS) publicLinkFor(ctx context.Context, pb PublicBackend, domains []vfs.
 		if opt.Domain == "" && len(domains) > 0 {
 			d = &domains[0]
 		} else {
-			return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "域名「%s」不是这个存储桶可用的访问域名", opt.Domain)
+			return nil, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "域名「%s」不是这个存储桶可用的访问域名", opt.Domain)
 		}
 	}
 	if !opt.Signed {
-		return vfs.PublicLink{URL: pb.ObjectURL(*d, key), Domain: d.Host}, nil
+		return d, nil
 	}
 	if !d.Signable {
-		return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "域名「%s」上不能生成带签名的地址", d.Host)
+		return nil, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "域名「%s」上不能生成带签名的地址", d.Host)
 	}
 	if opt.Expires < time.Second {
-		return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "请设置有效期")
+		return nil, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "请设置有效期")
 	}
 	if m := pb.MaxPublicExpiry(); m > 0 && opt.Expires > m {
-		return vfs.PublicLink{}, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "有效期不能超过 %s", humanDuration(m))
+		return nil, vfs.Errorf("public_link", p, vfs.ErrInvalidArgument, "有效期不能超过 %s", humanDuration(m))
+	}
+	return d, nil
+}
+
+func (f *FS) publicLinkFor(ctx context.Context, pb PublicBackend, domains []vfs.LinkDomain, p, key string, opt vfs.PublicLinkOptions) (vfs.PublicLink, error) {
+	d, err := checkLinkOptions(pb, domains, p, opt)
+	if err != nil {
+		return vfs.PublicLink{}, err
+	}
+	if !opt.Signed {
+		return vfs.PublicLink{URL: pb.ObjectURL(*d, key), Domain: d.Host}, nil
 	}
 	disp := ""
 	if opt.Download {
@@ -225,4 +282,25 @@ func EscapeKey(key string) string {
 		parts[i] = url.PathEscape(s)
 	}
 	return strings.Join(parts, "/")
+}
+
+// PublicWarner 是 PublicBackend 的可选扩展：取最近一次 ObjectPublic(key) 附带的提示（中文、英文）。
+type PublicWarner interface {
+	PublicWarnings(key string) (zh, en []string)
+}
+
+func appendNew(dst []string, items ...string) []string {
+	for _, s := range items {
+		dup := false
+		for _, d := range dst {
+			if d == s {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			dst = append(dst, s)
+		}
+	}
+	return dst
 }

@@ -24,6 +24,7 @@
 | `internal` | bool，Endpoint | 内网访问：`<bucket>.oss-<region>-internal.aliyuncs.com`（同地域 ECS 上用，不产生外网流量费）。 |
 | `custom_domain` | text，Endpoint | 已绑定到该 Bucket 的自定义域名（CNAME），可带 `https://` / `http://` 与端口，直接访问该域名（路径就是对象键）。 |
 | `endpoint` | text（高级），Endpoint | 覆盖默认端点：`*.aliyuncs.com`（如传输加速 `oss-accelerate.aliyuncs.com`）按虚拟主机风格拼上 Bucket；其他域名按自定义域名访问。 |
+| `link_domains` | textarea（高级） | 访问域名：生成访问链接时可选的额外域名（每行一个，`kind=manual`），V1 签名与主机无关，这些域名上也能签名。 |
 | `storage_class` | select（高级） | `Standard` / `IA` / `Archive` / `ColdArchive` / `DeepColdArchive`，写入 `x-oss-storage-class`；留空用 Bucket 默认。 |
 
 端点优先级：`custom_domain` > `endpoint` > 按地域生成（`internal` 开关）。默认端点 `https://<bucket>.oss-<region>.aliyuncs.com`。
@@ -53,6 +54,20 @@ PutObject、GetObject（`Range` + `x-oss-range-behavior: standard`）、HeadObje
 
 - Hasher：`md5` 优先取 HEAD 返回的 `Content-MD5`，其次是 `Normal` 类型对象且未用 KMS 加密时的 ETag；`crc64` 取 `x-oss-hash-crc64ecma`（十进制转成 16 位十六进制）。
 - 最小分片 100 KiB，单对象上限按 48.8 TiB 声明。
+
+## 访问链接（PublicLinker，docs/spec.md §8.5）
+
+`DriverInfo.Links = [public_link]`。后端实现 `objfs.PublicBackend`（`publiclink.go`），存储由 `linkFS` 包一层补提示。
+
+- 签名地址：「在 URL 中包含签名（V1）」，`OSSAccessKeyId`、`Expires`（Unix 秒）、`Signature` = base64(HMAC-SHA1(Secret, `GET\n\n\n<Expires>\n/<bucket>/<key>[?response-content-disposition=<值>]`))；CanonicalizedResource 里的键与子资源值不编码。与 Host 无关，默认、传输加速、CNAME、手填域名都能签，有效期不设上限（`MaxPublicExpiry=0`）。内核自己下载用的 `Link` 仍是 V4 预签名，不变。待签字符串格式按文档示例核对（`TestV1SignDocVector`），签名值只做过本地独立实现与 Python 标准库的交叉核对，没有对真实 OSS 验证过，首次使用请跑 `TestManualPublicLink`（与 `TestManualConformance` 同一个 `LEMUNI_OSS_CONFIG`）。
+- 不带签名的地址：`<scheme>://<host>/<按段百分号编码的键>`。
+- 域名（结果缓存 5 分钟，有临时性失败时不缓存；查不到只写 warnings）：
+  - 默认域名跟存储设置（`custom_domain` / `endpoint` / 默认端点）；打开「内网访问」时默认改为外网域名 `<bucket>.oss-<region>.aliyuncs.com`，内网域名排第二并说明不适合发给别人。
+  - `GET /?transferAcceleration` 为 `true` 时加 `<bucket>.oss-accelerate.aliyuncs.com`（`accelerate`）。
+  - `GET /?cname`（ListCname）里 `Status=Enabled` 的域名（`custom_origin`），证书 `Status=Enabled` 时 https，否则 http 并说明。
+  - CDN：同一对 AccessKey 调 `https://cdn.aliyuncs.com` 的 `DescribeUserDomains`（RPC 风格，Version 2018-05-10，HMAC-SHA1，`DomainStatus=online`，每页 500），在本地按源站（`<bucket>.oss-<region>[-internal].aliyuncs.com` 或存储所用主机）过滤；`SslProtocol=on` 时 https。`signable=false`，note 说明私有读的存储桶要在 CDN 控制台开启回源鉴权。没开通 CDN 不提示；没权限提示「密钥没有 CDN 读权限（cdn:DescribeUserDomains）」。
+- 公共读判断（每次都查）：`GET /<key>?objectAcl`、`GET /?acl`、`GET /?policy`，按阿里云匿名访问的顺序：桶策略显式拒绝 → 桶策略允许 → 对象 ACL（非 `default`）→ 桶 ACL。桶策略只认 `Principal` 含 `*`、`Action` 匹配 `oss:GetObject`（含 `oss:*`、`oss:Get*` 等通配）、资源覆盖该对象的语句；带 `Condition`、`Not*` 的、或目录判断时只覆盖部分前缀的，算判断不了（`null`）。任何一步没权限查询返回 `null`。结果为公共读时再查 `GET /?publicAccessBlock`，开启「阻止公共访问」则改为私有并提示。对象 ACL 与存储桶不一致时提示。
+- RAM 权限：`oss:GetObjectAcl`、`oss:GetBucketAcl`、`oss:GetBucketPolicy`、`oss:GetBucketTransferAcceleration`、`oss:ListCname`、`oss:GetBucketPublicAccessBlock`、`cdn:DescribeUserDomains`（都是可选的，缺了只影响显示）。
 
 ## 已知限制
 

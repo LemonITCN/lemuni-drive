@@ -118,6 +118,8 @@ type Config struct {
 	Prefix       string
 	PathStyle    bool
 	StorageClass string
+	// LinkDomains 是手填的访问域名（link_domains）。
+	LinkDomains []vfs.LinkDomain
 }
 
 // ParseConfig 校验并解析配置（不连网）。
@@ -173,6 +175,9 @@ func ParseConfig(c vfs.Config) (Config, error) {
 		out.PathStyle = false
 	default:
 		return bad("寻址方式「%s」不正确", c.String("path_style"))
+	}
+	if out.LinkDomains, err = objfs.ParseLinkDomains(c.String("link_domains")); err != nil {
+		return Config{}, err
 	}
 	if out.StorageClass != "" && !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(out.StorageClass) {
 		return bad("存储类型「%s」不正确", out.StorageClass)
@@ -247,12 +252,13 @@ func Fields() []vfs.Field {
 			Placeholder: "留空使用存储桶默认",
 			Help:        "新写入对象的存储类型，如 STANDARD、STANDARD_IA；取值以服务商文档为准。留空沿用存储桶默认。归档类读取前需要先恢复，不适合挂载浏览。",
 			HelpEN:      "Storage class for new objects, such as STANDARD or STANDARD_IA, as documented by the provider. Leave empty for the bucket default. Archive classes need a restore before reading."},
+		objfs.LinkDomainsField(false),
 	}
 }
 
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: "s3", Name: "S3 兼容存储", NameEN: "S3 Compatible", Group: "object", Network: true, Icon: "s3",
-		Fields: Fields()}
+		Fields: Fields(), Links: []string{vfs.LinkCapPublic}}
 }
 
 func (driver) Features(cfg vfs.Config) vfs.Features {
@@ -280,7 +286,9 @@ func (driver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs.Stor
 	if err != nil {
 		return nil, err
 	}
-	return objfs.New(b, FSOptions("S3", c.Prefix)), nil
+	fs := objfs.New(WithPublicLinks(b), FSOptions("S3", c.Prefix))
+	fs.SetLinkDomains(c.LinkDomains)
+	return fs, nil
 }
 
 // TransportFrom 取 Deps.HTTPClient 的传输层（已装好出站防护与代理）。minio-go 自己构造 http.Client 且不跟随重定向，

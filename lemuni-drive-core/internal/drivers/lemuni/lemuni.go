@@ -26,7 +26,9 @@ var _ remote.StorageOpener = driver{}
 
 func (driver) Info() vfs.DriverInfo {
 	return vfs.DriverInfo{ID: remote.DriverID, Name: "LemuniDrive 服务器", NameEN: "LemuniDrive server", Group: "lemuni",
-		Network: true, Icon: "lemuni", Hidden: true, Fields: []vfs.Field{}}
+		Network: true, Icon: "lemuni", Hidden: true, Fields: []vfs.Field{},
+		// 远程存储实际能做什么按服务器上的驱动 ID 判断；这里声明 share 供转发
+		Links: []string{vfs.LinkCapShare}}
 }
 
 // Features 远程存储的能力由服务器的引擎兜底（暂存、哈希、分片），本机这边没有额外要求。

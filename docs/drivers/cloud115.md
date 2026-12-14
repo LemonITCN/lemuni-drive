@@ -32,7 +32,7 @@
 7. **上传回调**：合并分片时带 `x-oss-callback` / `x-oss-callback-var`（init 返回的 JSON 原样 Base64），OSS 把 115 回调的结果（含 `file_id`、`pick_code`）作为合并请求的响应返回。
 8. **下载地址与 User-Agent 绑定**：取地址与下载必须用同一个 User-Agent（驱动固定一个并在直链里返回这个请求头）。
 9. **回收站**：开放平台的删除进 115 回收站（115 按自己的规则清理）；回收站的列表 / 恢复接口字段没有查证清楚，所以没有实现原生回收站（`Trash` 返回不支持，引擎改用自己的回收站：移动到 `/.lemuni-trash`）。`Remove` 之后条目会在 115 回收站里留一段时间。
-10. **分享**：开放平台没有查到分享接口，`CreateShare` 等返回不支持。打开别人的分享与转存走网页版接口，见文末「分享链接」。
+10. **分享**：开放平台没有查到分享接口。创建 / 列出 / 取消自己的分享（见文末「我的分享」）与打开别人的分享、转存（见文末「分享链接」）都走网页版接口，需要填写 `web_cookie`；没填时返回不支持。
 
 ## 配置
 
@@ -43,7 +43,7 @@
 | `root_folder_id` | text，高级 | 作为存储根的目录 cid，默认 `0` |
 | `refresh_token` | password，Secret，FromAuth | 登录后自动填写，续期后自动更新 |
 | `access_token` / `token_expiry` | FromAuth，高级 | 当前访问令牌（Secret）与到期时间 |
-| `web_cookie` | password，Secret，高级，可选 | 网页版 Cookie，只用于分享浏览与转存（见文末「分享链接」） |
+| `web_cookie` | password，Secret，高级，可选 | 网页版 Cookie，只用于分享：我的分享（创建、列出、取消）与分享浏览、转存（见文末「我的分享」「分享链接」） |
 | `user_id` / `user_name` | text，FromAuth | 登录后自动填写（两种方式都经用户信息接口）。`user_name` 是 `AccountField`，界面显示「已登录：<账号>」 |
 
 表单规则见 docs/drivers.md §3.3：`FromAuth` 字段不在表单里出现，由登录流程写入；每个字段的 `help` / `help_en` 写明是什么、去哪里拿、默认值含义（`internal/vfs/registry_fields_test.go` 强制检查）。
@@ -57,7 +57,8 @@
 | 上传 / 秒传 | 是 | SHA1 + 前 128 KiB SHA1 秒传，含二次校验；OSS 分片 8 MiB |
 | 新建目录 / 改名 / 移动 / 复制 | 是 | 复制用 `nodupli=1`，不自动改名 |
 | 删除 | 是 | 进 115 回收站 |
-| 原生回收站 / 分享 | 否 | 见不确定点 9、10 |
+| 原生回收站 | 否 | 见不确定点 9 |
+| 原生分享 | 填写 `web_cookie` 时 | `DriverInfo.Links` 声明 `share`；见文末「我的分享」 |
 | 搜索 / 容量 | 是 | |
 
 ## 测试
@@ -78,3 +79,19 @@
 - **错误映射**：消息含「访问码 / 提取码 / 接收码」→ `share_password_required`；errno `911` 或「验证 / 风控 / 安全」→ `verification_required`（不重试）；errno `990001` 或「登录」→ 匿名时 `not_supported`、带 Cookie 时 `auth_expired`；「取消 / 过期 / 失效 / 不存在 / 删除 / 违规 / 屏蔽 / 审核」→ `share_unavailable`；「上限 / 超过 / 空间不足 / 会员」→ `quota_exceeded`；「频繁」→ `rate_limited`。返回非 JSON 的 403 按风控处理。
 - **不确定点**（需要真实链接手测）：匿名能否查看；用假分享码请求时 115 返回「参数错误」（errno 990002，2026-12-05 实测），现在按普通错误（`unavailable`）处理，拿真实链接确认后再细分；`share/receive` 一次能带多少个 `file_id`、非会员上限的报错文字；各 errno 的确切含义。
 - **手测**：`LEMUNI_MANUAL_SHARE_URL=<链接> [LEMUNI_MANUAL_SHARE_PWD=<访问码>] [LEMUNI_CLOUD115_CONFIG=<配置>] go test -run TestManualShare -v ./internal/drivers/cloud115`：列出根目录与第一个子目录；有配置（且填了 `web_cookie`）时把最小的文件转存到 `/lemuni-share-test/`，核对大小后删除该目录。
+
+## 我的分享（创建、列出、取消，2026-12-14）
+
+规格见 docs/spec.md §8.5 第 5 条；实现在 `internal/drivers/cloud115/myshare.go`（backend 实现 `netdisk.ShareBackend`，与 `share.go` 共用网页账号 `webAcct`，同样第一次使用时核对网页 Cookie 与本存储是同一账号）。
+
+- **前提**：填写 `web_cookie`。没填时 `CreateShare` / `ListShares` / `CancelShare` 返回 `not_supported` 并说明去高级设置里填写（「我的分享」汇总列表不把它算作错误）。
+- **接口**（社区资料整理，没有官方文档，**未用真实账号验证**）：
+  - 创建：`POST webapi.115.com/share/send`，表单 `file_ids`（逗号分隔，可多个文件 / 目录）、`user_id`、`ignore_warn=1`、`is_asc=1`、`order=file_name`；从 `data` 取 `share_code`、`receive_code`（系统生成的访问码）、`create_time`。重复提交会多出分享，不自动重试。115 分享会忽略空目录，只有空目录时失败。
+  - 设置：紧接着 `POST share/updateshare`，`share_code`、`share_duration`（天数，`-1` 长期），自定义访问码时加 `receive_code` + `is_custom_code=1`。这一步失败时把刚创建的分享取消（`action=cancel`）再报错，不留下设置不对的分享。
+  - 列出：`GET share/slist`，`offset`、`limit`（每页 100）、`show_cancel_share=0`；`count`、`list` 在顶层（也兼容放在 `data` 里）。每项取 `share_code`、`receive_code`、`create_time`、`expire_time`（`0` / `-1` / 空为长期）、`file_ids` 或 `file_id`；没有条目 ID 时用自己的分享码 + 访问码调 `share/snap` 查分享根目录（并发 4 个）补出条目，框架再把 ID 还原成路径（不在本存储根目录之下的分享不列出）。
+  - 取消：`POST share/updateshare`，`share_code` + `action=cancel`（ID 不允许带逗号，避免一次取消多个）。
+- **有效期**：115 按天设置，向上取档：≤1 天 → 1 天，≤7 天 → 7 天，≤15 天 → 15 天，超过 15 天或不限 → 长期。长期分享 115 可能要求会员，失败时把 115 的提示原样带给用户。
+- **访问码**：自定义时必须是 4 位字母或数字（本地先校验）；不填用 115 生成的。115 拒绝自定义访问码时报 `invalid_config`（不是「需要访问码」）。
+- **地址**：`https://115.com/s/<分享码>`（不带 `?password=`，访问码在 `password` 字段单独给出）。
+- **不确定点**（需要真实账号手测）：`share/send` 与 `share/slist` 返回字段的确切名字（尤其 slist 里有没有条目 ID、`expire_time` 的长期取值）；`share_duration` 是否接受 15 以外的任意天数；非会员能否设长期；自定义访问码的长度限制与报错文字。
+- **手测**：`LEMUNI_CLOUD115_CONFIG=<配置> LEMUNI_MANUAL_MYSHARE=1 go test -run TestManualMyShare -v ./internal/drivers/cloud115`：在 `/lemuni-myshare-test/` 放一个小文件，分享目录（40 分钟 → 1 天档，自定义访问码），核对列表里的路径、有效期、访问码，取消后确认消失；再建一个永久分享核对后取消（非会员被拒只记录提示）；最后删除测试目录。链接与访问码不打印。

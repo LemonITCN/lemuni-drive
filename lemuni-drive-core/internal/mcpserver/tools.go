@@ -260,6 +260,7 @@ func allTools() []*tool {
 	var out []*tool
 	out = append(out, storageTools()...)
 	out = append(out, fsTools()...)
+	out = append(out, publicLinkTools()...)
 	out = append(out, hostTools()...)
 	out = append(out, taskTools()...)
 	out = append(out, shareTools()...)

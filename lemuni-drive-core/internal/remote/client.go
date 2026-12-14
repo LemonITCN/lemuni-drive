@@ -358,6 +358,7 @@ var codeKinds = map[string]error{
 	"server_disabled":     vfs.ErrUnavailable,
 	"setup_required":      vfs.ErrUnavailable,
 	"canceled":            vfs.ErrUnavailable,
+	"bad_request":         vfs.ErrInvalidArgument, // 参数不对（如访问链接的域名、有效期），原样告诉用户
 }
 
 // readError 读取错误响应（并关闭 Body）。

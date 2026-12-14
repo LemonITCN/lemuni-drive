@@ -43,6 +43,8 @@ type Account struct {
 	Scheme, Host string
 	// Now 用于测试。
 	Now func() time.Time
+	// LinkDomains 是手填的访问域名（每个存储桶都可选），见 objfs.ParseLinkDomains。
+	LinkDomains []vfs.LinkDomain
 }
 
 func (a *Account) now() func() time.Time {
@@ -165,7 +167,7 @@ func (a *Account) OpenBucket(bi BucketInfo, scheme, host string) (*objfs.FS, err
 		scheme = "https"
 	}
 	return open(Config{Region: bi.Region, Bucket: bi.Name, AccessKeyID: a.AccessKeyID, AccessKeySecret: a.AccessKeySecret,
-		Scheme: scheme, Host: host}, a.Client, a.now()), nil
+		Scheme: scheme, Host: host, LinkDomains: a.LinkDomains}, a.Client, a.now()), nil
 }
 
 // CreateBucket 在 region 新建存储桶（PutBucket，私有读写，存储类型为 storageClass，空为标准存储）。
