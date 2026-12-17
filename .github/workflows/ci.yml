@@ -694,12 +694,13 @@ jobs:
           name: mobile-android
           path: dist/mobile/android
       # 截图测试用的 Robolectric 系统包（约 200 MB）：Robolectric 自己下载不重试，Maven 中央仓库限流（429）时整批测试失败。
-      # 先缓存，没有再下到它会找的本机仓库，中央仓库不行就用 Google 的镜像；升级 Robolectric 时一起改版本与校验值。
+      # 先缓存，没有再下到它会找的本机仓库：先用 Google 的镜像，不行再用中央仓库（不用 --retry：429 时 curl 会按 Retry-After 一直等）；升级 Robolectric 时一起改版本与校验值。
       - uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-android-15
       - name: 准备 Robolectric 系统包
+        timeout-minutes: 10
         run: |
           v=15-robolectric-12650502-i7
           sum=87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7
@@ -709,8 +710,8 @@ jobs:
           for ext in pom pom.sha512 jar.sha512 jar; do
             f="android-all-instrumented-${v}.${ext}"
             [ -s "$f" ] && continue
-            for base in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
-              curl -fsSL --retry 2 -o "$f.part" "${base}/${rel}/${f}" && mv "$f.part" "$f" && break
+            for base in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+              curl -fsSL --connect-timeout 10 --max-time 180 -o "$f.part" "${base}/${rel}/${f}" && mv "$f.part" "$f" && break
             done
             test -s "$f"
           done
