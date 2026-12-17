@@ -698,7 +698,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-15-robolectric-12650502-i7
+          key: robolectric-android-15
       - name: 准备 Robolectric 系统包
         run: |
           v=15-robolectric-12650502-i7

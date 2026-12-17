@@ -1,0 +1,3 @@
+# 只按指纹（提交:文件:规则:行）忽略已确认的误报，规则本身不放宽。
+# 2026-12-17：CI 缓存名「key: robolectric-15-…」被当成 API 密钥，内容是公开的 Robolectric 版本号。
+9de7619c24014da00fa93a17e02a48cbe7a98580:.github/workflows/ci.yml:generic-api-key:701
