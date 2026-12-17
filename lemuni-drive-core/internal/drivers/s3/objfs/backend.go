@@ -68,8 +68,8 @@ type Backend interface {
 	Head(ctx context.Context, key string) (Object, error)
 	// Get 读取对象。off == 0 且 n < 0 时不带 Range；否则请求 [off, off+n)（n < 0 表示到末尾）。
 	Get(ctx context.Context, key string, off, n int64) (io.ReadCloser, GetInfo, error)
-	// Put 用一次请求写入整个对象（data 在内存里，后端负责 Content-MD5 与重试）。
-	Put(ctx context.Context, key string, data []byte, opt PutOptions) (Object, error)
+	// Put 用一次请求写入整个对象（后端负责 Content-MD5 与重试，每次发送都从 body.Reader() 重新读）。
+	Put(ctx context.Context, key string, body *Body, opt PutOptions) (Object, error)
 	// List 列出以 prefix 开头的对象：recursive 为 false 时以 / 为分隔符（返回公共前缀）。
 	// 从 startAfter 之后（不含）开始，最多返回 max 项；more 表示后面还有。
 	List(ctx context.Context, prefix string, recursive bool, startAfter string, max int) (items []ListItem, more bool, err error)
@@ -82,8 +82,8 @@ type Backend interface {
 
 	// InitUpload 建立分片上传，返回 uploadID。
 	InitUpload(ctx context.Context, key string, opt PutOptions) (string, error)
-	// UploadPart 上传一片（data 在内存里，后端负责 Content-MD5 与重试），返回 ETag。
-	UploadPart(ctx context.Context, key, uploadID string, n int, data []byte) (string, error)
+	// UploadPart 上传一片（后端负责 Content-MD5 与重试），返回 ETag。同一会话的不同分片会并发调用。
+	UploadPart(ctx context.Context, key, uploadID string, n int, body *Body) (string, error)
 	// ListParts 列出已上传的分片（按编号升序，后端负责翻页）。会话不存在返回 ErrNotExist。
 	ListParts(ctx context.Context, key, uploadID string) ([]Part, error)
 	// CompleteUpload 合并分片。

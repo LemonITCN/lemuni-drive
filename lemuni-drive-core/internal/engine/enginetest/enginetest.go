@@ -4,6 +4,7 @@
 //   - memtest：完整能力（Mover、Copier、Hasher、Quotaer）；配置 bucket（Endpoint）、secret（密钥）、expired（模拟登录失效）；
 //   - memplain：只有必选接口（没有 Mover / Copier，走全部兜底路径）；
 //   - memmulti：只有必选接口 + 可续传分片上传（MultipartPutter），可注入分片阻塞；
+//   - memparallel：同 memmulti，分片可以并发上传（PartUploader）；
 //   - memauth：需要扫码登录（Authenticator），授权结果写进密钥字段 token。
 package enginetest
 
@@ -153,6 +154,7 @@ func init() {
 	vfs.Register(memDriver{id: "memtest"})
 	vfs.Register(memDriver{id: "memplain"})
 	vfs.Register(memDriver{id: "memmulti"})
+	vfs.Register(memDriver{id: "memparallel"})
 	vfs.Register(memDriver{id: "memtrash"})
 	vfs.Register(authDriver{})
 	vfs.Register(webViewDriver{})
@@ -188,6 +190,8 @@ func (d memDriver) Open(ctx context.Context, cfg vfs.Config, deps vfs.Deps) (vfs
 		st = trashFS{plainFS{fs}}
 	case "memmulti":
 		st = &multiFS{plainFS: plainFS{fs}, partSize: cfg.Int("part_size", 4), bucket: cfg.String("bucket")}
+	case "memparallel":
+		st = parallelFS{&multiFS{plainFS: plainFS{fs}, partSize: cfg.Int("part_size", 4), bucket: cfg.String("bucket")}}
 	}
 	return st, nil
 }
@@ -335,6 +339,37 @@ func (u *mupload) PutPart(ctx context.Context, n int, data io.Reader, size int64
 	u.parts[n] = b
 	partCalls[u.fs.bucket]++
 	pmu.Unlock()
+	return nil
+}
+
+// parallelFS 的分片会话实现 vfs.PartUploader。
+type parallelFS struct{ *multiFS }
+
+type pupload struct{ *mupload }
+
+func (p parallelFS) CreateUpload(ctx context.Context, path string, opt vfs.PutOptions) (vfs.MultipartUpload, error) {
+	u, err := p.multiFS.CreateUpload(ctx, path, opt)
+	if err != nil {
+		return nil, err
+	}
+	return pupload{u.(*mupload)}, nil
+}
+
+func (p parallelFS) ResumeUpload(ctx context.Context, path string, id string) (vfs.MultipartUpload, error) {
+	u, err := p.multiFS.ResumeUpload(ctx, path, id)
+	if err != nil {
+		return nil, err
+	}
+	return pupload{u.(*mupload)}, nil
+}
+
+// UploadPart 先报告已发送一半再执行 PartHook，用来检查失败时的进度退回。
+func (u pupload) UploadPart(ctx context.Context, n int, data io.Reader, size int64, progress func(int64)) error {
+	progress(size / 2)
+	if err := u.PutPart(ctx, n, data, size); err != nil {
+		return err
+	}
+	progress(size - size/2)
 	return nil
 }
 

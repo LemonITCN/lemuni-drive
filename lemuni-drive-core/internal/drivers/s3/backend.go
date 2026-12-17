@@ -7,7 +7,6 @@ package s3
 // 列表用 minio.Client.ListObjects（带 ctx，可取消），起点用 StartAfter，由 objfs 负责分页游标。
 
 import (
-	"bytes"
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
@@ -15,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net"
 	"net/http"
@@ -308,25 +308,34 @@ func (b *Backend) putOpts(ct string) minio.PutObjectOptions {
 }
 
 // bodySums 返回 Content-MD5 与（明文 http 时）请求体 SHA-256。
-func (b *Backend) bodySums(data []byte) (md5b64, md5hex, sha string) {
-	m := md5.Sum(data)
-	md5b64 = base64.StdEncoding.EncodeToString(m[:])
-	md5hex = hex.EncodeToString(m[:])
+func (b *Backend) bodySums(body *objfs.Body) (md5b64, md5hex, sha string, err error) {
+	m, s := md5.New(), sha256.New()
+	hs := []hash.Hash{m}
 	if !b.o.Secure {
-		s := sha256.Sum256(data)
-		sha = hex.EncodeToString(s[:])
+		hs = append(hs, s)
+	}
+	if err = body.Sum(hs...); err != nil {
+		return "", "", "", objfs.SourceErr(err)
+	}
+	sum := m.Sum(nil)
+	md5b64, md5hex = base64.StdEncoding.EncodeToString(sum), hex.EncodeToString(sum)
+	if !b.o.Secure {
+		sha = hex.EncodeToString(s.Sum(nil))
 	}
 	return
 }
 
 // Put 见 objfs.Backend。
-func (b *Backend) Put(ctx context.Context, key string, data []byte, opt objfs.PutOptions) (objfs.Object, error) {
-	md5b64, md5hex, sha := b.bodySums(data)
-	info, err := b.core.PutObject(ctx, b.o.Bucket, key, bytes.NewReader(data), int64(len(data)), md5b64, sha, b.putOpts(opt.ContentType))
+func (b *Backend) Put(ctx context.Context, key string, body *objfs.Body, opt objfs.PutOptions) (objfs.Object, error) {
+	md5b64, md5hex, sha, err := b.bodySums(body)
+	if err != nil {
+		return objfs.Object{}, err
+	}
+	info, err := b.core.PutObject(ctx, b.o.Bucket, key, body.Reader(), body.Size(), md5b64, sha, b.putOpts(opt.ContentType))
 	if err != nil {
 		return objfs.Object{}, b.err(ctx, err)
 	}
-	o := objfs.Object{Key: key, Size: int64(len(data)), ModTime: info.LastModified, ETag: info.ETag, ContentType: opt.ContentType,
+	o := objfs.Object{Key: key, Size: body.Size(), ModTime: info.LastModified, ETag: info.ETag, ContentType: opt.ContentType,
 		StorageClass: b.o.StorageClass}
 	if strings.EqualFold(strings.Trim(info.ETag, `"`), md5hex) {
 		o.MD5 = md5hex
@@ -452,9 +461,12 @@ func (b *Backend) InitUpload(ctx context.Context, key string, opt objfs.PutOptio
 }
 
 // UploadPart 见 objfs.Backend。
-func (b *Backend) UploadPart(ctx context.Context, key, uploadID string, n int, data []byte) (string, error) {
-	md5b64, _, sha := b.bodySums(data)
-	part, err := b.core.PutObjectPart(ctx, b.o.Bucket, key, uploadID, n, bytes.NewReader(data), int64(len(data)),
+func (b *Backend) UploadPart(ctx context.Context, key, uploadID string, n int, body *objfs.Body) (string, error) {
+	md5b64, _, sha, err := b.bodySums(body)
+	if err != nil {
+		return "", err
+	}
+	part, err := b.core.PutObjectPart(ctx, b.o.Bucket, key, uploadID, n, body.Reader(), body.Size(),
 		minio.PutObjectPartOptions{Md5Base64: md5b64, Sha256Hex: sha, DisableContentSha256: true})
 	if err != nil {
 		return "", b.err(ctx, err)

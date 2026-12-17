@@ -169,7 +169,7 @@ outer:
 	}
 	if !sawMarker {
 		// 源是隐含目录：给目标补一个占位对象，目标目录不依赖子项存在。
-		if _, err := f.b.Put(ctx, dstPrefix, []byte{}, PutOptions{ContentType: "application/x-directory"}); err != nil {
+		if _, err := f.b.Put(ctx, dstPrefix, BytesBody(nil, nil), PutOptions{ContentType: "application/x-directory"}); err != nil {
 			return err
 		}
 	}

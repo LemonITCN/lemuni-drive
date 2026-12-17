@@ -185,7 +185,7 @@ func (a *Account) CreateBucket(ctx context.Context, name, region, storageClass, 
 		body = []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CreateBucketConfiguration><StorageClass>" + storageClass +
 			"</StorageClass></CreateBucketConfiguration>")
 	}
-	resp, err := b.do(ctx, http.MethodPut, "", nil, nil, body)
+	resp, err := b.do(ctx, http.MethodPut, "", nil, nil, objfs.BytesBody(body, nil))
 	if err != nil {
 		var oe *ossError
 		if errors.As(err, &oe) && oe.Code == "BucketAlreadyExists" {

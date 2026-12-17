@@ -181,7 +181,7 @@ func (b *backend) blobURL(blob string, withSAS bool) string {
 	return u.String()
 }
 
-func (b *backend) newReq(ctx context.Context, method, blob string, q url.Values, hdr http.Header, body []byte) (*http.Request, error) {
+func (b *backend) newReq(ctx context.Context, method, blob string, q url.Values, hdr http.Header, body *objfs.Body) (*http.Request, error) {
 	p, esc := b.resource(blob)
 	raw := encodeQuery(q)
 	if b.c.SAS != "" {
@@ -193,15 +193,15 @@ func (b *backend) newReq(ctx context.Context, method, blob string, q url.Values,
 	u := &url.URL{Scheme: b.c.Scheme, Host: b.c.Host, Path: p, RawPath: esc, RawQuery: raw}
 	var rd io.Reader
 	if body != nil {
-		rd = bytes.NewReader(body)
+		rd = body.Reader()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
 	if err != nil {
 		return nil, vfs.Errorf(label, "", vfs.ErrInvalidConfig, "请求地址不正确")
 	}
 	if body != nil {
-		req.ContentLength = int64(len(body))
-		if len(body) == 0 {
+		req.ContentLength = body.Size()
+		if body.Size() == 0 {
 			req.Body = http.NoBody
 		}
 	}
@@ -239,7 +239,7 @@ func (e *azError) Error() string {
 }
 
 // do 发送可重放的请求，网络错误、408/429/5xx 时重试。返回的响应一定是 2xx。
-func (b *backend) do(ctx context.Context, method, blob string, q url.Values, hdr http.Header, body []byte) (*http.Response, error) {
+func (b *backend) do(ctx context.Context, method, blob string, q url.Values, hdr http.Header, body *objfs.Body) (*http.Response, error) {
 	resp, err := doRetry(ctx, b.client, func() (*http.Request, error) {
 		return b.newReq(ctx, method, blob, q, hdr, body)
 	})
@@ -363,6 +363,15 @@ func netErrText(err error) string {
 	return err.Error()
 }
 
+func bodyMD5(body *objfs.Body) (b64, hx string, err error) {
+	h := md5.New()
+	if err := body.Sum(h); err != nil {
+		return "", "", objfs.SourceErr(err)
+	}
+	s := h.Sum(nil)
+	return base64.StdEncoding.EncodeToString(s), hex.EncodeToString(s), nil
+}
+
 func md5Sums(data []byte) (b64, hx string) {
 	s := md5.Sum(data)
 	return base64.StdEncoding.EncodeToString(s[:]), hex.EncodeToString(s[:])
@@ -441,7 +450,7 @@ func (b *backend) Get(ctx context.Context, key string, off, n int64) (io.ReadClo
 	return resp.Body, info, nil
 }
 
-func (b *backend) Put(ctx context.Context, key string, data []byte, opt objfs.PutOptions) (objfs.Object, error) {
+func (b *backend) Put(ctx context.Context, key string, body *objfs.Body, opt objfs.PutOptions) (objfs.Object, error) {
 	h := http.Header{}
 	ct := opt.ContentType
 	if ct == "" {
@@ -449,17 +458,20 @@ func (b *backend) Put(ctx context.Context, key string, data []byte, opt objfs.Pu
 	}
 	h.Set("x-ms-blob-type", "BlockBlob")
 	h.Set("Content-Type", ct)
-	b64, hx := md5Sums(data)
+	b64, hx, err := bodyMD5(body)
+	if err != nil {
+		return objfs.Object{}, err
+	}
 	h.Set("Content-MD5", b64)
 	if b.c.Tier != "" && !strings.HasSuffix(key, "/") {
 		h.Set("x-ms-access-tier", b.c.Tier)
 	}
-	resp, err := b.do(ctx, http.MethodPut, key, nil, h, data)
+	resp, err := b.do(ctx, http.MethodPut, key, nil, h, body)
 	if err != nil {
 		return objfs.Object{}, b.err(ctx, err)
 	}
 	resp.Body.Close()
-	o := objfs.Object{Key: key, Size: int64(len(data)), ETag: strings.Trim(resp.Header.Get("ETag"), `"`), ContentType: ct, MD5: hx,
+	o := objfs.Object{Key: key, Size: body.Size(), ETag: strings.Trim(resp.Header.Get("ETag"), `"`), ContentType: ct, MD5: hx,
 		StorageClass: b.c.Tier}
 	o.ModTime, _ = http.ParseTime(resp.Header.Get("Last-Modified"))
 	return o, nil
@@ -613,7 +625,7 @@ func (b *backend) Copy(ctx context.Context, src objfs.Object, dstKey string) err
 	if b.c.Tier != "" && !strings.HasSuffix(dstKey, "/") {
 		h.Set("x-ms-access-tier", b.c.Tier)
 	}
-	resp, err := b.do(ctx, http.MethodPut, dstKey, nil, h, []byte{})
+	resp, err := b.do(ctx, http.MethodPut, dstKey, nil, h, objfs.BytesBody(nil, nil))
 	if err != nil {
 		return b.err(ctx, err)
 	}
@@ -713,15 +725,18 @@ func validUploadID(id string) bool {
 	return err == nil
 }
 
-func (b *backend) UploadPart(ctx context.Context, key, uploadID string, n int, data []byte) (string, error) {
+func (b *backend) UploadPart(ctx context.Context, key, uploadID string, n int, body *objfs.Body) (string, error) {
 	if !validUploadID(uploadID) || n < 1 || n > maxBlocks {
 		return "", &vfs.Error{Op: label, Kind: vfs.ErrInvalidPath, Message: "分片上传会话无效"}
 	}
 	id := blockID(uploadID, n)
 	h := http.Header{}
-	b64, _ := md5Sums(data)
+	b64, _, err := bodyMD5(body)
+	if err != nil {
+		return "", err
+	}
 	h.Set("Content-MD5", b64)
-	resp, err := b.do(ctx, http.MethodPut, key, url.Values{"comp": {"block"}, "blockid": {id}}, h, data)
+	resp, err := b.do(ctx, http.MethodPut, key, url.Values{"comp": {"block"}, "blockid": {id}}, h, body)
 	if err != nil {
 		return "", b.err(ctx, err)
 	}
@@ -800,7 +815,7 @@ func (b *backend) CompleteUpload(ctx context.Context, key, uploadID string, part
 	if b.c.Tier != "" {
 		h.Set("x-ms-access-tier", b.c.Tier)
 	}
-	resp, err := b.do(ctx, http.MethodPut, key, url.Values{"comp": {"blocklist"}}, h, body.Bytes())
+	resp, err := b.do(ctx, http.MethodPut, key, url.Values{"comp": {"blocklist"}}, h, objfs.BytesBody(body.Bytes(), nil))
 	if err != nil {
 		return b.err(ctx, err)
 	}

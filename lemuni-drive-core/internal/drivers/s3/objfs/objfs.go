@@ -49,6 +49,7 @@ var (
 	_ vfs.Linker          = (*FS)(nil)
 	_ vfs.Hasher          = (*FS)(nil)
 	_ vfs.MultipartPutter = (*FS)(nil)
+	_ vfs.PartUploader    = (*upload)(nil)
 	_ vfs.Tester          = (*FS)(nil)
 	_ vfs.PublicLinker    = (*FS)(nil)
 )
@@ -435,7 +436,7 @@ func (f *FS) Mkdir(ctx context.Context, p string) error {
 		}
 	}
 	for i := len(chain) - 1; i >= 0; i-- {
-		if _, err := f.b.Put(ctx, f.dirKey(chain[i]), []byte{}, PutOptions{ContentType: "application/x-directory"}); err != nil {
+		if _, err := f.b.Put(ctx, f.dirKey(chain[i]), BytesBody(nil, nil), PutOptions{ContentType: "application/x-directory"}); err != nil {
 			return f.fsErr("mkdir", p, err)
 		}
 	}
@@ -454,7 +455,7 @@ func (f *FS) keepParent(ctx context.Context, p string) {
 	if err != nil || len(items) > 0 {
 		return
 	}
-	_, _ = f.b.Put(ctx, dk, []byte{}, PutOptions{ContentType: "application/x-directory"})
+	_, _ = f.b.Put(ctx, dk, BytesBody(nil, nil), PutOptions{ContentType: "application/x-directory"})
 }
 
 // ---------------- Remove ----------------

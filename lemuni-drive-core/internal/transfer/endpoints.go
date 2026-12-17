@@ -354,17 +354,18 @@ func (h *hostSrc) Open(ctx context.Context, rel string, off, n int64) (io.ReadCl
 	if err != nil {
 		return nil, hostErr("open", err)
 	}
+	if n >= 0 {
+		// 区间读取同时实现 vfs.RandomReader：分片上传可以边读边传，不必把整片读进内存
+		return struct {
+			*io.SectionReader
+			io.Closer
+		}{io.NewSectionReader(f, off, n), f}, nil
+	}
 	if off > 0 {
 		if _, err := f.Seek(off, io.SeekStart); err != nil {
 			f.Close()
 			return nil, hostErr("open", err)
 		}
-	}
-	if n >= 0 {
-		return struct {
-			io.Reader
-			io.Closer
-		}{io.LimitReader(f, n), f}, nil
 	}
 	return f, nil
 }

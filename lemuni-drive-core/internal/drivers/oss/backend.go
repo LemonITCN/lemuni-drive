@@ -76,18 +76,18 @@ func (b *backend) objectURL(key string, q url.Values) string {
 	return u
 }
 
-func (b *backend) newReq(ctx context.Context, method, key string, q url.Values, hdr http.Header, body []byte) (*http.Request, error) {
+func (b *backend) newReq(ctx context.Context, method, key string, q url.Values, hdr http.Header, body *objfs.Body) (*http.Request, error) {
 	var rd io.Reader
 	if body != nil {
-		rd = bytes.NewReader(body)
+		rd = body.Reader()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, b.objectURL(key, q), rd)
 	if err != nil {
 		return nil, err
 	}
 	if body != nil {
-		req.ContentLength = int64(len(body))
-		if len(body) == 0 {
+		req.ContentLength = body.Size()
+		if body.Size() == 0 {
 			req.Body = http.NoBody
 		}
 	}
@@ -125,7 +125,7 @@ func checkResp(resp *http.Response) (*http.Response, error) {
 }
 
 // do 发送请求（请求体在内存里，可重放），按通用策略重试。返回的响应状态码一定是 2xx。
-func (b *backend) do(ctx context.Context, method, key string, q url.Values, hdr http.Header, body []byte) (*http.Response, error) {
+func (b *backend) do(ctx context.Context, method, key string, q url.Values, hdr http.Header, body *objfs.Body) (*http.Response, error) {
 	resp, err := doRetry(ctx, b.client, func() (*http.Request, error) {
 		return b.newReq(ctx, method, key, q, hdr, body)
 	})
@@ -234,6 +234,15 @@ func netErrText(err error) string {
 	return err.Error()
 }
 
+func bodyMD5(body *objfs.Body) (b64, hx string, err error) {
+	h := md5.New()
+	if err := body.Sum(h); err != nil {
+		return "", "", objfs.SourceErr(err)
+	}
+	s := h.Sum(nil)
+	return base64.StdEncoding.EncodeToString(s), hex.EncodeToString(s), nil
+}
+
 func md5Sums(b []byte) (b64, hx string) {
 	s := md5.Sum(b)
 	return base64.StdEncoding.EncodeToString(s[:]), hex.EncodeToString(s[:])
@@ -321,16 +330,19 @@ func (b *backend) putHeader(ct string) http.Header {
 	return h
 }
 
-func (b *backend) Put(ctx context.Context, key string, data []byte, opt objfs.PutOptions) (objfs.Object, error) {
+func (b *backend) Put(ctx context.Context, key string, body *objfs.Body, opt objfs.PutOptions) (objfs.Object, error) {
 	h := b.putHeader(opt.ContentType)
-	b64, hx := md5Sums(data)
+	b64, hx, err := bodyMD5(body)
+	if err != nil {
+		return objfs.Object{}, err
+	}
 	h.Set("Content-MD5", b64)
-	resp, err := b.do(ctx, http.MethodPut, key, nil, h, data)
+	resp, err := b.do(ctx, http.MethodPut, key, nil, h, body)
 	if err != nil {
 		return objfs.Object{}, b.err(ctx, err)
 	}
 	resp.Body.Close()
-	o := objfs.Object{Key: key, Size: int64(len(data)), ETag: strings.Trim(resp.Header.Get("ETag"), `"`), ContentType: opt.ContentType,
+	o := objfs.Object{Key: key, Size: body.Size(), ETag: strings.Trim(resp.Header.Get("ETag"), `"`), ContentType: opt.ContentType,
 		StorageClass: b.storageClass, MD5: hx}
 	if v := resp.Header.Get("x-oss-hash-crc64ecma"); v != "" {
 		if n, err := strconv.ParseUint(v, 10, 64); err == nil {
@@ -448,7 +460,7 @@ func (b *backend) Copy(ctx context.Context, src objfs.Object, dstKey string) err
 	if b.storageClass != "" {
 		h.Set("x-oss-storage-class", b.storageClass)
 	}
-	resp, err := b.do(ctx, http.MethodPut, dstKey, nil, h, []byte{})
+	resp, err := b.do(ctx, http.MethodPut, dstKey, nil, h, objfs.BytesBody(nil, nil))
 	if err != nil {
 		return b.err(ctx, err)
 	}
@@ -475,7 +487,7 @@ func (b *backend) copyMultipart(ctx context.Context, src objfs.Object, dstKey st
 		h.Set("x-oss-copy-source", b.copySource(src.Key))
 		h.Set("x-oss-copy-source-range", fmt.Sprintf("bytes=%d-%d", off, end))
 		q := url.Values{"partNumber": {strconv.Itoa(n)}, "uploadId": {id}}
-		resp, err := b.do(ctx, http.MethodPut, dstKey, q, h, []byte{})
+		resp, err := b.do(ctx, http.MethodPut, dstKey, q, h, objfs.BytesBody(nil, nil))
 		if err != nil {
 			return b.err(ctx, err)
 		}
@@ -545,7 +557,7 @@ func (b *backend) DeleteBatch(ctx context.Context, keys []string) error {
 	h.Set("Content-Type", "application/xml")
 	b64, _ := md5Sums(body)
 	h.Set("Content-MD5", b64)
-	resp, err := b.do(ctx, http.MethodPost, "", url.Values{"delete": {""}}, h, body)
+	resp, err := b.do(ctx, http.MethodPost, "", url.Values{"delete": {""}}, h, objfs.BytesBody(body, nil))
 	if err != nil {
 		return b.err(ctx, err)
 	}
@@ -553,7 +565,7 @@ func (b *backend) DeleteBatch(ctx context.Context, keys []string) error {
 }
 
 func (b *backend) InitUpload(ctx context.Context, key string, opt objfs.PutOptions) (string, error) {
-	resp, err := b.do(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, b.putHeader(opt.ContentType), []byte{})
+	resp, err := b.do(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, b.putHeader(opt.ContentType), objfs.BytesBody(nil, nil))
 	if err != nil {
 		return "", b.err(ctx, err)
 	}
@@ -568,12 +580,15 @@ func (b *backend) InitUpload(ctx context.Context, key string, opt objfs.PutOptio
 	return r.UploadID, nil
 }
 
-func (b *backend) UploadPart(ctx context.Context, key, uploadID string, n int, data []byte) (string, error) {
+func (b *backend) UploadPart(ctx context.Context, key, uploadID string, n int, body *objfs.Body) (string, error) {
 	h := http.Header{}
-	b64, _ := md5Sums(data)
+	b64, _, err := bodyMD5(body)
+	if err != nil {
+		return "", err
+	}
 	h.Set("Content-MD5", b64)
 	q := url.Values{"partNumber": {strconv.Itoa(n)}, "uploadId": {uploadID}}
-	resp, err := b.do(ctx, http.MethodPut, key, q, h, data)
+	resp, err := b.do(ctx, http.MethodPut, key, q, h, body)
 	if err != nil {
 		return "", b.err(ctx, err)
 	}
@@ -639,7 +654,7 @@ func (b *backend) CompleteUpload(ctx context.Context, key, uploadID string, part
 	h.Set("Content-Type", "application/xml")
 	b64, _ := md5Sums(body)
 	h.Set("Content-MD5", b64)
-	resp, err := b.do(ctx, http.MethodPost, key, url.Values{"uploadId": {uploadID}}, h, body)
+	resp, err := b.do(ctx, http.MethodPost, key, url.Values{"uploadId": {uploadID}}, h, objfs.BytesBody(body, nil))
 	if err != nil {
 		return b.err(ctx, err)
 	}

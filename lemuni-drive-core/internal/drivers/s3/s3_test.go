@@ -68,7 +68,7 @@ func TestImplicitDirsAndMarkers(t *testing.T) {
 	ctx := context.Background()
 	// 别的工具写进来的对象：没有目录占位对象。
 	for _, k := range []string{"x/y/z.txt", "x/a.txt", "bad//name.txt", "x/../evil"} {
-		if _, err := fs.Backend().Put(ctx, k, []byte("d"), objfs.PutOptions{}); err != nil {
+		if _, err := fs.Backend().Put(ctx, k, objfs.BytesBody([]byte("d"), nil), objfs.PutOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -132,7 +132,9 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, opt vfs.PutOptions)
 				return vfs.Entry{}, vfs.Errorf("put", p, vfs.ErrConflict, "内容的 MD5 与调用方给出的不一致")
 			}
 		}
-		o, err := f.b.Put(ctx, key, data, popt)
+		body := BytesBody(data, totalProgress(0, opt.Progress))
+		o, err := f.b.Put(ctx, key, body, popt)
+		body.close()
 		if err != nil {
 			return vfs.Entry{}, f.fsErr("put", p, err)
 		}
@@ -174,6 +176,18 @@ func (f *FS) checkPutTarget(ctx context.Context, op, p string, overwrite bool) e
 	return nil
 }
 
+// totalProgress 把 Body 报告的增量换成从文件开头算起的累计字节数（vfs.PutOptions.Progress 的口径）。
+func totalProgress(base int64, fn func(int64)) func(int64) {
+	if fn == nil {
+		return nil
+	}
+	total := base
+	return func(d int64) {
+		total += d
+		fn(total)
+	}
+}
+
 func (f *FS) putMultipart(ctx context.Context, p, key string, src *putSource, buf []byte, n int, popt PutOptions, opt vfs.PutOptions) (total int64, err error) {
 	uploadID, err := f.b.InitUpload(ctx, key, popt)
 	if err != nil {
@@ -191,7 +205,9 @@ func (f *FS) putMultipart(ctx context.Context, p, key string, src *putSource, bu
 			if num > f.o.MaxParts {
 				return total, vfs.Errorf("put", p, vfs.ErrTooLarge, "文件太大，超过%s分片数上限 %d", f.o.Label, f.o.MaxParts)
 			}
-			etag, uerr := f.b.UploadPart(ctx, key, uploadID, num, buf[:n])
+			body := BytesBody(buf[:n], totalProgress(total, opt.Progress))
+			etag, uerr := f.b.UploadPart(ctx, key, uploadID, num, body)
+			body.close()
 			if uerr != nil {
 				return total, f.fsErr("put", p, uerr)
 			}
@@ -325,7 +341,13 @@ func (u *upload) Completed() []int {
 	return out
 }
 
+// PutPart 见 vfs.MultipartUpload。
 func (u *upload) PutPart(ctx context.Context, n int, data io.Reader, size int64) error {
+	return u.UploadPart(ctx, n, data, size, nil)
+}
+
+// UploadPart 见 vfs.PartUploader：数据源可随机读取时边读边传，否则先把这一片读进内存。
+func (u *upload) UploadPart(ctx context.Context, n int, data io.Reader, size int64, progress func(int64)) error {
 	if n < 1 || n > u.numParts {
 		return vfs.Errorf("put", u.p, vfs.ErrInvalidPath, "分片编号 %d 超出范围 1~%d", n, u.numParts)
 	}
@@ -333,16 +355,23 @@ func (u *upload) PutPart(ctx context.Context, n int, data io.Reader, size int64)
 	if size != want {
 		return vfs.Errorf("put", u.p, vfs.ErrSizeMismatch, "第 %d 片应为 %d 字节，实际声明 %d 字节", n, want, size)
 	}
-	src := &putSource{ctx: ctx, r: data, size: size}
-	buf := make([]byte, size+1)
-	k, _, err := readChunk(src, buf)
-	if err != nil {
-		return u.f.srcErr(u.p, src, err)
+	var body *Body
+	if ra, ok := data.(vfs.RandomReader); ok && ra.Size() == size {
+		body = NewBody(ra, size, progress)
+	} else {
+		src := &putSource{ctx: ctx, r: data, size: size}
+		buf := make([]byte, size+1)
+		k, _, err := readChunk(src, buf)
+		if err != nil {
+			return u.f.srcErr(u.p, src, err)
+		}
+		if int64(k) != size {
+			return vfs.Errorf("put", u.p, vfs.ErrSizeMismatch, "第 %d 片长度不符", n)
+		}
+		body = BytesBody(buf[:k], progress)
 	}
-	if int64(k) != size {
-		return vfs.Errorf("put", u.p, vfs.ErrSizeMismatch, "第 %d 片长度不符", n)
-	}
-	etag, err := u.f.b.UploadPart(ctx, u.key, u.tok.UploadID, n, buf[:k])
+	etag, err := u.f.b.UploadPart(ctx, u.key, u.tok.UploadID, n, body)
+	body.close()
 	if err != nil {
 		return u.f.fsErr("put", u.p, err)
 	}

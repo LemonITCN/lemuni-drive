@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/engine"
@@ -41,6 +42,10 @@ type run struct {
 	// （否则最后一次进度可能晚于 task.done 到达客户端，界面留下一条不动的进行中任务）。
 	pubMu sync.Mutex
 	ended bool
+
+	// partSem 限制整个任务（所有文件合计）同时上传的分片数。
+	partOnce sync.Once
+	partSem  chan struct{}
 }
 
 type sample struct {
@@ -109,12 +114,23 @@ func (r *run) speedLocked() int64 {
 	if d <= 0 {
 		return 0
 	}
-	return int64(float64(b.bytes-a.bytes) / d)
+	return max(0, int64(float64(b.bytes-a.bytes)/d))
 }
 
 func (r *run) addBytes(n int64) {
 	r.mu.Lock()
 	r.t.BytesDone += n
+	r.dirty = true
+	r.mu.Unlock()
+}
+
+// adjustBytes 修正已完成字节数，但不计入速度：续传时补上以前已传的分片，或失败后退回。
+func (r *run) adjustBytes(n int64) {
+	r.mu.Lock()
+	r.t.BytesDone += n
+	for i := range r.samples {
+		r.samples[i].bytes += n
+	}
 	r.dirty = true
 	r.mu.Unlock()
 }
@@ -789,28 +805,16 @@ func (r *run) doFile(src srcEnd, dst dstEnd, it item) {
 	var err error
 	var moved bool
 	for attempt := 0; attempt < fileRetries; attempt++ {
-		var sent int64
-		prog := func(n int64) {
-			sent += n
-			r.addBytes(n)
-		}
-		moved, err = r.transferFile(src, dst, it, rel, overwrite, prog)
+		sent := &progress{r: r}
+		moved, err = r.transferFile(src, dst, it, rel, overwrite, sent)
 		if err == nil {
 			break
 		}
-		r.addBytes(-sent)
+		sent.rollback()
 		if ctx.Err() != nil || !retryable(err) || attempt == fileRetries-1 {
 			break
 		}
-		wait := time.Duration(1<<(2*attempt)) * time.Second
-		var ve *vfs.Error
-		if errors.As(err, &ve) && ve.Retry > 0 {
-			wait = min(ve.Retry, time.Minute)
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(wait):
-		}
+		retryWait(ctx, attempt, err)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
@@ -827,6 +831,39 @@ func (r *run) doFile(src srcEnd, dst dstEnd, it item) {
 	r.count("done", 0)
 	r.markDone(it.Rel)
 }
+
+// retryWait 等到下一次重试：指数退避，服务端给了建议间隔时按建议（最多一分钟）。
+func retryWait(ctx context.Context, attempt int, err error) {
+	wait := time.Duration(1<<(2*attempt)) * time.Second
+	var ve *vfs.Error
+	if errors.As(err, &ve) && ve.Retry > 0 {
+		wait = min(ve.Retry, time.Minute)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(wait):
+	}
+}
+
+// progress 累计一个文件在本次尝试里已计入任务进度的字节数，失败时可以整体退回。可以并发调用。
+type progress struct {
+	r    *run
+	sent atomic.Int64
+}
+
+// add 计入刚传输的字节（失败重发时为负）。
+func (p *progress) add(n int64) {
+	p.sent.Add(n)
+	p.r.addBytes(n)
+}
+
+// adjust 计入不是刚刚传输的字节（以前已传的分片），不影响速度。
+func (p *progress) adjust(n int64) {
+	p.sent.Add(n)
+	p.r.adjustBytes(n)
+}
+
+func (p *progress) rollback() { p.r.adjustBytes(-p.sent.Swap(0)) }
 
 // removeSource 在 move 与 upload --delete-source 时删除源文件。
 func (r *run) removeSource(src srcEnd, rel string) error {
@@ -845,8 +882,8 @@ func retryable(err error) bool {
 }
 
 // transferFile 传一个文件到 dst 的 rel。返回 moved=true 表示已经是服务端移动（不需要再删源）。
-func (r *run) transferFile(src srcEnd, dst dstEnd, it item, rel string, overwrite bool, prog func(int64)) (bool, error) {
-	ctx := r.ctx
+func (r *run) transferFile(src srcEnd, dst dstEnd, it item, rel string, overwrite bool, sent *progress) (bool, error) {
+	ctx, prog := r.ctx, sent.add
 	if hd, ok := dst.(*hostDst); ok {
 		res, err := hd.write(ctx, rel, func(off int64) (io.ReadCloser, error) { return src.Open(ctx, it.Rel, off, -1) }, it, overwrite, prog)
 		if err != nil {
@@ -884,8 +921,9 @@ func (r *run) transferFile(src srcEnd, dst dstEnd, it item, rel string, overwrit
 	}
 	feats := dt.Features()
 	var res vfs.Entry
-	if it.Size >= r.m.opt.PartThreshold && len(feats.NeedHash) == 0 {
-		if res, err = r.multipart(src, dt, it, rel, overwrite, prog); err == nil || !errors.Is(err, vfs.ErrNotSupported) {
+	_, isURL := src.(*urlSrc) // URL 下载不能按区间读取，只能从头到尾写入
+	if it.Size >= r.m.opt.PartThreshold && len(feats.NeedHash) == 0 && !isURL {
+		if res, err = r.multipart(src, dt, it, rel, overwrite, sent); err == nil || !errors.Is(err, vfs.ErrNotSupported) {
 			if err != nil {
 				return false, err
 			}
@@ -939,7 +977,7 @@ func (r *run) verify(dt *engine.Target, it item, res vfs.Entry) error {
 }
 
 // multipart 分片续传：断点里记着分片会话 ID，重启或重试时接着传未完成的分片。
-func (r *run) multipart(src srcEnd, dt *engine.Target, it item, rel string, overwrite bool, prog func(int64)) (vfs.Entry, error) {
+func (r *run) multipart(src srcEnd, dt *engine.Target, it item, rel string, overwrite bool, sent *progress) (vfs.Entry, error) {
 	ctx := r.ctx
 	st, err := dt.Storage(ctx)
 	if err != nil {
@@ -975,27 +1013,23 @@ func (r *run) multipart(src srcEnd, dt *engine.Target, it item, rel string, over
 	for _, c := range up.Completed() {
 		completed[c] = true
 	}
+	var todo []part
 	for i := 1; i <= n; i++ {
 		off := int64(i-1) * ps
-		size := min(ps, it.Size-off)
+		pt := part{n: i, off: off, size: min(ps, it.Size-off)}
 		if completed[i] {
-			prog(size)
+			sent.adjust(pt.size)
 			continue
 		}
-		if err := ctx.Err(); err != nil {
-			return vfs.Entry{}, err
-		}
-		rc, err := src.Open(ctx, it.Rel, off, size)
-		if err != nil {
-			return vfs.Entry{}, err
-		}
-		cr := &countReader{r: rc, fn: prog}
-		err = up.PutPart(ctx, i, cr, size)
-		rc.Close()
-		if err != nil {
-			return vfs.Entry{}, dt.Note(err)
-		}
-		r.save(false)
+		todo = append(todo, pt)
+	}
+	if pu, ok := up.(vfs.PartUploader); ok {
+		err = r.putParts(src, dt, it, pu, todo, sent)
+	} else {
+		err = r.putPartsSerial(src, dt, it, up, todo, sent)
+	}
+	if err != nil {
+		return vfs.Entry{}, err
 	}
 	ent, err := up.Complete(ctx)
 	if err != nil {
@@ -1003,6 +1037,114 @@ func (r *run) multipart(src srcEnd, dt *engine.Target, it item, rel string, over
 	}
 	r.setPart(it.Rel, nil)
 	return ent, nil
+}
+
+type part struct {
+	n         int // 从 1 开始
+	off, size int64
+}
+
+// putPartsSerial 按顺序逐片上传（驱动要求顺序时）。
+func (r *run) putPartsSerial(src srcEnd, dt *engine.Target, it item, up vfs.MultipartUpload, parts []part, sent *progress) error {
+	for _, pt := range parts {
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+		rc, err := src.Open(r.ctx, it.Rel, pt.off, pt.size)
+		if err != nil {
+			return err
+		}
+		err = up.PutPart(r.ctx, pt.n, &countReader{r: rc, fn: sent.add}, pt.size)
+		rc.Close()
+		if err != nil {
+			return dt.Note(err)
+		}
+		r.save(false)
+	}
+	return nil
+}
+
+// putParts 并发上传分片。某一片失败时只重传这一片；重试用尽后停掉其余分片并返回最先出现的错误
+// （已完成的分片保留在服务端，下次从断点继续）。
+func (r *run) putParts(src srcEnd, dt *engine.Target, it item, up vfs.PartUploader, parts []part, sent *progress) error {
+	r.partOnce.Do(func() {
+		n := BufferedPartConcurrency
+		if _, ok := src.(*hostSrc); ok {
+			n = PartConcurrency
+		}
+		r.partSem = make(chan struct{}, n)
+	})
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	var (
+		wg    sync.WaitGroup
+		once  sync.Once
+		first error
+	)
+	fail := func(err error) {
+		once.Do(func() {
+			first = err
+			cancel()
+		})
+	}
+feed:
+	for _, pt := range parts {
+		select {
+		case r.partSem <- struct{}{}:
+		case <-ctx.Done():
+			break feed
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-r.partSem }()
+			defer func() {
+				if v := recover(); v != nil {
+					r.m.log.Error("上传分片异常", "task", r.id, "panic", fmt.Sprint(v))
+					fail(vfs.Errorf("task", "", vfs.ErrUnavailable, "任务内部错误"))
+				}
+			}()
+			if err := r.putPart(ctx, src, dt, it, up, pt, sent); err != nil {
+				fail(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	return first
+}
+
+func (r *run) putPart(ctx context.Context, src srcEnd, dt *engine.Target, it item, up vfs.PartUploader, pt part, sent *progress) error {
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var done int64 // 这一片已计入的进度；回调不并发，且 UploadPart 返回后不再回调
+		rc, err := src.Open(ctx, it.Rel, pt.off, pt.size)
+		if err == nil {
+			err = up.UploadPart(ctx, pt.n, rc, pt.size, func(d int64) {
+				done += d
+				sent.add(d)
+			})
+			rc.Close()
+			if err != nil {
+				err = dt.Note(err)
+			}
+		}
+		if err == nil {
+			if d := pt.size - done; d != 0 {
+				sent.add(d)
+			}
+			return nil
+		}
+		sent.adjust(-done)
+		if ctx.Err() != nil || !retryable(err) || attempt == partRetries-1 {
+			return err
+		}
+		retryWait(ctx, attempt, err)
+	}
 }
 
 type countReader struct {

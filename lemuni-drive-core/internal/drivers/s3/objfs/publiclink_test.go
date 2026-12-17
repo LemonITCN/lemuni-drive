@@ -51,10 +51,14 @@ func (m *memBackend) Get(_ context.Context, key string, off, n int64) (io.ReadCl
 	return io.NopCloser(bytes.NewReader(d)), GetInfo{Length: int64(len(d)), Object: Object{Key: key, Size: int64(len(d))}}, nil
 }
 
-func (m *memBackend) Put(_ context.Context, key string, data []byte, _ PutOptions) (Object, error) {
+func (m *memBackend) Put(_ context.Context, key string, body *Body, _ PutOptions) (Object, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.objs[key] = append([]byte(nil), data...)
+	data, err := io.ReadAll(body.Reader())
+	if err != nil {
+		return Object{}, err
+	}
+	m.objs[key] = data
 	return Object{Key: key, Size: int64(len(data))}, nil
 }
 
@@ -96,7 +100,7 @@ func (m *memBackend) DeleteBatch(context.Context, []string) error { return nil }
 func (m *memBackend) InitUpload(context.Context, string, PutOptions) (string, error) {
 	return "", vfs.ErrNotSupported
 }
-func (m *memBackend) UploadPart(context.Context, string, string, int, []byte) (string, error) {
+func (m *memBackend) UploadPart(context.Context, string, string, int, *Body) (string, error) {
 	return "", vfs.ErrNotSupported
 }
 func (m *memBackend) ListParts(context.Context, string, string) ([]Part, error) {

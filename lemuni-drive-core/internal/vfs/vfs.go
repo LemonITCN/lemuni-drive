@@ -255,6 +255,22 @@ type MultipartUpload interface {
 	Abort(ctx context.Context) error
 }
 
+// PartUploader 是 MultipartUpload 的可选接口：不同分片可以并发上传，并按实际发往网络的字节数报告进度。
+type PartUploader interface {
+	// UploadPart 与 PutPart 相同，但可以对不同分片并发调用。data 实现 RandomReader 且 Size 等于 size 时，
+	// 驱动直接从数据源边读边传，不把整片读进内存。progress 的参数是字节增量：失败重发时先报告负数退回已计的部分；
+	// 同一片的回调不会并发，UploadPart 返回之后不再回调。返回错误时由调用方退回这一片已计的进度。
+	UploadPart(ctx context.Context, n int, data io.Reader, size int64, progress func(delta int64)) error
+}
+
+// RandomReader 是可以重复、随机读取的数据源（例如本机文件的一段），偏移 0 是数据的开头。
+// *io.SectionReader 与 *bytes.Reader 都满足。
+type RandomReader interface {
+	io.Reader
+	io.ReaderAt
+	Size() int64
+}
+
 // MultipartPutter 支持可续传的分片上传。size 必须已知。
 type MultipartPutter interface {
 	CreateUpload(ctx context.Context, p string, opt PutOptions) (MultipartUpload, error)

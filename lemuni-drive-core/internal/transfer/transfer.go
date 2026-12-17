@@ -37,6 +37,10 @@ const (
 	DefaultMaxActivePerUser   = 16
 	// DefaultPartThreshold 大于等于这个大小且目标支持分片上传时按分片续传。
 	DefaultPartThreshold = 32 << 20
+	// PartConcurrency 是一个任务里同时上传的分片数（驱动支持并发分片时）。
+	PartConcurrency = 8
+	// BufferedPartConcurrency 用于源不是本机文件的任务：分片要先读进内存，少开一些以控制内存占用。
+	BufferedPartConcurrency = 4
 	// MaxWait 是 Wait 最长等待（spec §13.2 wait_task 最多 10 分钟）。
 	MaxWait = 10 * time.Minute
 	// MaxItems 是单个任务最多处理的条目数。
@@ -46,6 +50,7 @@ const (
 
 	saveInterval  = time.Second
 	fileRetries   = 3
+	partRetries   = 3
 	maxFailures   = 200
 	waitPollEvery = 300 * time.Millisecond
 )

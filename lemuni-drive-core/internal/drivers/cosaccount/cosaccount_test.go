@@ -300,3 +300,33 @@ func TestBucketPublicLink(t *testing.T) {
 		t.Fatalf("%+v %v", l, err)
 	}
 }
+
+// 账号型存储外面多包了一层，分片会话仍要能并发上传并报告实时进度。
+func TestUploadPartThroughAccount(t *testing.T) {
+	_, deps := newFake(t)
+	fs := open(t, deps, nil)
+	ctx := context.Background()
+	const size = 17 << 20
+	up, err := fs.CreateUpload(ctx, "/beta-1250000000/big.bin", vfs.PutOptions{Size: size})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pu, ok := up.(vfs.PartUploader)
+	if !ok {
+		t.Fatal("账号型存储的分片会话没有实现 vfs.PartUploader")
+	}
+	var total int64
+	calls := 0
+	for n, off := 1, int64(0); off < size; n, off = n+1, off+up.PartSize() {
+		l := min(up.PartSize(), size-off)
+		if err := pu.UploadPart(ctx, n, strings.NewReader(strings.Repeat("a", int(l))), l, func(d int64) { total += d; calls++ }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if total != size || calls < 10 {
+		t.Fatalf("进度 %d，回调 %d 次", total, calls)
+	}
+	if e, err := up.Complete(ctx); err != nil || e.Size != size {
+		t.Fatalf("%+v %v", e, err)
+	}
+}

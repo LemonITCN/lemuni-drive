@@ -90,6 +90,7 @@ var (
 	_ vfs.Linker          = (*FS)(nil)
 	_ vfs.Hasher          = (*FS)(nil)
 	_ vfs.MultipartPutter = (*FS)(nil)
+	_ vfs.PartUploader    = (*upload)(nil)
 	_ vfs.Trasher         = (*FS)(nil)
 	_ vfs.Tester          = (*FS)(nil)
 	_ vfs.PublicLinker    = (*FS)(nil)
@@ -538,6 +539,20 @@ type upload struct {
 	vfs.MultipartUpload
 	f      *FS
 	bucket string
+}
+
+// UploadPart 见 vfs.PartUploader：转给桶内的会话，否则外面这层会挡掉并发分片与实时进度。
+func (u *upload) UploadPart(ctx context.Context, n int, data io.Reader, size int64, progress func(int64)) error {
+	pu, ok := u.MultipartUpload.(vfs.PartUploader)
+	if !ok {
+		return innerErr(u.bucket, vfs.ErrNotSupported)
+	}
+	return innerErr(u.bucket, pu.UploadPart(ctx, n, data, size, progress))
+}
+
+// PutPart 见 vfs.MultipartUpload。
+func (u *upload) PutPart(ctx context.Context, n int, data io.Reader, size int64) error {
+	return innerErr(u.bucket, u.MultipartUpload.PutPart(ctx, n, data, size))
 }
 
 func (u *upload) Complete(ctx context.Context) (vfs.Entry, error) {
