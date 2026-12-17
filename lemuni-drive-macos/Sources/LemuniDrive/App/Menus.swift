@@ -275,6 +275,21 @@ enum TaskText {
         }
     }
 
+    /// 目标所在的存储与目录（下载是本机目录；删除没有目标）。
+    static func destination(_ t: JSON) -> String {
+        let sp = t["spec"], dst = sp["dst"].str
+        let dir: String
+        switch sp["kind"].str {
+        case "delete": return ""
+        case "download": return (Paths.parent(dst) as NSString).abbreviatingWithTildeInPath
+        case "upload" where t["local"].bool: dir = dst // 界面里的上传记的就是目录
+        case "sync": dir = dst
+        case "share_save": dir = dst.isEmpty ? sp["target"].str : dst
+        default: dir = Paths.parent(dst)
+        }
+        return Paths.components(dir).joined(separator: " / ")
+    }
+
     static func symbol(_ t: JSON) -> String {
         switch t["spec"]["kind"].str {
         case "upload": return "arrow.up.circle"

@@ -118,7 +118,9 @@ enum TaskText {
         let sp = t["spec"]
         let src = Paths.base(sp["src"].str), dst = sp["dst"].str
         switch sp["kind"].str {
-        case "upload": return L("上传 \(src)", "Upload \(src)")
+        case "upload":
+            let dir = Paths.parent(dst)
+            return L("上传 \(src) 到 \(dir)", "Upload \(src) to \(dir)")
         case "download": return L("下载 \(src)", "Download \(src)")
         case "delete": return L("删除 \(src)", "Delete \(src)")
         case "move": return L("移动 \(src) 到 \(dst)", "Move \(src) to \(dst)")

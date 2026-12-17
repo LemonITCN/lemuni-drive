@@ -24,6 +24,16 @@ internal sealed class TransfersPage : Page
                 Header = L.T("transfers.col_task"), SortKey = r => TaskTitle(r),
                 Cell = r => K.Row(8, K.Icon(KindIcon(r), 15, TK.Text2), K.Grow(K.Col(1, K.Text(TaskTitle(r), 12.5), K.Text(Sub(r), 11, TK.Text3)))),
             },
+            new Column
+            {
+                Header = L.T("transfers.col_dest"), Width = 210, SortKey = r => Destination(r),
+                Cell = r =>
+                {
+                    var t = K.Text(Destination(r), 12, TK.Text2);
+                    if (Destination(r).Length > 0) K.Tip(t, Destination(r));
+                    return t;
+                },
+            },
             new Column { Header = L.T("transfers.col_progress"), Width = 190, Cell = ProgressCell, SortKey = r => Pct(r) },
             Column.Text(L.T("transfers.col_speed"), r => r.Str("state") == "running" ? Fmt.Speed(r.Num("speed")) : "", 110, r => r.Num("speed"), TK.Text2),
             new Column { Header = L.T("transfers.col_state"), Width = 110, Cell = StateCell, SortKey = r => r.Str("state") },
@@ -106,6 +116,29 @@ internal sealed class TransfersPage : Page
             "share_save" => L.T("task.share_save", "dst", dst.Length > 0 ? dst : spec.Str("target")),
             _ => spec.Str("kind") + " " + name,
         };
+    }
+
+    /// <summary>目标所在的存储与目录（下载是本机目录；删除没有目标）。</summary>
+    public static string Destination(JObj t)
+    {
+        var spec = t.ObjOrEmpty("spec");
+        var dst = spec.Str("dst");
+        switch (spec.Str("kind"))
+        {
+            case "delete": return "";
+            case "download":
+                var i = dst.TrimEnd('\\', '/').LastIndexOfAny(new[] { '\\', '/' });
+                return i > 0 ? dst.Substring(0, i) : dst;
+            case "upload" when t.Bool("local"): break; // 界面里的上传记的就是目录
+            case "sync": break;
+            case "share_save":
+                if (dst.Length == 0) dst = spec.Str("target");
+                break;
+            default:
+                dst = UPath.Parent(dst);
+                break;
+        }
+        return string.Join(" / ", UPath.Segments(dst));
     }
 
     private static string KindIcon(JObj t) => t.ObjOrEmpty("spec").Str("kind") switch

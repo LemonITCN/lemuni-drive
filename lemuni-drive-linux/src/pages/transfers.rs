@@ -63,6 +63,7 @@ impl TransfersPage {
     pub fn new() -> Rc<TransfersPage> {
         let table = Table::new(vec![
             Col::icon_text("name", &tr("transfers.col_task"), 0, task_text::icon, task_text::title).expand().sort_str(task_text::title),
+            Col::text("dest", &tr("transfers.col_dest"), 220, task_text::destination).secondary().sort_str(task_text::destination),
             Col::widget("progress", &tr("transfers.col_progress"), 220, progress_view),
             Col::text("speed", &tr("transfers.col_speed"), 110, |t| if t.s("state") == "running" { fmt::speed(t.f("speed")) } else { String::new() }).secondary().right(),
             Col::text("state", &tr("transfers.col_state"), 150, state_text).secondary().tint(|t| (t.s("state") == "failed").then_some("error")),

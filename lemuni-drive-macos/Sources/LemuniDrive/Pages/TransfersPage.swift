@@ -20,14 +20,16 @@ final class TransfersPage: Page {
         filter.selectedSegment = 0
         filter.onAction { [weak self] _ in self?.show() }
         table = DataTable([
-            Column(id: "name", title: tr("transfers.col_task"), width: 360, min: 200, text: { TaskText.title($0) },
+            Column(id: "name", title: tr("transfers.col_task"), width: 190, min: 130, text: { TaskText.title($0) },
                    icon: { sym(TaskText.symbol($0), size: 15) }, sort: { .s(TaskText.title($0)) }),
-            Column(id: "progress", title: tr("transfers.col_progress"), width: 200, view: { Self.progressView($0) }),
-            Column(id: "speed", title: tr("transfers.col_speed"), width: 110, align: .right, mono: true, secondary: true,
+            Column(id: "dest", title: tr("transfers.col_dest"), width: 190, min: 110, secondary: true, text: { TaskText.destination($0) },
+                   sort: { .s(TaskText.destination($0)) }),
+            Column(id: "progress", title: tr("transfers.col_progress"), width: 150, view: { Self.progressView($0) }),
+            Column(id: "speed", title: tr("transfers.col_speed"), width: 80, align: .right, mono: true, secondary: true,
                    text: { $0["state"].str == "running" ? Fmt.speed($0["speed"].double) : "" }),
-            Column(id: "state", title: tr("transfers.col_state"), width: 130, secondary: true, text: { Self.stateText($0) },
+            Column(id: "state", title: tr("transfers.col_state"), width: 105, secondary: true, text: { Self.stateText($0) },
                    tint: { $0["state"].str == "failed" ? .systemRed : nil }),
-            Column(id: "time", title: tr("transfers.col_time"), width: 150, secondary: true,
+            Column(id: "time", title: tr("transfers.col_time"), width: 105, secondary: true,
                    text: { Fmt.date(($0["finished"].date ?? $0["created"].date)) }, sort: { .n(($0["created"].date ?? .distantPast).timeIntervalSince1970) }),
         ], rowHeight: 34)
         table.table.sortDescriptors = [NSSortDescriptor(key: "time", ascending: false)]

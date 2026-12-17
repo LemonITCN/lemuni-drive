@@ -329,7 +329,7 @@ lemuni-drive version
   - S3 协议（s3、s3_account，含 MinIO、R2 等）：SigV4 最长 7 天，签名绑定主机，只有默认域名能签名，手填域名只能生成不带签名的地址。
   - Azure Blob：服务 SAS（只读、只这个 blob），不设上限，手填域名也能签名。
 - 域名自动发现（查不到某类不报错，写进 `warnings`；结果缓存 5 分钟）：
-  - COS：默认 `<桶>.cos.<地域>.<tencentcos.cn|myqcloud.com>`（跟存储的「访问域名」设置）；全球加速 `GET /?accelerate` 开启时 `<桶>.cos.accelerate.<域>`；`GET /?domain` 里 `Status=ENABLED` 的规则：`Type=REST` 为自定义源站域名、`Type=WEBSITE` 为静态网站域名；`GET /?website` 已开启时加 `<桶>.cos-website.<地域>.myqcloud.com`；CDN 加速域名用同一密钥调腾讯云 CDN 接口（`cdn.tencentcloudapi.com`，TC3-HMAC-SHA256，`DescribeDomains` 按源站过滤，只要已上线的），没有权限时 warning「密钥没有 CDN 读权限（cdn:DescribeDomains），未列出 CDN 加速域名」。
+  - COS：默认 `<桶>.cos.<地域>.<tencentcos.cn|myqcloud.com>`（跟存储的「访问域名」设置，自动时用 tencentcos.cn）；全球加速 `GET /?accelerate` 开启时 `<桶>.cos.accelerate.<域>`；`GET /?domain` 里 `Status=ENABLED` 的规则：`Type=REST` 为自定义源站域名、`Type=WEBSITE` 为静态网站域名；`GET /?website` 已开启时加 `<桶>.cos-website.<地域>.myqcloud.com`；CDN 加速域名用同一密钥调腾讯云 CDN 接口（`cdn.tencentcloudapi.com`，TC3-HMAC-SHA256，`DescribeDomains` 按源站过滤，只要已上线的），没有权限时 warning「密钥没有 CDN 读权限（cdn:DescribeDomains），未列出 CDN 加速域名」。
   - OSS：默认 `<桶>.<endpoint>`；`GET /?transferAcceleration` 开启时 `<桶>.oss-accelerate.aliyuncs.com`；`GET /?cname`（ListCname）里 `Status=Enabled` 的为自定义源站域名（证书状态决定 https / http）；CDN 用阿里云 CDN 接口（`DescribeUserDomains`，按源站过滤），没权限时同样 warning。
   - S3 / Azure：只有默认域名（虚拟主机或路径风格跟存储设置一致）+ 手填。
   - 所有对象存储驱动加「对外访问域名」配置项（`link_domains`，textarea，高级，`objfs.LinkDomainsField`），每行一个，手填域名 `kind=manual`。

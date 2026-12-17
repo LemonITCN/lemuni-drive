@@ -254,7 +254,7 @@ func newFakeServer(t *testing.T) (*fakeServer, vfs.Deps) {
 	}
 	f := &fakeServer{t: t, resp: map[string][2]string{}, objACL: map[string]string{}, calls: map[string]int{},
 		cdn: `{"Response":{"Domains":[],"TotalNumber":0,"RequestId":"x"}}`,
-		s3:  gofakes3.New(be, gofakes3.WithoutVersioning(), gofakes3.WithHostBucketBase("cos.ap-guangzhou.tencentcos.cn")).Server()}
+		s3:  gofakes3.New(be, gofakes3.WithoutVersioning(), gofakes3.WithHostBucketBase("cos.ap-guangzhou.tencentcos.cn", "cos.ap-guangzhou.myqcloud.com")).Server()}
 	srv := httptest.NewTLSServer(f)
 	t.Cleanup(srv.Close)
 	addr := srv.Listener.Addr().String()

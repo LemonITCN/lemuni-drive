@@ -151,7 +151,7 @@ enum Strings {
         "picker.path": "路径", "picker.invalid": "请选择一个目录", "picker.choose_folder": "选择目录",
 
         // 传输
-        "transfers.active": "进行中", "transfers.done": "已完成", "transfers.failed": "失败", "transfers.col_task": "任务",
+        "transfers.active": "进行中", "transfers.done": "已完成", "transfers.failed": "失败", "transfers.col_task": "任务", "transfers.col_dest": "目标位置",
         "transfers.col_progress": "进度", "transfers.col_speed": "速度", "transfers.col_state": "状态", "transfers.col_time": "时间",
         "transfers.eta": "剩余 {t}", "transfers.files": "{d}/{n} 个文件", "transfers.cancel": "取消", "transfers.retry": "重试",
         "transfers.reveal": "打开所在位置", "transfers.clear_local": "清除已结束的本机传输",
@@ -485,7 +485,7 @@ enum Strings {
 
         "picker.path": "Path", "picker.invalid": "Choose a folder", "picker.choose_folder": "Choose Folder",
 
-        "transfers.active": "In Progress", "transfers.done": "Completed", "transfers.failed": "Failed", "transfers.col_task": "Transfer",
+        "transfers.active": "In Progress", "transfers.done": "Completed", "transfers.failed": "Failed", "transfers.col_task": "Transfer", "transfers.col_dest": "Destination",
         "transfers.col_progress": "Progress", "transfers.col_speed": "Speed", "transfers.col_state": "Status", "transfers.col_time": "Time",
         "transfers.eta": "{t} left", "transfers.files": "{d} of {n} files", "transfers.cancel": "Cancel", "transfers.retry": "Retry",
         "transfers.reveal": "Show Location", "transfers.clear_local": "Clear Finished Local Transfers",

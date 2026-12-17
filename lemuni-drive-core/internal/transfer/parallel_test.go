@@ -54,6 +54,8 @@ func TestParallelPartsUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 界面只靠推送刷新：没有任何一片完成时也要收到带进度的事件
+	evs := env.Engine.Events().Subscribe(t.Context(), enginetest.Owner)
 	// 8 片各报告了一半（2 字节），一片都还没完成
 	want := int64(transfer.PartConcurrency * 2)
 	deadline := time.Now().Add(10 * time.Second)
@@ -69,6 +71,16 @@ func TestParallelPartsUpload(t *testing.T) {
 			t.Fatalf("途中进度 %d，应为 %d", got.BytesDone, want)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	timeout := time.After(5 * time.Second)
+	for pushed := false; !pushed; {
+		select {
+		case ev := <-evs:
+			d, _ := ev.Data.(map[string]any)
+			pushed = ev.Type == "task.progress" && d["bytes_done"] == want
+		case <-timeout:
+			t.Fatal("传单个文件途中没有推送进度事件")
+		}
 	}
 	close(release)
 	done := wait(t, m, tk.ID)

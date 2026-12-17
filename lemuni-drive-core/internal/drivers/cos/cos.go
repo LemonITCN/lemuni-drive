@@ -2,15 +2,16 @@
 // 复用 s3 包的 minio-go 后端与 objfs 目录语义；本包只负责 COS 自己的配置术语与端点规则。
 //
 // 端点（腾讯云文档「地域和访问域名」，2026-12 查证）：
-//   - 默认 <BucketName-APPID>.cos.<Region>.myqcloud.com；在同地域腾讯云 CVM 上访问时，这个域名会自动解析到内网，
+//   - 默认 <BucketName-APPID>.cos.<Region>.<域名>，域名默认「自动」（见 auto.go）；在同地域腾讯云 CVM 上访问时，这个域名会自动解析到内网，
 //     不需要另外的内网域名；
-//   - 全球加速 <BucketName-APPID>.cos.accelerate.myqcloud.com（需要先在控制台开启）；
+//   - 全球加速 <BucketName-APPID>.cos.accelerate.<域名>（需要先在控制台开启）；
 //   - 自定义端点（高级）：私有化部署或代理时使用，仍按虚拟主机风格把存储桶拼在域名前面。
 package cos
 
 import (
 	"context"
 	"regexp"
+	"strings"
 
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/s3"
 	"github.com/LemonITCN/lemuni-drive/lemuni-drive-core/internal/drivers/s3/objfs"
@@ -33,7 +34,7 @@ type Config struct {
 	Endpoint     string // host[:port]，不含存储桶
 	Secure       bool
 	StorageClass string
-	// Domain 是默认域名后缀（tencentcos.cn / myqcloud.com）；CustomEndpoint 表示 Endpoint 是用户填的自定义端点。
+	// Domain 是域名后缀（tencentcos.cn / myqcloud.com / DomainAuto，自动时 Endpoint 是先用的那个）；CustomEndpoint 表示 Endpoint 是用户填的自定义端点。
 	Domain         string
 	CustomEndpoint bool
 	// LinkDomains 是手填的访问域名（生成访问链接时可选）。
@@ -74,21 +75,16 @@ func ParseConfig(c vfs.Config) (Config, error) {
 		}
 		out.CustomEndpoint = true
 	case c.Bool("accelerate", false):
-		out.Endpoint = "cos.accelerate." + Domain(c)
+		out.Endpoint = "cos.accelerate." + firstDomain(out.Domain)
 	default:
-		out.Endpoint = "cos." + out.Region + "." + Domain(c)
+		out.Endpoint = "cos." + out.Region + "." + firstDomain(out.Domain)
 	}
 	return out, nil
 }
 
-// Domain 返回配置的 COS 域名后缀：默认 tencentcos.cn（腾讯云新域名）。旧域名 myqcloud.com 在部分网络下
-// 证书已过期 / 不匹配（2026-12 实测：*.file.myqcloud.com 节点对 myqcloud.com 的 SNI 返回 2025-07 过期的 *.cdn.myqcloud.com 证书），
-// 同一节点对 tencentcos.cn 正常，所以新建与未设置的存储一律用新域名。
-func Domain(c vfs.Config) string {
-	if c.String("domain") == "myqcloud.com" {
-		return "myqcloud.com"
-	}
-	return "tencentcos.cn"
+// cfgAccelerate 表示读写走全球加速域名。
+func cfgAccelerate(c Config) bool {
+	return !c.CustomEndpoint && strings.HasPrefix(c.Endpoint, "cos.accelerate.")
 }
 
 type driver struct{}
@@ -114,13 +110,7 @@ func (driver) Info() vfs.DriverInfo {
 			{Key: "prefix", Label: "前缀", LabelEN: "Prefix", Type: "text", Placeholder: "留空表示整个存储桶",
 				Help:   "只使用存储桶里的这个目录，例如 backup/photos。留空表示整个存储桶。",
 				HelpEN: "Use only this folder inside the bucket, for example backup/photos. Leave empty for the whole bucket."},
-			{Key: "domain", Label: "访问域名", LabelEN: "Domain", Type: "select", Default: "tencentcos.cn", Advanced: true, Endpoint: true,
-				Options: []vfs.Option{
-					{Value: "tencentcos.cn", Label: "tencentcos.cn（推荐）", LabelEN: "tencentcos.cn (recommended)"},
-					{Value: "myqcloud.com", Label: "myqcloud.com（旧域名）", LabelEN: "myqcloud.com (legacy)"},
-				},
-				Help:   "腾讯云 COS 的默认访问域名。tencentcos.cn 是腾讯云的新域名，全部地域可用；部分网络下旧域名 myqcloud.com 返回的证书已过期或不匹配，会连不上，所以默认用新域名。只有确有需要（如内网专线只放行旧域名）时才改回旧域名。",
-				HelpEN: "Default COS domain. tencentcos.cn is Tencent Cloud's newer domain and works in every region; on some networks the legacy myqcloud.com returns an expired or mismatched certificate and cannot be reached. Switch back only if your network allows just the legacy domain."},
+			DomainField(),
 			{Key: "accelerate", Label: "全球加速", LabelEN: "Global acceleration", Type: "bool", Default: false, Advanced: true, Endpoint: true,
 				Help:   "改用全球加速域名 cos.accelerate.<访问域名>，需要先在控制台为存储桶开启全球加速（按流量另外计费）。在同地域腾讯云服务器上使用时不用开，默认域名会自动走内网。",
 				HelpEN: "Use the global acceleration domain cos.accelerate.<domain>. Global acceleration must be enabled for the bucket first and is billed separately. Not needed on Tencent Cloud servers in the same region."},
@@ -162,13 +152,20 @@ func open(c Config, deps vfs.Deps) (*storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := s3.NewBackend(s3.BackendOptions{Label: "腾讯云 COS", Endpoint: c.Endpoint, Secure: c.Secure, Region: c.Region,
+	bo := s3.BackendOptions{Label: "腾讯云 COS", Endpoint: c.Endpoint, Secure: c.Secure, Region: c.Region,
 		Bucket: c.Bucket, AccessKey: c.SecretID, SecretKey: c.SecretKey, PathStyle: false, ListV1: true,
-		StorageClass: c.StorageClass, Transport: rt})
+		StorageClass: c.StorageClass, Transport: rt}
+	var b *s3.Backend
+	if c.CustomEndpoint {
+		b, err = s3.NewBackend(bo)
+	} else {
+		b, err = NewDataBackend(bo, strings.TrimSuffix(c.Endpoint, "."+firstDomain(c.Domain)), c.Domain)
+	}
 	if err != nil {
 		return nil, err
 	}
-	lo := LinkOptions{Bucket: c.Bucket, Region: c.Region, SecretID: c.SecretID, SecretKey: c.SecretKey, Domain: c.Domain, Transport: rt}
+	lo := LinkOptions{Bucket: c.Bucket, Region: c.Region, SecretID: c.SecretID, SecretKey: c.SecretKey, Domain: c.Domain,
+		Accelerate: cfgAccelerate(c), Transport: rt}
 	if c.CustomEndpoint {
 		lo.Endpoint, lo.Secure = c.Endpoint, c.Secure
 	}

@@ -472,8 +472,31 @@ func (r *run) endpoints() (srcEnd, dstEnd, error) {
 }
 
 // copyLike 执行 copy / move / sync / upload / download / fetch_url。
+// tick 在传输期间每秒写回并推送一次进度（单个文件与文件夹都要：界面只靠推送刷新），返回停止函数。
+func (r *run) tick() (stop func()) {
+	done, exited := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(exited)
+		t := time.NewTicker(saveInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				r.save(false)
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-exited
+	}
+}
+
 func (r *run) copyLike(src srcEnd, dst dstEnd, f *filter) error {
 	ctx := r.ctx
+	defer r.tick()()
 	root, err := src.Stat(ctx)
 	if err != nil {
 		return err
@@ -599,19 +622,6 @@ func (r *run) copyLike(src srcEnd, dst dstEnd, f *filter) error {
 			}
 		}()
 	}
-	stopTick := make(chan struct{})
-	go func() {
-		t := time.NewTicker(saveInterval)
-		defer t.Stop()
-		for {
-			select {
-			case <-stopTick:
-				return
-			case <-t.C:
-				r.save(false)
-			}
-		}
-	}()
 feed:
 	for _, it := range files {
 		select {
@@ -622,7 +632,6 @@ feed:
 	}
 	close(jobs)
 	wg.Wait()
-	close(stopTick)
 	if err := ctx.Err(); err != nil {
 		return err
 	}

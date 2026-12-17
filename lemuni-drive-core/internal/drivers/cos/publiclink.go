@@ -55,8 +55,10 @@ type LinkOptions struct {
 	Region    string
 	SecretID  string
 	SecretKey string
-	// Domain 是默认域名后缀：tencentcos.cn 或 myqcloud.com（见 Domain）。
+	// Domain 是默认域名后缀（见 Domain）；自动时访问链接用 tencentcos.cn。
 	Domain string
+	// Accelerate 表示读写走全球加速域名（预签名地址跟着用）。
+	Accelerate bool
 	// Endpoint 是存储配置的自定义端点（host[:port]，不含存储桶）；非空时它就是默认域名，
 	// 且不再查询全球加速、静态网站、CDN（这些域名只属于腾讯云公有云）。
 	Endpoint string
@@ -69,6 +71,7 @@ type LinkOptions struct {
 // 实现 objfs.PublicBackend。
 type Backend struct {
 	*s3.Backend
+	fixed   *s3.Backend // 「自动」时生成预签名地址用（地址发出去后不能再换域名）
 	l       LinkOptions
 	hc      *http.Client
 	now     func() time.Time
@@ -100,9 +103,29 @@ func NewLinkBackend(b *s3.Backend, l LinkOptions) *Backend {
 	if rt == nil {
 		rt = http.DefaultTransport
 	}
-	return &Backend{Backend: b, l: l, now: time.Now, cdnHost: cdnAPIHost, memo: map[string]aclMemo{},
+	var fixed *s3.Backend
+	if l.Domain == DomainAuto {
+		l.Domain = domainNew
+		host := "cos." + l.Region
+		if l.Accelerate {
+			host = "cos.accelerate"
+		}
+		if l.Endpoint == "" {
+			fixed, _ = s3.NewBackend(s3.BackendOptions{Label: "腾讯云 COS", Endpoint: host + "." + l.Domain, Secure: true, Region: l.Region,
+				Bucket: l.Bucket, AccessKey: l.SecretID, SecretKey: l.SecretKey, Transport: rt})
+		}
+	}
+	return &Backend{Backend: b, fixed: fixed, l: l, now: time.Now, cdnHost: cdnAPIHost, memo: map[string]aclMemo{},
 		hc: &http.Client{Transport: rt, Timeout: 30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+// Presign 见 objfs.Backend：SigV4 预签名地址（内核下载用）。
+func (b *Backend) Presign(ctx context.Context, key string, expires time.Duration, disposition string) (string, error) {
+	if b.fixed != nil {
+		return b.fixed.Presign(ctx, key, expires, disposition)
+	}
+	return b.Backend.Presign(ctx, key, expires, disposition)
 }
 
 // MaxPublicExpiry 见 objfs.PublicBackend：COS 原生签名没有有效期上限。

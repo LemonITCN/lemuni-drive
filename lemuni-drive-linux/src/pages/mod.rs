@@ -220,6 +220,22 @@ pub mod task_text {
         }
     }
 
+    /// 目标所在的存储与目录（下载是本机目录；删除没有目标）。
+    pub fn destination(t: &Value) -> String {
+        let sp = t.at("spec");
+        let dst = sp.s("dst");
+        let dir = match sp.s("kind").as_str() {
+            "delete" => return String::new(),
+            "download" => return paths::parent(&dst),
+            "upload" if t.b("local") => dst, // 界面里的上传记的就是目录
+            "sync" => dst,
+            "share_save" if dst.is_empty() => sp.s("target"),
+            "share_save" => dst,
+            _ => paths::parent(&dst),
+        };
+        paths::components(&dir).join(" / ")
+    }
+
     pub fn icon(t: &Value) -> String {
         match t.at("spec").s("kind").as_str() {
             "upload" => "go-up-symbolic",

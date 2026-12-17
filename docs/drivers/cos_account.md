@@ -18,9 +18,9 @@
 
 ## 接口与查证（2026-12）
 
-- 列存储桶：腾讯云文档「GET Service（List Buckets）」<https://cloud.tencent.com/document/product/436/8291>。`GET /` 发到 `service.cos.myqcloud.com` 返回全部地域的存储桶（发到 `cos.<地域>.myqcloud.com` 只返回该地域的）；每个 `Bucket` 有 `Name`（名称-APPID）、`Location`（地域）、`CreationDate`、`BucketType`；`marker` / `max-keys`（默认与上限 2000）翻页，`IsTruncated` + `NextMarker`；`Owner.ID` 形如 `qcs::cam::uin/<主账号>:uin/<子账号>`。文档提示新建的存储桶可能不会立刻出现在列表里（最终一致）。
+- 列存储桶：腾讯云文档「GET Service（List Buckets）」<https://cloud.tencent.com/document/product/436/8291>。`GET /` 发到 `service.cos.<域名>` 返回全部地域的存储桶（发到 `cos.<地域>.myqcloud.com` 只返回该地域的）；每个 `Bucket` 有 `Name`（名称-APPID）、`Location`（地域）、`CreationDate`、`BucketType`；`marker` / `max-keys`（默认与上限 2000）翻页，`IsTruncated` + `NextMarker`；`Owner.ID` 形如 `qcs::cam::uin/<主账号>:uin/<子账号>`。文档提示新建的存储桶可能不会立刻出现在列表里（最终一致）。
 - 签名：GET Service 用 COS 原生签名（`q-sign-algorithm=sha1`，文档「请求签名」<https://cloud.tencent.com/document/product/436/7778>）：`SignKey = HMAC-SHA1(SecretKey, KeyTime)`，`HttpString = 小写方法\n路径\n参数\n头部\n`，`StringToSign = sha1\nKeyTime\nSHA1(HttpString)\n`，`Signature = HMAC-SHA1(SignKey 的十六进制串, StringToSign)`；参数与头部的键 URL 编码后转小写、按字典序排列。只签 `host` 头，有效期 10 分钟（起点往前 1 分钟容忍时钟偏差）。
-- 进入存储桶：按 `Location` 访问 `<桶>.cos.<地域>.myqcloud.com`，与 cos 驱动相同。
+- 进入存储桶：按 `Location` 访问 `<桶>.cos.<地域>.<域名>`，「访问域名」设置与 cos 驱动相同（默认自动，见 cos.md）。
 - 新建存储桶（可选）：S3 兼容的 PUT Bucket（minio-go `MakeBucket`，地域 = `create_region`）。**没有用真实账号验证过**（默认关闭）。
 
 ## 行为
@@ -45,7 +45,7 @@
 ## 测试
 
 - `go test ./internal/drivers/cosaccount/`：进程内 HTTPS 测试服务器 + 「任何主机名都拨到测试服务器」的传输层，按真实域名验证：
-  - `service.cos.myqcloud.com` 的 GET Service 由测试实现，按同样规则重算并校验原生签名，每页只给一个桶，验证翻页与账号 ID 回写；
+  - `service.cos.tencentcos.cn` 的 GET Service 由测试实现，按同样规则重算并校验原生签名，每页只给一个桶，验证翻页与账号 ID 回写；
   - 存储桶请求交给 gofakes3（虚拟主机寻址，`cos.ap-guangzhou.myqcloud.com`、`cos.ap-shanghai.myqcloud.com` 两个地域），断言每个桶都按自己地域的域名访问、只用 ListObjects V1；
   - 在 `/beta-1250000000/套件` 下跑 `vfstest.Run` 全部用例；签名错误报 `ErrAuthExpired` 且不含密钥；建桶名称缺 APPID 时提示带 APPID 的示例。
 - 公共层（根目录规则、回收站、跨桶、存储桶列表缓存）的用例在 `internal/drivers/s3account`（gofakes3 多桶）。

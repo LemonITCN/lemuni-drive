@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -447,4 +448,32 @@ func TestSnapshotKeepsThree(t *testing.T) {
 		t.Fatalf("快照应能打开：%v", err)
 	}
 	s2.Close()
+}
+
+// 0002：自动存下的旧默认域名 tencentcos.cn 去掉（改为自动），其余配置与选过的域名不动。
+func TestMigrateCOSDomainAuto(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	for i, r := range [][3]string{
+		{"cos_account", `{"account":"1","domain":"tencentcos.cn"}`, `{"account":"1"}`},
+		{"cos", `{"domain":"myqcloud.com"}`, `{"domain":"myqcloud.com"}`},
+		{"cos", `{"bucket":"b-1"}`, `{"bucket":"b-1"}`},
+		{"s3", `{"domain":"tencentcos.cn"}`, `{"domain":"tencentcos.cn"}`},
+	} {
+		if _, err := s.Exec(ctx, `INSERT INTO storages (id, name, driver, config, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0)`,
+			i+1, fmt.Sprintf("s%d", i), r[0], r[1]); err != nil {
+			t.Fatal(err)
+		}
+		b, err := migrationFS.ReadFile("migrations/0002_cos_domain_auto.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Exec(ctx, string(b)); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := s.R.QueryRow(`SELECT config FROM storages WHERE id = ?`, i+1).Scan(&got); err != nil || got != r[2] {
+			t.Errorf("%v → %s %v", r, got, err)
+		}
+	}
 }
